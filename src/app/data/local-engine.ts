@@ -1793,8 +1793,23 @@ export class LocalEngine {
     }
   }
 
+  private static readonly APPROVE_MERGE_USER_MESSAGE = 'Approved. Merging pull request into the base branch.';
+
+  private async findLatestApproveMergeMessage(taskId: string): Promise<ChatMessage | undefined> {
+    const messages = await this.repo.listTaskMessages(taskId);
+    return [...messages].reverse().find((message) => (
+      message.role === 'user'
+      && message.intent === 'approve'
+      && message.content === LocalEngine.APPROVE_MERGE_USER_MESSAGE
+    ));
+  }
+
   async prepareApprove(taskId: string): Promise<{ task: ProjectTask; message: ChatMessage }> {
     const task = await this.requireTaskById(taskId);
+    if (task.status === 'DOING' && task.pending_action === 'merge') {
+      const existing = await this.findLatestApproveMergeMessage(taskId);
+      if (existing) return { task, message: existing };
+    }
     if (task.status !== 'REVIEW') throw new Error('Only a task in REVIEW can be approved.');
     applyTaskStatusTransition(task, 'DOING', 'approve_start');
     task.updated_at = this.now();
@@ -1812,7 +1827,7 @@ export class LocalEngine {
       project_id: task.project_id,
       task_id: taskId,
       role: 'user',
-      content: 'Approved. Merging pull request into the base branch.',
+      content: LocalEngine.APPROVE_MERGE_USER_MESSAGE,
       intent: 'approve',
     });
     return { task: await this.requireTaskById(taskId), message };
@@ -2237,6 +2252,7 @@ export class LocalEngine {
     const task = await this.repo.getTask(taskId);
     if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED') return;
     if (task.output_type === 'subproject') return;
+    if (task.status !== 'DOING' || task.pending_action) return;
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const transcript = await this.repo.listTaskMessages(taskId);
     let assistant = transcript.find((message) => message.role === 'assistant' && message.run_id === run.id);
@@ -2307,12 +2323,17 @@ export class LocalEngine {
         }
       }
     }
+    let transitionedToReview = false;
     if (task.status === 'DOING') {
       applyTaskStatusTransition(task, 'REVIEW', 'agent_finished');
+      transitionedToReview = true;
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
-    await this.tryAutoApproveAfterAgentRun(task, assistant.content);
+    if (transitionedToReview) {
+      const saved = await this.repo.getTask(task.task_id);
+      if (saved) await this.tryAutoApproveAfterAgentRun(saved, assistant.content);
+    }
   }
 
   private async tryAutoApproveAfterAgentRun(task: ProjectTask, assistantContent: string): Promise<void> {

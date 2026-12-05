@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
 import { LocalEngine } from './local-engine';
@@ -713,6 +714,76 @@ describe('LocalEngine', () => {
     const page = await engine.listTaskMessages(task.task_id);
     expect(page.task.status).toBe('REVIEW');
     expect(page.messages.some((message) => message.role === 'assistant' && message.run_id === 'run-done')).toBe(true);
+  });
+
+  it('does not repeat approve-merge chat when agent sync runs again on REVIEW', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const approveText = 'Approved. Merging pull request into the base branch.';
+    client.listRuns = async () => [{
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+    }];
+    client.getRun = async () => ({
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+      git: { branches: [{ branch: 'cursor/task-1' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'develop',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-done';
+    await repo.saveTask(task);
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'Work',
+      pr_link: '',
+    });
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const first = await engine.listTaskMessages(task.task_id);
+    const afterFirst = first.messages.filter((message) => message.content === approveText).length;
+    expect(afterFirst).toBe(1);
+    const second = await engine.listTaskMessages(task.task_id);
+    const afterSecond = second.messages.filter((message) => message.content === approveText).length;
+    expect(afterSecond).toBe(afterFirst);
   });
 
   it('marks a task DOING when chat feedback is sent', async () => {
