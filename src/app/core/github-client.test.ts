@@ -6,6 +6,7 @@ import {
   isGithubMergeConflictError,
   measureBranchAhead,
   mergePullRequest,
+  refreshRemoteBranchesForMerge,
   repoSlugForTaskMerge,
 } from './github-client';
 
@@ -112,6 +113,22 @@ describe('github-client', () => {
     vi.stubGlobal('fetch', fetchMock);
     const measured = await measureBranchAhead('o', 'r', 'develop', 'cursor/fix', 'ghp_test');
     expect(measured.aheadBy).toBe(2);
+  });
+
+  it('refreshes remote branch tips before merge', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/branches/develop')) {
+        return new Response(JSON.stringify({ commit: { sha: 'base-sha' } }), { status: 200 });
+      }
+      if (url.includes('/branches/cursor/fix')) {
+        return new Response(JSON.stringify({ commit: { sha: 'head-sha' } }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const tips = await refreshRemoteBranchesForMerge('o', 'r', ['develop', 'cursor/fix'], 'ghp_test');
+    expect(tips).toEqual({ develop: 'base-sha', 'cursor/fix': 'head-sha' });
   });
 
   it('prefers the task output repo URL when resolving merge slug', () => {

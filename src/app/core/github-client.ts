@@ -189,6 +189,48 @@ export async function fetchCommitsAheadOfBase(
   return collected.reverse();
 }
 
+/** Latest commit on a branch ref on GitHub (remote tip). */
+export async function fetchBranchHeadSha(
+  owner: string,
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<string | null> {
+  try {
+    const data = await githubJson<{ commit?: { sha?: string } }>(
+      token,
+      `https://api.github.com/repos/${owner}/${repo}/branches/${compareRefSegment(branch)}`,
+    );
+    return data.commit?.sha?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve current remote tips for merge branches (GitHub API refresh).
+ * Battleplan PR merge uses GitHub directly, not a local full-repo clone.
+ */
+export async function refreshRemoteBranchesForMerge(
+  owner: string,
+  repo: string,
+  branches: string[],
+  token: string,
+): Promise<Record<string, string>> {
+  const tips: Record<string, string> = {};
+  for (const branch of [...new Set(branches.map((name) => name.trim()).filter(Boolean))]) {
+    const sha = await fetchBranchHeadSha(owner, repo, branch, token);
+    if (!sha) {
+      throw new Error(
+        `GitHub branch "${branch}" was not found on ${owner}/${repo}. `
+        + 'Push your latest commits or update the branch on the task output panel.',
+      );
+    }
+    tips[branch] = sha;
+  }
+  return tips;
+}
+
 export async function fetchGithubPullRequest(
   owner: string,
   repo: string,

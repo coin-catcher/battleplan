@@ -44,6 +44,7 @@ import {
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
   measureBranchAhead,
   mergePullRequest,
+  refreshRemoteBranchesForMerge,
   requireProjectGithubPat,
   repoSlugForTaskMerge,
   repoSlugFromProject,
@@ -1843,15 +1844,24 @@ export class LocalEngine {
     if (task.status !== 'DOING' || task.pending_action !== 'merge') {
       throw new Error('Task is not waiting to merge.');
     }
-    const output = task.output_type === 'code'
+    let output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
     if (!output) throw new Error('This task has no saved output to merge.');
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
+    output = await this.refreshTaskMergeOutputFromAgent(task, project, output);
     const { owner, repo } = repoSlugForTaskMerge(project, output);
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const prereleaseBranches = [base, output.branch?.trim()].filter((name): name is string => Boolean(name));
+    await refreshRemoteBranchesForMerge(owner, repo, prereleaseBranches, token);
     const head = await this.resolveTaskMergeBranch(task, output, base, token, owner, repo);
+    await refreshRemoteBranchesForMerge(owner, repo, [base, head], token);
+    if (output.branch !== head) {
+      output = { ...output, branch: head };
+      if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
+      else await this.repo.saveResearchOutput(output as TaskResearchOutput);
+    }
     const pull = await createPullRequest({
       owner,
       repo,
@@ -2380,6 +2390,48 @@ export class LocalEngine {
     if (latestRunId) task.latest_run_id = latestRunId;
     task.updated_at = this.now();
     await this.repo.saveTask(task);
+  }
+
+  private async refreshTaskMergeOutputFromAgent(
+    task: ProjectTask,
+    project: Project,
+    output: TaskCodeOutput | TaskResearchOutput,
+  ): Promise<TaskCodeOutput | TaskResearchOutput> {
+    const token = project.github_pat?.trim();
+    if (!token || !task.cursor_agent_id) return output;
+    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const { owner, repo } = repoSlugForTaskMerge(project, output);
+    let runBranches: import('../data/cursor-browser').CursorGitBranch[] | undefined;
+    const branchNames: string[] = [];
+    if (task.latest_run_id) {
+      try {
+        const run = await this.cursor.getRun(task.cursor_agent_id, task.latest_run_id);
+        for (const name of branchNamesFromRun(run)) branchNames.push(name);
+        runBranches = run.git?.branches;
+      } catch {
+        // use saved output branch only
+      }
+    }
+    if (output.branch?.trim() && !branchNames.includes(output.branch.trim())) {
+      branchNames.push(output.branch.trim());
+    }
+    if (branchNames.length === 0) return output;
+    const picked = await pickTaskAgentBranch({
+      branchNames,
+      preferred: output.branch,
+      owner,
+      repo,
+      base,
+      token,
+    });
+    if (!picked?.branch || picked.aheadBy <= 0) return output;
+    const branchInfo = pickBranchInfoFromRun(runBranches, picked.branch);
+    const repoUrl = normalizeRepoUrl(branchInfo?.repoUrl || output.repo || project.repo_url || '');
+    const next = { ...output, branch: picked.branch, repo: repoUrl };
+    if (next.branch === output.branch && next.repo === output.repo) return output;
+    if (task.output_type === 'code') await this.repo.saveCodeOutput(next);
+    else await this.repo.saveResearchOutput(next as TaskResearchOutput);
+    return next;
   }
 
   private async resolveTaskMergeBranch(
