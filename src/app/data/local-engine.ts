@@ -34,7 +34,6 @@ import {
 } from '../core/agent-branch';
 import { placeTaskOnMindmapForTask } from '../core/mindmap';
 import {
-  compareBranches,
   createAndMergePullRequest,
   createPullRequest,
   fetchCommitsAheadOfBase,
@@ -43,8 +42,10 @@ import {
   listGithubBranches,
   listPullCommits,
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+  measureBranchAhead,
   mergePullRequest,
   requireProjectGithubPat,
+  repoSlugForTaskMerge,
   repoSlugFromProject,
 } from '../core/github-client';
 import { TASK_STATUSES } from '../core/models';
@@ -1848,9 +1849,9 @@ export class LocalEngine {
     if (!output) throw new Error('This task has no saved output to merge.');
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
-    const { owner, repo } = repoSlugFromProject(project);
+    const { owner, repo } = repoSlugForTaskMerge(project, output);
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const head = await this.resolveTaskMergeBranch(task, output?.branch, base, token, owner, repo);
+    const head = await this.resolveTaskMergeBranch(task, output, base, token, owner, repo);
     const pull = await createPullRequest({
       owner,
       repo,
@@ -2305,8 +2306,8 @@ export class LocalEngine {
       let hasChanges = false;
       if (token && slug) {
         try {
-          const compare = await compareBranches(slug.owner, slug.repo, base, resolvedBranch, token);
-          hasChanges = compare.ahead_by > 0;
+          const measured = await measureBranchAhead(slug.owner, slug.repo, base, resolvedBranch, token);
+          hasChanges = measured.aheadBy > 0;
         } catch {
           hasChanges = true;
         }
@@ -2383,12 +2384,17 @@ export class LocalEngine {
 
   private async resolveTaskMergeBranch(
     task: ProjectTask,
-    storedBranch: string | undefined,
+    output: { repo?: string; branch?: string },
     base: string,
     token: string,
     owner: string,
     repo: string,
   ): Promise<string> {
+    const storedBranch = output.branch;
+    if (storedBranch?.trim()) {
+      const measured = await measureBranchAhead(owner, repo, base, storedBranch.trim(), token);
+      if (measured.aheadBy > 0) return storedBranch.trim();
+    }
     const names = new Set<string>();
     if (storedBranch?.trim()) names.add(storedBranch.trim());
     if (task.cursor_agent_id) {
@@ -2418,8 +2424,8 @@ export class LocalEngine {
     if (!picked?.branch) throw new Error('This task has no agent branch to merge.');
     if (picked.aheadBy <= 0) {
       throw new Error(
-        `Branch "${picked.branch}" has no commits ahead of "${base}". `
-        + 'The agent may have pushed to a different branch; check the latest Cursor run or send a follow-up using the single-branch instructions.',
+        `Branch "${picked.branch}" has no commits ahead of "${base}" in ${owner}/${repo}. `
+        + 'Confirm the task output branch and repository match GitHub, or send a follow-up using the single-branch instructions.',
       );
     }
     return picked.branch;

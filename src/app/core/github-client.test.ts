@@ -4,7 +4,9 @@ import {
   createPullRequest,
   fetchCommitsAheadOfBase,
   isGithubMergeConflictError,
+  measureBranchAhead,
   mergePullRequest,
+  repoSlugForTaskMerge,
 } from './github-client';
 
 describe('appendPendingChangeRows', () => {
@@ -90,6 +92,34 @@ describe('github-client', () => {
     vi.stubGlobal('fetch', fetchMock);
     const commits = await fetchCommitsAheadOfBase('o', 'r', 'main', 'develop');
     expect(commits).toHaveLength(1);
+  });
+
+  it('counts ahead commits when compare ahead_by is zero but commits are present', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/compare/develop...cursor/fix')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          total_commits: 2,
+          commits: [
+            { sha: 'a', commit: { message: 'one' } },
+            { sha: 'b', commit: { message: 'two' } },
+          ],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const measured = await measureBranchAhead('o', 'r', 'develop', 'cursor/fix', 'ghp_test');
+    expect(measured.aheadBy).toBe(2);
+  });
+
+  it('prefers the task output repo URL when resolving merge slug', () => {
+    const slug = repoSlugForTaskMerge(
+      { repo_url: 'https://github.com/org/wrong' },
+      { repo: 'https://github.com/org/actual' },
+    );
+    expect(slug).toEqual({ owner: 'org', repo: 'actual' });
   });
 
   it('fetches commits ahead of base with GitHub auth', async () => {
