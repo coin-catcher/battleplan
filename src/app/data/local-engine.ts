@@ -22,7 +22,10 @@ import {
   releaseSourceBranch,
   releaseTargetBranch,
 } from '../core/pending-changes';
-import { parseReleaseVersionBranch, VERSION_BUMP_AGENT_MESSAGE } from '../core/release-version';
+import {
+  parseReleaseVersionBranch,
+  resolveReleasePostMergeAgentPrompt,
+} from '../core/release-version';
 import type { GithubCompareCommit } from '../core/github-client';
 import {
   agentBranchPolicyLines,
@@ -46,10 +49,13 @@ import {
   mergePullRequest,
   formatBranchAheadError,
   formatPullRequestHeadRef,
+  refreshApproveMergeBranchTips,
   refreshRemoteBranchesForMerge,
   repoSlugFromRepoUrl,
   requireProjectGithubPat,
+  resolveApprovePullRequestRepo,
   resolveMergeRepositories,
+  resolveTaskMergeBase,
   repoSlugFromProject,
   type RepoSlug,
 } from '../core/github-client';
@@ -389,6 +395,7 @@ export class LocalEngine {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    release_post_merge_prompt?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
   }): Promise<Project> {
@@ -426,6 +433,17 @@ export class LocalEngine {
       const next = patch.github_pat.trim();
       if (next !== (project.github_pat ?? '')) changes.push('GitHub token updated.');
       project.github_pat = next || undefined;
+    }
+    if (patch.release_post_merge_prompt !== undefined) {
+      const next = patch.release_post_merge_prompt === ''
+        ? ''
+        : (patch.release_post_merge_prompt.trim() || undefined);
+      const prev = project.release_post_merge_prompt;
+      if (next !== prev) {
+        if (next === '') changes.push('Post–Release Changes agent prompt: disabled');
+        else changes.push('Post–Release Changes agent prompt updated.');
+      }
+      project.release_post_merge_prompt = next;
     }
     if (patch.release_source_ref !== undefined) {
       const next = patch.release_source_ref.trim();
@@ -1855,25 +1873,29 @@ export class LocalEngine {
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
     output = await this.refreshTaskMergeOutputFromAgent(task, project, output);
-    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const { prRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
     const runBranches = await this.collectTaskRunGitBranches(task);
-    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, baseRepo, headRepo, runBranches);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const prereleaseBranches = [base, output.branch?.trim()].filter((name): name is string => Boolean(name));
-    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, prereleaseBranches, token);
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, prRepo, headRepo, runBranches);
+    const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
     const head = await this.resolveTaskMergeBranch(
-      task, output, base, token, baseRepo, compareHead, runBranches,
+      task, output, base, token, prRepo, compareHead, runBranches,
     );
     const prHead = compareHead(head);
-    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, [base, head], token);
+    await refreshApproveMergeBranchTips({
+      prRepo,
+      headRepo,
+      base,
+      pullRequestHead: prHead,
+      token,
+    });
     if (output.branch !== head) {
       output = { ...output, branch: head };
       if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
       else await this.repo.saveResearchOutput(output as TaskResearchOutput);
     }
     const pull = await createPullRequest({
-      owner: baseRepo.owner,
-      repo: baseRepo.repo,
+      owner: prRepo.owner,
+      repo: prRepo.repo,
       head: prHead,
       base,
       title: task.title,
@@ -1882,8 +1904,8 @@ export class LocalEngine {
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequest(baseRepo.owner, baseRepo.repo, pull.number, token);
-      commits = await listPullCommits(baseRepo.owner, baseRepo.repo, pull.number, token);
+      await mergePullRequest(prRepo.owner, prRepo.repo, pull.number, token);
+      commits = await listPullCommits(prRepo.owner, prRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         await this.dispatchMergeConflictRecovery(task, head, base);
@@ -1989,13 +2011,32 @@ export class LocalEngine {
       token,
     });
     await this.repo.savePendingChanges(projectId, []);
-    const agentPrompt = wrapAgentRunPrompt(VERSION_BUMP_AGENT_MESSAGE, { baseBranch: source });
+    const postMerge = resolveReleasePostMergeAgentPrompt(project);
+    if (!postMerge.dispatch) {
+      applyProjectStatusTransition(project, 'DONE', 'manual');
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+      return this.record({
+        scope: 'project',
+        project_id: projectId,
+        role: 'change',
+        content: `Released pending changes from \`${source}\` into \`${target}\`. `
+          + 'No post-release agent prompt is configured for this project.',
+        intent: 'chat',
+      });
+    }
+    const agentPrompt = wrapAgentRunPrompt(postMerge.transcript, { baseBranch: source });
     if (rootProjectStatus(project) !== 'DOING') {
       applyProjectStatusTransition(project, 'DOING', 'manual');
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    return this.dispatchProject(projectId, agentPrompt, 'release_version_bump', VERSION_BUMP_AGENT_MESSAGE);
+    return this.dispatchProject(
+      projectId,
+      agentPrompt,
+      'release_version_bump',
+      postMerge.transcript,
+    );
   }
 
   async releaseProjectChanges(projectId: string): Promise<ChatMessage> {
@@ -2423,14 +2464,14 @@ export class LocalEngine {
 
   private mergeCompareHeadRef(
     branch: string,
-    baseRepo: RepoSlug,
+    prRepo: RepoSlug,
     fallbackHeadRepo: RepoSlug,
     runBranches: import('../data/cursor-browser').CursorGitBranch[],
   ): string {
     const trimmed = branch.trim();
     const info = runBranches.find((item) => item.branch?.trim() === trimmed);
     const headRepo = repoSlugFromRepoUrl(normalizeRepoUrl(info?.repoUrl || '')) ?? fallbackHeadRepo;
-    return formatPullRequestHeadRef(trimmed, headRepo, baseRepo);
+    return formatPullRequestHeadRef(trimmed, headRepo, prRepo);
   }
 
   private async refreshTaskMergeOutputFromAgent(
@@ -2441,8 +2482,8 @@ export class LocalEngine {
     if (output.branch?.trim()) return output;
     const token = project.github_pat?.trim();
     if (!token || !task.cursor_agent_id) return output;
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
+    const { prRepo: baseRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
     const runBranches = await this.collectTaskRunGitBranches(task);
     if (task.latest_run_id) {
       try {
@@ -2526,11 +2567,15 @@ export class LocalEngine {
       let baseTip: string | undefined;
       let headTip: string | undefined;
       try {
-        const tips = await refreshRemoteBranchesForMerge(
-          baseRepo.owner, baseRepo.repo, [base, picked.branch], token,
-        );
+        const tips = await refreshApproveMergeBranchTips({
+          prRepo: baseRepo,
+          headRepo: baseRepo,
+          base,
+          pullRequestHead: compareHead(picked.branch),
+          token,
+        });
         baseTip = tips[base];
-        headTip = tips[picked.branch];
+        headTip = tips[compareHead(picked.branch)] ?? tips[picked.branch];
       } catch {
         // branch refresh already failed or branch missing
       }

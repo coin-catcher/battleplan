@@ -14,6 +14,10 @@ import type {
 import { TASK_STATUSES } from './core/models';
 import { releaseSourceBranch, releaseTargetBranch } from './core/pending-changes';
 import {
+  displayReleasePostMergePrompt,
+  normalizeReleasePostMergePromptForSave,
+} from './core/release-version';
+import {
   fieldsFromTaskEditorKind,
   MINDMAP_CONNECT_TASK_KINDS,
   mindmapConnectDefaultTitle,
@@ -230,6 +234,7 @@ export class AppComponent implements OnInit {
   projectBranch = 'main';
   projectGithubPat = '';
   projectDar = '';
+  releasePostMergePrompt = '';
   defaultResearchAgentId = '';
   defaultCodeAgentId = '';
   mindmapTheme: MindmapThemeId = 'dark';
@@ -317,10 +322,12 @@ export class AppComponent implements OnInit {
   });
   codeRepo = '';
   codeBranch = '';
+  codeMergeBase = '';
   codeMessage = '';
   codeLink = '';
   researchRepo = '';
   researchBranch = '';
+  researchMergeBase = '';
   researchMessage = '';
   researchLink = '';
   researchPath = '';
@@ -375,7 +382,7 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const project = selection.kind === 'subproject' ? this.store.editorProject() : this.store.project();
       const signature = project
-        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
+        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.release_post_merge_prompt ?? ''}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
         : '';
       if (signature === this.titleSignature) return;
       this.titleSignature = signature;
@@ -384,6 +391,9 @@ export class AppComponent implements OnInit {
       this.projectBranch = project?.starting_ref || 'main';
       this.projectGithubPat = project?.github_pat ?? '';
       this.projectDar = project?.dar ?? '';
+      if (selection.kind === 'project' && project) {
+        this.releasePostMergePrompt = displayReleasePostMergePrompt(project);
+      }
       this.defaultResearchAgentId = project?.default_research_agent_id ?? '';
       this.defaultCodeAgentId = project?.default_code_agent_id ?? '';
       if (selection.kind === 'project') {
@@ -518,12 +528,14 @@ export class AppComponent implements OnInit {
         const out = this.store.codeOutput(task.task_id);
         this.codeRepo = out?.repo?.trim() || defaultRepo;
         this.codeBranch = out?.branch?.trim() ?? '';
+        this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
         this.codeMessage = out?.pr_message ?? '';
         this.codeLink = out?.pr_link ?? '';
       } else if (task.output_type === 'research') {
         const out = this.store.researchOutput(task.task_id);
         this.researchRepo = out?.repo?.trim() || defaultRepo;
         this.researchBranch = out?.branch?.trim() ?? '';
+        this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
         this.researchMessage = out?.pr_message ?? '';
         this.researchLink = out?.pr_link ?? '';
         this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
@@ -632,6 +644,7 @@ export class AppComponent implements OnInit {
       if (selection.kind === 'code') {
         this.codeRepo = output?.repo ?? '';
         this.codeBranch = output?.branch ?? '';
+        this.codeMergeBase = output?.merge_base_ref?.trim() ?? '';
         this.codeMessage = output?.pr_message ?? '';
         this.codeLink = output?.pr_link ?? '';
         return;
@@ -639,6 +652,7 @@ export class AppComponent implements OnInit {
       const research = this.store.researchOutput(task.task_id);
       this.researchRepo = research?.repo ?? '';
       this.researchBranch = research?.branch ?? '';
+      this.researchMergeBase = research?.merge_base_ref?.trim() ?? '';
       this.researchMessage = research?.pr_message ?? '';
       this.researchLink = research?.pr_link ?? '';
       this.researchPath = research?.path ?? `research/${task.project_id}/${task.task_id}/`;
@@ -763,6 +777,7 @@ export class AppComponent implements OnInit {
         dar: this.projectDar,
         mindmap_theme: this.mindmapTheme,
         initial_prompt: selection.kind === 'subproject' ? this.subprojectInitialPrompt : undefined,
+        release_post_merge_prompt: selection.kind === 'project' ? this.releasePostMergePrompt : undefined,
       },
       {
         title: this.taskTitle,
@@ -860,6 +875,7 @@ export class AppComponent implements OnInit {
         default_research_agent_id: this.defaultResearchAgentId,
         default_code_agent_id: this.defaultCodeAgentId,
         mindmap_theme: this.mindmapTheme,
+        release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
       });
     } else if (selection.kind === 'subproject') {
       await this.store.saveEditorProject({
@@ -1517,6 +1533,7 @@ export class AppComponent implements OnInit {
       mindmap_theme: this.mindmapTheme,
       default_research_agent_id: this.defaultResearchAgentId,
       default_code_agent_id: this.defaultCodeAgentId,
+      release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
     });
   }
 
@@ -1642,12 +1659,14 @@ export class AppComponent implements OnInit {
     if (task.output_type === 'code') {
       const out = this.store.codeOutput(task.task_id);
       return this.codeRepo.trim() !== (out?.repo ?? '').trim()
-        || this.codeBranch.trim() !== (out?.branch ?? '').trim();
+        || this.codeBranch.trim() !== (out?.branch ?? '').trim()
+        || this.codeMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
     }
     if (task.output_type === 'research') {
       const out = this.store.researchOutput(task.task_id);
       return this.researchRepo.trim() !== (out?.repo ?? '').trim()
-        || this.researchBranch.trim() !== (out?.branch ?? '').trim();
+        || this.researchBranch.trim() !== (out?.branch ?? '').trim()
+        || this.researchMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
     }
     return false;
   }
@@ -1659,6 +1678,7 @@ export class AppComponent implements OnInit {
       await this.store.saveCodeOutput({
         repo: this.codeRepo.trim(),
         branch: this.codeBranch.trim(),
+        merge_base_ref: this.codeMergeBase.trim() || undefined,
         pr_message: this.codeMessage,
         pr_link: this.codeLink,
       });
@@ -1668,6 +1688,7 @@ export class AppComponent implements OnInit {
       await this.store.saveResearchOutput({
         repo: this.researchRepo.trim(),
         branch: this.researchBranch.trim(),
+        merge_base_ref: this.researchMergeBase.trim() || undefined,
         pr_message: this.researchMessage,
         pr_link: this.researchLink,
         path: this.researchPath.trim() || `research/${task.project_id}/${task.task_id}/`,

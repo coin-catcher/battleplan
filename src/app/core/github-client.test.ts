@@ -9,7 +9,9 @@ import {
   refreshRemoteBranchesForMerge,
   formatPullRequestHeadRef,
   repoSlugForTaskMerge,
+  resolveApprovePullRequestRepo,
   resolveMergeRepositories,
+  resolveTaskMergeBase,
 } from './github-client';
 
 describe('appendPendingChangeRows', () => {
@@ -139,6 +141,22 @@ describe('github-client', () => {
       { repo: 'https://github.com/org/actual' },
     );
     expect(slug).toEqual({ owner: 'org', repo: 'actual' });
+  });
+
+  it('opens approve PRs on the task output repository when set', () => {
+    const { prRepo } = resolveApprovePullRequestRepo(
+      { repo_url: 'https://github.com/org/wrong' },
+      { repo: 'https://github.com/org/actual' },
+    );
+    expect(prRepo).toEqual({ owner: 'org', repo: 'actual' });
+  });
+
+  it('uses task merge base when set on output', () => {
+    expect(resolveTaskMergeBase(
+      { starting_ref: 'develop' },
+      { merge_base_ref: 'switch_to_supabase' },
+    )).toBe('switch_to_supabase');
+    expect(resolveTaskMergeBase({ starting_ref: 'develop' }, {})).toBe('develop');
   });
 
   it('compares fork heads on the project repository using owner:branch', () => {

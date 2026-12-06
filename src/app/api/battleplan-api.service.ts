@@ -67,6 +67,7 @@ export class BattleplanApi {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    release_post_merge_prompt?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
   }): Promise<Project> {

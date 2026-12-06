@@ -110,6 +110,38 @@ export function resolveMergeRepositories(
   return { baseRepo, headRepo };
 }
 
+/** Repository that receives the merge PR (task output repo when set). */
+export function resolveApprovePullRequestRepo(
+  project: { repo_url?: string },
+  output?: { repo?: string },
+): { prRepo: RepoSlug; headRepo: RepoSlug } {
+  const prRepo = repoSlugForTaskMerge(project, output);
+  const headRepo = repoSlugFromRepoUrl(output?.repo) ?? prRepo;
+  return { prRepo, headRepo };
+}
+
+export function resolveTaskMergeBase(
+  project: { starting_ref?: string },
+  output?: { merge_base_ref?: string },
+  fallback = 'develop',
+): string {
+  const taskBase = output?.merge_base_ref?.trim();
+  if (taskBase) return taskBase;
+  return project.starting_ref?.trim() || fallback;
+}
+
+export function parsePullRequestHeadBranch(headRef: string, headRepo: RepoSlug): { repo: RepoSlug; branch: string } {
+  const trimmed = headRef.trim();
+  if (!trimmed) return { repo: headRepo, branch: '' };
+  const colon = trimmed.indexOf(':');
+  if (colon > 0) {
+    const owner = trimmed.slice(0, colon).trim();
+    const branch = trimmed.slice(colon + 1).trim();
+    return { repo: { owner, repo: headRepo.repo }, branch };
+  }
+  return { repo: headRepo, branch: trimmed };
+}
+
 function mapGithubCompareCommit(item: { sha: string; html_url?: string; commit: { message: string } }): GithubCompareCommit {
   return {
     sha: item.sha,
@@ -269,6 +301,23 @@ export async function fetchCommitsAheadOfBase(
   return collected.reverse();
 }
 
+async function readBranchHeadFromGitRef(
+  owner: string,
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<string | null> {
+  try {
+    const data = await githubJson<{ object?: { sha?: string } }>(
+      token,
+      `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${compareRefSegment(branch)}`,
+    );
+    return data.object?.sha?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Latest commit on a branch ref on GitHub (remote tip). */
 export async function fetchBranchHeadSha(
   owner: string,
@@ -276,15 +325,39 @@ export async function fetchBranchHeadSha(
   branch: string,
   token: string,
 ): Promise<string | null> {
+  const name = branch.trim();
+  if (!name) return null;
   try {
     const data = await githubJson<{ commit?: { sha?: string } }>(
       token,
-      `https://api.github.com/repos/${owner}/${repo}/branches/${compareRefSegment(branch)}`,
+      `https://api.github.com/repos/${owner}/${repo}/branches/${compareRefSegment(name)}`,
     );
     return data.commit?.sha?.trim() || null;
-  } catch {
+  } catch (error) {
+    const gitRef = await readBranchHeadFromGitRef(owner, repo, name, token);
+    if (gitRef) return gitRef;
+    if (error instanceof Error && /GitHub API (401|403):/i.test(error.message)) return null;
     return null;
   }
+}
+
+export function formatBranchLookupError(owner: string, repo: string, branch: string): string {
+  return (
+    `GitHub branch "${branch}" was not found on ${owner}/${repo}. `
+    + 'Check the repository URL, merge base branch, and agent branch on Task Details (Git merge), '
+    + 'and confirm your GitHub token can read that repository (private repos often return "not found" without access).'
+  );
+}
+
+export async function requireBranchHeadSha(
+  owner: string,
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<string> {
+  const sha = await fetchBranchHeadSha(owner, repo, branch, token);
+  if (sha) return sha;
+  throw new Error(formatBranchLookupError(owner, repo, branch.trim()));
 }
 
 /**
@@ -299,15 +372,30 @@ export async function refreshRemoteBranchesForMerge(
 ): Promise<Record<string, string>> {
   const tips: Record<string, string> = {};
   for (const branch of [...new Set(branches.map((name) => name.trim()).filter(Boolean))]) {
-    const sha = await fetchBranchHeadSha(owner, repo, branch, token);
-    if (!sha) {
-      throw new Error(
-        `GitHub branch "${branch}" was not found on ${owner}/${repo}. `
-        + 'Push your latest commits or update the branch on the task output panel.',
-      );
-    }
-    tips[branch] = sha;
+    tips[branch] = await requireBranchHeadSha(owner, repo, branch, token);
   }
+  return tips;
+}
+
+/** Refresh PR base (on prRepo) and head (on head repo when forked). */
+export async function refreshApproveMergeBranchTips(input: {
+  prRepo: RepoSlug;
+  headRepo: RepoSlug;
+  base: string;
+  pullRequestHead: string;
+  token: string;
+}): Promise<Record<string, string>> {
+  const tips: Record<string, string> = {};
+  tips[input.base] = await requireBranchHeadSha(
+    input.prRepo.owner,
+    input.prRepo.repo,
+    input.base,
+    input.token,
+  );
+  const { repo: headSlug, branch: headBranch } = parsePullRequestHeadBranch(input.pullRequestHead, input.headRepo);
+  if (!headBranch) return tips;
+  const headKey = input.pullRequestHead.includes(':') ? input.pullRequestHead : headBranch;
+  tips[headKey] = await requireBranchHeadSha(headSlug.owner, headSlug.repo, headBranch, input.token);
   return tips;
 }
 
