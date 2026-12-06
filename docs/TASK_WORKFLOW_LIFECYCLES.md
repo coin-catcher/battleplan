@@ -14,8 +14,8 @@ Typical flow:
 ## Brainstorming (`node_kind: brainstorm`)
 
 - **Initial prompt**: user’s idea seed.
-- **Agent behavior**: Matt-style grilling — each round reflects user input, adds ideas/facts (web, repo, context), presents **distilled understanding**, asks **follow-up questions**.
-- **Completion**: human declares readiness; agent summarizes handoff for **Generate Tasks** (no product code in this task).
+- **Agent behavior**: Matt-style grilling — each round reflects user input, adds ideas/facts (web, repo, context), presents **distilled understanding**, surfaces **GAPs** via the mandatory **frontier probe** (`brainstorm-frontier-probe.ts`), and asks **follow-up questions**.
+- **Completion**: human declares readiness; agent delivers step-6 grilling output (subtask table, gap graph, not-in-scope, decisions) then summarizes handoff for **Generate Tasks** (no product code in this task).
 - **Defaults**: `loop_mode: HITL`, lifecycle `discover`, brief scope/verify tuned in `task-workflow-lifecycle.ts`.
 
 ## Research (`node_kind: work`, `output_type: research`)
