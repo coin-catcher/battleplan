@@ -513,6 +513,21 @@ export class AppComponent implements OnInit {
           nodeKind: task.node_kind,
         }),
       );
+      const defaultRepo = project?.repo_url?.trim() ?? '';
+      if (task.output_type === 'code') {
+        const out = this.store.codeOutput(task.task_id);
+        this.codeRepo = out?.repo?.trim() || defaultRepo;
+        this.codeBranch = out?.branch?.trim() ?? '';
+        this.codeMessage = out?.pr_message ?? '';
+        this.codeLink = out?.pr_link ?? '';
+      } else if (task.output_type === 'research') {
+        const out = this.store.researchOutput(task.task_id);
+        this.researchRepo = out?.repo?.trim() || defaultRepo;
+        this.researchBranch = out?.branch?.trim() ?? '';
+        this.researchMessage = out?.pr_message ?? '';
+        this.researchLink = out?.pr_link ?? '';
+        this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
+      }
     });
 
     effect(() => {
@@ -1616,8 +1631,56 @@ export class AppComponent implements OnInit {
     }
   }
 
+  onTaskMergeFieldBlur(): void {
+    if (!this.taskMergeOutputDirty()) return;
+    void this.saveTaskMergeOutput();
+  }
+
+  private taskMergeOutputDirty(): boolean {
+    const task = this.store.selectedTask();
+    if (!task) return false;
+    if (task.output_type === 'code') {
+      const out = this.store.codeOutput(task.task_id);
+      return this.codeRepo.trim() !== (out?.repo ?? '').trim()
+        || this.codeBranch.trim() !== (out?.branch ?? '').trim();
+    }
+    if (task.output_type === 'research') {
+      const out = this.store.researchOutput(task.task_id);
+      return this.researchRepo.trim() !== (out?.repo ?? '').trim()
+        || this.researchBranch.trim() !== (out?.branch ?? '').trim();
+    }
+    return false;
+  }
+
+  async saveTaskMergeOutput(): Promise<void> {
+    const task = this.store.selectedTask();
+    if (!task) return;
+    if (task.output_type === 'code') {
+      await this.store.saveCodeOutput({
+        repo: this.codeRepo.trim(),
+        branch: this.codeBranch.trim(),
+        pr_message: this.codeMessage,
+        pr_link: this.codeLink,
+      });
+      return;
+    }
+    if (task.output_type === 'research') {
+      await this.store.saveResearchOutput({
+        repo: this.researchRepo.trim(),
+        branch: this.researchBranch.trim(),
+        pr_message: this.researchMessage,
+        pr_link: this.researchLink,
+        path: this.researchPath.trim() || `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+  }
+
   approveTask(): void {
-    void this.store.approve();
+    void (async () => {
+      await this.saveTaskMergeOutput();
+      if (this.store.error()) return;
+      void this.store.approve();
+    })();
   }
 
   approveProjectRelease(): void {

@@ -4,7 +4,12 @@ import {
   createPullRequest,
   fetchCommitsAheadOfBase,
   isGithubMergeConflictError,
+  measureBranchAhead,
   mergePullRequest,
+  refreshRemoteBranchesForMerge,
+  formatPullRequestHeadRef,
+  repoSlugForTaskMerge,
+  resolveMergeRepositories,
 } from './github-client';
 
 describe('appendPendingChangeRows', () => {
@@ -90,6 +95,61 @@ describe('github-client', () => {
     vi.stubGlobal('fetch', fetchMock);
     const commits = await fetchCommitsAheadOfBase('o', 'r', 'main', 'develop');
     expect(commits).toHaveLength(1);
+  });
+
+  it('counts ahead commits when compare ahead_by is zero but commits are present', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/compare/develop...cursor/fix')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          total_commits: 2,
+          commits: [
+            { sha: 'a', commit: { message: 'one' } },
+            { sha: 'b', commit: { message: 'two' } },
+          ],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const measured = await measureBranchAhead('o', 'r', 'develop', 'cursor/fix', 'ghp_test');
+    expect(measured.aheadBy).toBe(2);
+  });
+
+  it('refreshes remote branch tips before merge', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/branches/develop')) {
+        return new Response(JSON.stringify({ commit: { sha: 'base-sha' } }), { status: 200 });
+      }
+      if (url.includes('/branches/cursor/fix')) {
+        return new Response(JSON.stringify({ commit: { sha: 'head-sha' } }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const tips = await refreshRemoteBranchesForMerge('o', 'r', ['develop', 'cursor/fix'], 'ghp_test');
+    expect(tips).toEqual({ develop: 'base-sha', 'cursor/fix': 'head-sha' });
+  });
+
+  it('prefers the task output repo URL when resolving merge slug', () => {
+    const slug = repoSlugForTaskMerge(
+      { repo_url: 'https://github.com/org/wrong' },
+      { repo: 'https://github.com/org/actual' },
+    );
+    expect(slug).toEqual({ owner: 'org', repo: 'actual' });
+  });
+
+  it('compares fork heads on the project repository using owner:branch', () => {
+    const { baseRepo, headRepo } = resolveMergeRepositories(
+      { repo_url: 'https://github.com/upstream/app' },
+      { repo: 'https://github.com/contributor/app' },
+    );
+    expect(baseRepo).toEqual({ owner: 'upstream', repo: 'app' });
+    expect(headRepo).toEqual({ owner: 'contributor', repo: 'app' });
+    expect(formatPullRequestHeadRef('cursor/task-1', headRepo, baseRepo)).toBe('contributor:cursor/task-1');
+    expect(formatPullRequestHeadRef('cursor/task-1', baseRepo, baseRepo)).toBe('cursor/task-1');
   });
 
   it('fetches commits ahead of base with GitHub auth', async () => {

@@ -82,10 +82,33 @@ export async function listGithubBranches(
 
 type GithubComparePayload = {
   ahead_by?: number;
+  behind_by?: number;
+  status?: string;
   total_commits?: number;
   merge_base_commit?: { sha?: string };
   commits?: Array<{ sha: string; html_url?: string; commit: { message: string } }>;
 };
+
+export interface RepoSlug {
+  owner: string;
+  repo: string;
+}
+
+export function formatPullRequestHeadRef(branch: string, headRepo: RepoSlug, baseRepo: RepoSlug): string {
+  const name = branch.trim();
+  if (!name) return name;
+  if (headRepo.owner === baseRepo.owner && headRepo.repo === baseRepo.repo) return name;
+  return `${headRepo.owner}:${name}`;
+}
+
+export function resolveMergeRepositories(
+  project: { repo_url?: string },
+  output?: { repo?: string },
+): { baseRepo: RepoSlug; headRepo: RepoSlug } {
+  const baseRepo = repoSlugFromProject(project);
+  const headRepo = repoSlugFromRepoUrl(output?.repo) ?? baseRepo;
+  return { baseRepo, headRepo };
+}
 
 function mapGithubCompareCommit(item: { sha: string; html_url?: string; commit: { message: string } }): GithubCompareCommit {
   return {
@@ -95,7 +118,30 @@ function mapGithubCompareCommit(item: { sha: string; html_url?: string; commit: 
   };
 }
 
+function compareRefSegment(ref: string): string {
+  return encodeURIComponent(ref.trim()).replace(/%2F/gi, '/');
+}
+
 export async function compareBranches(
+  owner: string,
+  repo: string,
+  base: string,
+  head: string,
+  token: string,
+): Promise<{ ahead_by: number; behind_by: number; status: string; commits: GithubCompareCommit[] }> {
+  const data = await githubJson<GithubComparePayload>(
+    token,
+    `https://api.github.com/repos/${owner}/${repo}/compare/${compareRefSegment(base)}...${compareRefSegment(head)}`,
+  );
+  return {
+    ahead_by: data.ahead_by ?? 0,
+    behind_by: data.behind_by ?? 0,
+    status: data.status ?? '',
+    commits: (data.commits ?? []).map(mapGithubCompareCommit),
+  };
+}
+
+async function compareBranchesTwoDot(
   owner: string,
   repo: string,
   base: string,
@@ -104,12 +150,81 @@ export async function compareBranches(
 ): Promise<{ ahead_by: number; commits: GithubCompareCommit[] }> {
   const data = await githubJson<GithubComparePayload>(
     token,
-    `https://api.github.com/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+    `https://api.github.com/repos/${owner}/${repo}/compare/${compareRefSegment(base)}..${compareRefSegment(head)}`,
   );
   return {
     ahead_by: data.ahead_by ?? 0,
     commits: (data.commits ?? []).map(mapGithubCompareCommit),
   };
+}
+
+export function formatBranchAheadError(input: {
+  headLabel: string;
+  base: string;
+  owner: string;
+  repo: string;
+  aheadBy: number;
+  behindBy?: number;
+  status?: string;
+  baseTip?: string;
+  headTip?: string;
+}): string {
+  const position = input.status?.trim() || (input.aheadBy > 0 ? 'ahead' : 'behind or identical');
+  const lines = [
+    `Branch "${input.headLabel}" has no commits to merge into "${input.base}" on ${input.owner}/${input.repo} (GitHub: ${position}; ahead ${input.aheadBy}, behind ${input.behindBy ?? 0}).`,
+  ];
+  if (input.baseTip && input.headTip && input.baseTip === input.headTip) {
+    lines.push('The branch tip matches the base branch — push new commits or pick the correct branch on the task output.');
+  } else if (input.status === 'behind' || (input.behindBy ?? 0) > 0) {
+    lines.push(`Merge the latest "${input.base}" into your agent branch, push, then try Approve again.`);
+  } else {
+    lines.push('Confirm the task output repository URL and branch match what you see on GitHub.');
+  }
+  return lines.join(' ');
+}
+
+/** Commits on `head` not in `base`; uses compare ahead_by and commit list, then paginated log walk. */
+export async function measureBranchAhead(
+  owner: string,
+  repo: string,
+  base: string,
+  head: string,
+  token: string,
+): Promise<{ aheadBy: number; behindBy: number; status: string; commits: GithubCompareCommit[] }> {
+  const trimmedBase = base.trim();
+  const trimmedHead = head.trim();
+  if (!trimmedBase || !trimmedHead) return { aheadBy: 0, behindBy: 0, status: '', commits: [] };
+
+  const primary = await compareBranches(owner, repo, trimmedBase, trimmedHead, token);
+  let aheadBy = primary.ahead_by;
+  let commits = primary.commits;
+  let behindBy = primary.behind_by;
+  let status = primary.status;
+  if (aheadBy <= 0 && commits.length > 0) aheadBy = commits.length;
+
+  if (aheadBy <= 0) {
+    const listed = await fetchCommitsAheadOfBase(owner, repo, trimmedBase, trimmedHead, token);
+    if (listed.length > 0) {
+      const retry = await compareBranches(owner, repo, trimmedBase, trimmedHead, token);
+      return {
+        aheadBy: Math.max(retry.ahead_by, retry.commits.length, listed.length),
+        behindBy: retry.behind_by,
+        status: retry.status,
+        commits: retry.commits.length > 0 ? retry.commits : listed,
+      };
+    }
+    try {
+      const twoDot = await compareBranchesTwoDot(owner, repo, trimmedBase, trimmedHead, token);
+      if (twoDot.ahead_by > 0 || twoDot.commits.length > 0) {
+        aheadBy = Math.max(twoDot.ahead_by, twoDot.commits.length);
+        commits = twoDot.commits;
+      }
+    } catch {
+      // two-dot compare unavailable
+    }
+  }
+
+  return { aheadBy, behindBy: behindBy ?? 0, status: status ?? '', commits };
 }
 
 /** Commits reachable from `head` but not from `base` (authenticated; paginates past GitHub's 250-commit compare cap). */
@@ -122,14 +237,14 @@ export async function fetchCommitsAheadOfBase(
 ): Promise<GithubCompareCommit[]> {
   const data = await githubJson<GithubComparePayload>(
     token,
-    `https://api.github.com/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+    `https://api.github.com/repos/${owner}/${repo}/compare/${compareRefSegment(base)}...${compareRefSegment(head)}`,
   );
   const aheadBy = data.ahead_by ?? 0;
-  if (aheadBy === 0) return [];
-
   const inline = (data.commits ?? []).map(mapGithubCompareCommit);
-  const total = data.total_commits ?? aheadBy;
-  if (inline.length >= total || inline.length >= aheadBy) return inline;
+  if (aheadBy === 0 && inline.length === 0) return [];
+
+  const total = data.total_commits ?? Math.max(aheadBy, inline.length);
+  if (inline.length >= total || (aheadBy > 0 && inline.length >= aheadBy)) return inline;
 
   const mergeBaseSha = data.merge_base_commit?.sha;
   if (!mergeBaseSha) return inline;
@@ -152,6 +267,48 @@ export async function fetchCommitsAheadOfBase(
     if (page > 50) break;
   }
   return collected.reverse();
+}
+
+/** Latest commit on a branch ref on GitHub (remote tip). */
+export async function fetchBranchHeadSha(
+  owner: string,
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<string | null> {
+  try {
+    const data = await githubJson<{ commit?: { sha?: string } }>(
+      token,
+      `https://api.github.com/repos/${owner}/${repo}/branches/${compareRefSegment(branch)}`,
+    );
+    return data.commit?.sha?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve current remote tips for merge branches (GitHub API refresh).
+ * Battleplan PR merge uses GitHub directly, not a local full-repo clone.
+ */
+export async function refreshRemoteBranchesForMerge(
+  owner: string,
+  repo: string,
+  branches: string[],
+  token: string,
+): Promise<Record<string, string>> {
+  const tips: Record<string, string> = {};
+  for (const branch of [...new Set(branches.map((name) => name.trim()).filter(Boolean))]) {
+    const sha = await fetchBranchHeadSha(owner, repo, branch, token);
+    if (!sha) {
+      throw new Error(
+        `GitHub branch "${branch}" was not found on ${owner}/${repo}. `
+        + 'Push your latest commits or update the branch on the task output panel.',
+      );
+    }
+    tips[branch] = sha;
+  }
+  return tips;
 }
 
 export async function fetchGithubPullRequest(
@@ -220,12 +377,28 @@ export async function createPullRequest(input: {
   body?: string;
   token: string;
 }): Promise<GithubPullRequestRef> {
-  const compare = await compareBranches(input.owner, input.repo, input.base, input.head, input.token);
-  if (compare.ahead_by <= 0) {
-    throw new Error(
-      `Branch "${input.head}" has no commits ahead of "${input.base}". `
-      + 'The agent may have pushed to a different branch; open the task output and confirm the branch name, or re-run the agent with the single-branch policy.',
-    );
+  const measured = await measureBranchAhead(input.owner, input.repo, input.base, input.head, input.token);
+  if (measured.aheadBy <= 0) {
+    let baseTip: string | undefined;
+    let headTip: string | undefined;
+    try {
+      baseTip = (await fetchBranchHeadSha(input.owner, input.repo, input.base, input.token)) ?? undefined;
+      const headName = input.head.includes(':') ? input.head.split(':').pop()! : input.head;
+      headTip = (await fetchBranchHeadSha(input.owner, input.repo, headName, input.token)) ?? undefined;
+    } catch {
+      // optional diagnostics
+    }
+    throw new Error(formatBranchAheadError({
+      headLabel: input.head,
+      base: input.base,
+      owner: input.owner,
+      repo: input.repo,
+      aheadBy: measured.aheadBy,
+      behindBy: measured.behindBy,
+      status: measured.status,
+      baseTip,
+      headTip,
+    }));
   }
   const existing = await findOpenPullRequest(input.owner, input.repo, input.head, input.base, input.token);
   if (existing) return existing;
@@ -296,7 +469,22 @@ export async function createAndMergePullRequest(input: {
 }
 
 export function repoSlugFromProject(project: { repo_url?: string }): { owner: string; repo: string } {
-  const slug = projectRepoSlug(project as import('./models').Project);
+  const slug = repoSlugFromRepoUrl(project.repo_url);
   if (!slug) throw new Error('Add a repository URL to the project.');
+  return slug;
+}
+
+export function repoSlugFromRepoUrl(repoUrl: string | undefined): { owner: string; repo: string } | null {
+  const url = repoUrl?.trim();
+  if (!url) return null;
+  return projectRepoSlug({ repo_url: url } as import('./models').Project);
+}
+
+export function repoSlugForTaskMerge(
+  project: { repo_url?: string },
+  output?: { repo?: string },
+): { owner: string; repo: string } {
+  const slug = repoSlugFromRepoUrl(output?.repo) ?? repoSlugFromRepoUrl(project.repo_url);
+  if (!slug) throw new Error('Add a repository URL on the task output or project before merging.');
   return slug;
 }

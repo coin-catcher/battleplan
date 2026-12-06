@@ -968,6 +968,58 @@
                     ></textarea>
                   </label>
                 }
+                @if (task.output_type === 'code' || task.output_type === 'research') {
+                  <section class="task-merge-config">
+                    <header>
+                      <h3>Git merge</h3>
+                      <p class="eyebrow">
+                        Approve opens a pull request on this repository and merges into the project base branch
+                        (<strong>{{ projectBranch }}</strong>).
+                      </p>
+                    </header>
+                    @if (task.output_type === 'code') {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="codeRepo"
+                          name="taskMergeCodeRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Agent branch</span>
+                        <input
+                          [(ngModel)]="codeBranch"
+                          name="taskMergeCodeBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    } @else {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="researchRepo"
+                          name="taskMergeResearchRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Agent branch</span>
+                        <input
+                          [(ngModel)]="researchBranch"
+                          name="taskMergeResearchBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    }
+                    <p class="task-merge-hint">Clear the branch and save to let Battleplan re-detect from the latest agent run.</p>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="saveTaskMergeOutput()">Save git merge settings</button>
+                  </section>
+                }
               </div>
             }
 
