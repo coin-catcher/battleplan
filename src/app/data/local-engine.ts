@@ -44,10 +44,14 @@ import {
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
   measureBranchAhead,
   mergePullRequest,
+  formatBranchAheadError,
+  formatPullRequestHeadRef,
   refreshRemoteBranchesForMerge,
+  repoSlugFromRepoUrl,
   requireProjectGithubPat,
-  repoSlugForTaskMerge,
+  resolveMergeRepositories,
   repoSlugFromProject,
+  type RepoSlug,
 } from '../core/github-client';
 import { TASK_STATUSES } from '../core/models';
 import { battleplanTaskRepoPath } from '../core/battleplan-storage';
@@ -1851,21 +1855,26 @@ export class LocalEngine {
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
     output = await this.refreshTaskMergeOutputFromAgent(task, project, output);
-    const { owner, repo } = repoSlugForTaskMerge(project, output);
+    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const runBranches = await this.collectTaskRunGitBranches(task);
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, baseRepo, headRepo, runBranches);
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
     const prereleaseBranches = [base, output.branch?.trim()].filter((name): name is string => Boolean(name));
-    await refreshRemoteBranchesForMerge(owner, repo, prereleaseBranches, token);
-    const head = await this.resolveTaskMergeBranch(task, output, base, token, owner, repo);
-    await refreshRemoteBranchesForMerge(owner, repo, [base, head], token);
+    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, prereleaseBranches, token);
+    const head = await this.resolveTaskMergeBranch(
+      task, output, base, token, baseRepo, compareHead, runBranches,
+    );
+    const prHead = compareHead(head);
+    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, [base, head], token);
     if (output.branch !== head) {
       output = { ...output, branch: head };
       if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
       else await this.repo.saveResearchOutput(output as TaskResearchOutput);
     }
     const pull = await createPullRequest({
-      owner,
-      repo,
-      head,
+      owner: baseRepo.owner,
+      repo: baseRepo.repo,
+      head: prHead,
       base,
       title: task.title,
       body: output.pr_message || task.title,
@@ -2392,6 +2401,38 @@ export class LocalEngine {
     await this.repo.saveTask(task);
   }
 
+  private async collectTaskRunGitBranches(task: ProjectTask): Promise<import('../data/cursor-browser').CursorGitBranch[]> {
+    const branches: import('../data/cursor-browser').CursorGitBranch[] = [];
+    if (!task.cursor_agent_id) return branches;
+    try {
+      const runs = await this.cursor.listRuns(task.cursor_agent_id);
+      for (const summary of runs) {
+        if (!TERMINAL_RUN.has(summary.status)) continue;
+        try {
+          const run = await this.cursor.getRun(task.cursor_agent_id, summary.id);
+          if (run.git?.branches?.length) branches.push(...run.git.branches);
+        } catch {
+          continue;
+        }
+      }
+    } catch {
+      // listRuns unavailable
+    }
+    return branches;
+  }
+
+  private mergeCompareHeadRef(
+    branch: string,
+    baseRepo: RepoSlug,
+    fallbackHeadRepo: RepoSlug,
+    runBranches: import('../data/cursor-browser').CursorGitBranch[],
+  ): string {
+    const trimmed = branch.trim();
+    const info = runBranches.find((item) => item.branch?.trim() === trimmed);
+    const headRepo = repoSlugFromRepoUrl(normalizeRepoUrl(info?.repoUrl || '')) ?? fallbackHeadRepo;
+    return formatPullRequestHeadRef(trimmed, headRepo, baseRepo);
+  }
+
   private async refreshTaskMergeOutputFromAgent(
     task: ProjectTask,
     project: Project,
@@ -2400,17 +2441,20 @@ export class LocalEngine {
     const token = project.github_pat?.trim();
     if (!token || !task.cursor_agent_id) return output;
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const { owner, repo } = repoSlugForTaskMerge(project, output);
-    let runBranches: import('../data/cursor-browser').CursorGitBranch[] | undefined;
-    const branchNames: string[] = [];
+    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const runBranches = await this.collectTaskRunGitBranches(task);
     if (task.latest_run_id) {
       try {
         const run = await this.cursor.getRun(task.cursor_agent_id, task.latest_run_id);
-        for (const name of branchNamesFromRun(run)) branchNames.push(name);
-        runBranches = run.git?.branches;
+        if (run.git?.branches?.length) runBranches.push(...run.git.branches);
       } catch {
-        // use saved output branch only
+        // use collected branches only
       }
+    }
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, baseRepo, headRepo, runBranches);
+    const branchNames: string[] = [];
+    for (const entry of runBranches) {
+      if (entry.branch?.trim()) branchNames.push(entry.branch.trim());
     }
     if (output.branch?.trim() && !branchNames.includes(output.branch.trim())) {
       branchNames.push(output.branch.trim());
@@ -2419,10 +2463,11 @@ export class LocalEngine {
     const picked = await pickTaskAgentBranch({
       branchNames,
       preferred: output.branch,
-      owner,
-      repo,
+      owner: baseRepo.owner,
+      repo: baseRepo.repo,
       base,
       token,
+      compareHead,
     });
     if (!picked?.branch || picked.aheadBy <= 0) return output;
     const branchInfo = pickBranchInfoFromRun(runBranches, picked.branch);
@@ -2439,46 +2484,66 @@ export class LocalEngine {
     output: { repo?: string; branch?: string },
     base: string,
     token: string,
-    owner: string,
-    repo: string,
+    baseRepo: RepoSlug,
+    compareHead: (branch: string) => string,
+    runBranches: import('../data/cursor-browser').CursorGitBranch[],
   ): Promise<string> {
     const storedBranch = output.branch;
     if (storedBranch?.trim()) {
-      const measured = await measureBranchAhead(owner, repo, base, storedBranch.trim(), token);
+      const measured = await measureBranchAhead(
+        baseRepo.owner,
+        baseRepo.repo,
+        base,
+        compareHead(storedBranch.trim()),
+        token,
+      );
       if (measured.aheadBy > 0) return storedBranch.trim();
     }
     const names = new Set<string>();
     if (storedBranch?.trim()) names.add(storedBranch.trim());
-    if (task.cursor_agent_id) {
-      try {
-        const runs = await this.cursor.listRuns(task.cursor_agent_id);
-        for (const summary of runs) {
-          if (!TERMINAL_RUN.has(summary.status)) continue;
-          try {
-            const run = await this.cursor.getRun(task.cursor_agent_id, summary.id);
-            for (const name of branchNamesFromRun(run)) names.add(name);
-          } catch {
-            continue;
-          }
-        }
-      } catch {
-        // listRuns unavailable; fall back to stored branch only
-      }
+    for (const entry of runBranches) {
+      if (entry.branch?.trim()) names.add(entry.branch.trim());
     }
     const picked = await pickTaskAgentBranch({
       branchNames: [...names],
       preferred: storedBranch,
-      owner,
-      repo,
+      owner: baseRepo.owner,
+      repo: baseRepo.repo,
       base,
       token,
+      compareHead,
     });
     if (!picked?.branch) throw new Error('This task has no agent branch to merge.');
     if (picked.aheadBy <= 0) {
-      throw new Error(
-        `Branch "${picked.branch}" has no commits ahead of "${base}" in ${owner}/${repo}. `
-        + 'Confirm the task output branch and repository match GitHub, or send a follow-up using the single-branch instructions.',
+      const measured = await measureBranchAhead(
+        baseRepo.owner,
+        baseRepo.repo,
+        base,
+        compareHead(picked.branch),
+        token,
       );
+      let baseTip: string | undefined;
+      let headTip: string | undefined;
+      try {
+        const tips = await refreshRemoteBranchesForMerge(
+          baseRepo.owner, baseRepo.repo, [base, picked.branch], token,
+        );
+        baseTip = tips[base];
+        headTip = tips[picked.branch];
+      } catch {
+        // branch refresh already failed or branch missing
+      }
+      throw new Error(formatBranchAheadError({
+        headLabel: picked.branch,
+        base,
+        owner: baseRepo.owner,
+        repo: baseRepo.repo,
+        aheadBy: measured.aheadBy,
+        behindBy: measured.behindBy,
+        status: measured.status,
+        baseTip,
+        headTip,
+      }));
     }
     return picked.branch;
   }

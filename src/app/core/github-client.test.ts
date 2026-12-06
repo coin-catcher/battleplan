@@ -7,7 +7,9 @@ import {
   measureBranchAhead,
   mergePullRequest,
   refreshRemoteBranchesForMerge,
+  formatPullRequestHeadRef,
   repoSlugForTaskMerge,
+  resolveMergeRepositories,
 } from './github-client';
 
 describe('appendPendingChangeRows', () => {
@@ -137,6 +139,17 @@ describe('github-client', () => {
       { repo: 'https://github.com/org/actual' },
     );
     expect(slug).toEqual({ owner: 'org', repo: 'actual' });
+  });
+
+  it('compares fork heads on the project repository using owner:branch', () => {
+    const { baseRepo, headRepo } = resolveMergeRepositories(
+      { repo_url: 'https://github.com/upstream/app' },
+      { repo: 'https://github.com/contributor/app' },
+    );
+    expect(baseRepo).toEqual({ owner: 'upstream', repo: 'app' });
+    expect(headRepo).toEqual({ owner: 'contributor', repo: 'app' });
+    expect(formatPullRequestHeadRef('cursor/task-1', headRepo, baseRepo)).toBe('contributor:cursor/task-1');
+    expect(formatPullRequestHeadRef('cursor/task-1', baseRepo, baseRepo)).toBe('cursor/task-1');
   });
 
   it('fetches commits ahead of base with GitHub auth', async () => {
