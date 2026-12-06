@@ -973,8 +973,8 @@
                     <header>
                       <h3>Git merge</h3>
                       <p class="eyebrow">
-                        Approve opens a pull request on this repository and merges into the project base branch
-                        (<strong>{{ projectBranch }}</strong>).
+                        Approve compares your agent branch against the merge base below, opens a pull request on the
+                        repository URL, and merges into that base branch.
                       </p>
                     </header>
                     @if (task.output_type === 'code') {
@@ -984,6 +984,15 @@
                           [(ngModel)]="codeRepo"
                           name="taskMergeCodeRepo-{{ task.task_id }}"
                           placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Merge base branch</span>
+                        <input
+                          [(ngModel)]="codeMergeBase"
+                          name="taskMergeCodeBase-{{ task.task_id }}"
+                          [attr.placeholder]="'Project default: ' + projectBranch"
                           (blur)="onTaskMergeFieldBlur()"
                         />
                       </label>
@@ -1003,6 +1012,15 @@
                           [(ngModel)]="researchRepo"
                           name="taskMergeResearchRepo-{{ task.task_id }}"
                           placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Merge base branch</span>
+                        <input
+                          [(ngModel)]="researchMergeBase"
+                          name="taskMergeResearchBase-{{ task.task_id }}"
+                          [attr.placeholder]="'Project default: ' + projectBranch"
                           (blur)="onTaskMergeFieldBlur()"
                         />
                       </label>

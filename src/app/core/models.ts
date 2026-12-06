@@ -185,6 +185,8 @@ export interface TaskCodeOutput {
   task_id: string;
   repo: string;
   branch: string;
+  /** PR base branch for Approve; falls back to project starting_ref when empty. */
+  merge_base_ref?: string;
   pr_message: string;
   pr_link: string;
 }

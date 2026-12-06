@@ -46,10 +46,13 @@ import {
   mergePullRequest,
   formatBranchAheadError,
   formatPullRequestHeadRef,
+  refreshApproveMergeBranchTips,
   refreshRemoteBranchesForMerge,
   repoSlugFromRepoUrl,
   requireProjectGithubPat,
+  resolveApprovePullRequestRepo,
   resolveMergeRepositories,
+  resolveTaskMergeBase,
   repoSlugFromProject,
   type RepoSlug,
 } from '../core/github-client';
@@ -1855,25 +1858,29 @@ export class LocalEngine {
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
     output = await this.refreshTaskMergeOutputFromAgent(task, project, output);
-    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const { prRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
     const runBranches = await this.collectTaskRunGitBranches(task);
-    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, baseRepo, headRepo, runBranches);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const prereleaseBranches = [base, output.branch?.trim()].filter((name): name is string => Boolean(name));
-    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, prereleaseBranches, token);
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, prRepo, headRepo, runBranches);
+    const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
     const head = await this.resolveTaskMergeBranch(
-      task, output, base, token, baseRepo, compareHead, runBranches,
+      task, output, base, token, prRepo, compareHead, runBranches,
     );
     const prHead = compareHead(head);
-    await refreshRemoteBranchesForMerge(baseRepo.owner, baseRepo.repo, [base, head], token);
+    await refreshApproveMergeBranchTips({
+      prRepo,
+      headRepo,
+      base,
+      pullRequestHead: prHead,
+      token,
+    });
     if (output.branch !== head) {
       output = { ...output, branch: head };
       if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
       else await this.repo.saveResearchOutput(output as TaskResearchOutput);
     }
     const pull = await createPullRequest({
-      owner: baseRepo.owner,
-      repo: baseRepo.repo,
+      owner: prRepo.owner,
+      repo: prRepo.repo,
       head: prHead,
       base,
       title: task.title,
@@ -1882,8 +1889,8 @@ export class LocalEngine {
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequest(baseRepo.owner, baseRepo.repo, pull.number, token);
-      commits = await listPullCommits(baseRepo.owner, baseRepo.repo, pull.number, token);
+      await mergePullRequest(prRepo.owner, prRepo.repo, pull.number, token);
+      commits = await listPullCommits(prRepo.owner, prRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         await this.dispatchMergeConflictRecovery(task, head, base);
@@ -2423,14 +2430,14 @@ export class LocalEngine {
 
   private mergeCompareHeadRef(
     branch: string,
-    baseRepo: RepoSlug,
+    prRepo: RepoSlug,
     fallbackHeadRepo: RepoSlug,
     runBranches: import('../data/cursor-browser').CursorGitBranch[],
   ): string {
     const trimmed = branch.trim();
     const info = runBranches.find((item) => item.branch?.trim() === trimmed);
     const headRepo = repoSlugFromRepoUrl(normalizeRepoUrl(info?.repoUrl || '')) ?? fallbackHeadRepo;
-    return formatPullRequestHeadRef(trimmed, headRepo, baseRepo);
+    return formatPullRequestHeadRef(trimmed, headRepo, prRepo);
   }
 
   private async refreshTaskMergeOutputFromAgent(
@@ -2441,8 +2448,8 @@ export class LocalEngine {
     if (output.branch?.trim()) return output;
     const token = project.github_pat?.trim();
     if (!token || !task.cursor_agent_id) return output;
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const { baseRepo, headRepo } = resolveMergeRepositories(project, output);
+    const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
+    const { prRepo: baseRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
     const runBranches = await this.collectTaskRunGitBranches(task);
     if (task.latest_run_id) {
       try {
@@ -2526,11 +2533,15 @@ export class LocalEngine {
       let baseTip: string | undefined;
       let headTip: string | undefined;
       try {
-        const tips = await refreshRemoteBranchesForMerge(
-          baseRepo.owner, baseRepo.repo, [base, picked.branch], token,
-        );
+        const tips = await refreshApproveMergeBranchTips({
+          prRepo: baseRepo,
+          headRepo: baseRepo,
+          base,
+          pullRequestHead: compareHead(picked.branch),
+          token,
+        });
         baseTip = tips[base];
-        headTip = tips[picked.branch];
+        headTip = tips[compareHead(picked.branch)] ?? tips[picked.branch];
       } catch {
         // branch refresh already failed or branch missing
       }
