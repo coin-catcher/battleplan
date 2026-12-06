@@ -1,3 +1,4 @@
+import { BRAINSTORM_FRONTIER_PROBE_MARKDOWN } from './brainstorm-frontier-probe';
 import { codeTaskDefinitionOfDoneMarkdown } from './code-task-dod';
 import type { Project, ProjectTask } from './models';
 import type { TaskBrief } from './task-brief';
@@ -36,8 +37,13 @@ export function applyWorkflowKindBriefDefaults(brief: TaskBrief, kind: WorkflowT
       ].join(' ');
       next.acceptance = 'Human agrees the distilled plan is ready; optional task graph generated from this task.';
       next.verify = 'Human marks REVIEW/DONE when satisfied; no code merge from this task.';
-      next.forbidden = 'Do not implement product code or open PRs; do not skip human confirmation rounds.';
-      next.report = 'End each round with: distilled understanding, open questions, suggested next step (often Start Discovery).';
+      next.forbidden = 'Do not implement product code or open PRs; do not skip human confirmation rounds; do not close a spike or code task without frontier probe steps 1–4.';
+      next.verify = [
+        'Run frontier probe steps 1–4 each round; record GAPs with owning task or explicit child.',
+        'Before handoff APPROVED, deliver step 6 grilling output (subtask table, gap graph, not-in-scope, decision table).',
+        'Human confirms acceptance criteria in chat before any downstream code task is marked complete.',
+      ].join(' ');
+      next.report = 'End each round with: distilled understanding, open GAPs from frontier probe, open questions, suggested next step (often Start Discovery).';
       break;
     case 'research':
       next.scope = [
@@ -104,9 +110,10 @@ export function workflowExecutionPreamble(
         ...common,
         'You are the first step in idea → task graph → execute tasks → committed PR.',
         'Use the user initial prompt as the seed idea. Expand with web search, repository context, and reasoning.',
-        'Each assistant turn must include: (1) distilled understanding, (2) new questions for the user.',
-        'When the user says the brainstorm is ready, summarize handoff context for Start Discovery (goals, constraints, suggested task breakdown).',
+        'Each assistant turn must include: (1) distilled understanding, (2) frontier/GAP findings from the probe below when WPs or specs are in scope, (3) new questions for the user.',
+        'When the user says the brainstorm is ready, summarize handoff context for Start Discovery (goals, constraints, suggested task breakdown including gap-closure tasks).',
         'Do not run downstream code tasks yourself; the human uses Start Discovery on this node.',
+        BRAINSTORM_FRONTIER_PROBE_MARKDOWN,
       ].join('\n\n');
     case 'research':
       return [
@@ -155,7 +162,7 @@ export function workflowFeedbackPreamble(task: ProjectTask): string | undefined 
     `Continue the ${kind} workflow (grilling round).`,
     'Incorporate the user message, update distilled understanding, and ask any new clarifying questions.',
     kind === 'brainstorming'
-      ? 'If the user signals readiness, produce a handoff summary suitable for Start Discovery.'
+      ? 'Re-run frontier probe steps 1–4 as needed; record new GAPs. If the user signals readiness, produce step 6 handoff output before Start Discovery.'
       : kind === 'research'
         ? 'Re-check definition of done; state blockers if deliverables are not yet sufficient.'
         : kind === 'critiquing'
