@@ -2438,6 +2438,7 @@ export class LocalEngine {
     project: Project,
     output: TaskCodeOutput | TaskResearchOutput,
   ): Promise<TaskCodeOutput | TaskResearchOutput> {
+    if (output.branch?.trim()) return output;
     const token = project.github_pat?.trim();
     if (!token || !task.cursor_agent_id) return output;
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;

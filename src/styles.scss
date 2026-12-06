@@ -679,6 +679,24 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   font-weight: 600;
 }
 
+.task-merge-config {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-merge-config header h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.task-merge-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 .pending-changes {
   display: flex;
   flex-direction: column;
