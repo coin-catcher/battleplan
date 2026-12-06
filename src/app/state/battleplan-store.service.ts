@@ -949,6 +949,7 @@ export class BattleplanStore {
     default_research_agent_id?: string;
     default_code_agent_id?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
+    release_post_merge_prompt?: string;
   }): Promise<void> {
     const project = this.project();
     if (!project) return;

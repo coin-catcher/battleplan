@@ -36,7 +36,7 @@ Cursor runs may report **multiple** branch names if an agent incorrectly created
 2. Uses the project GitHub PAT to compare each candidate to the base branch.
 3. Stores the branch with the most commits ahead (preferring the previously stored branch on ties).
 
-**Approve and merge** uses the **Agent branch** and **Repository URL** saved on the task (Task Details → Git merge). When the branch is empty, Battleplan auto-detects from the latest Cursor run before opening the PR.
+**Approve and merge** uses **Repository URL**, **Merge base branch**, and **Agent branch** on the task (Task Details → Git merge). Merge base defaults to the project `starting_ref` when left empty. Compare and pull requests use the task repository URL when set (not only the project URL). When the agent branch is empty, Battleplan auto-detects from the latest Cursor run before opening the PR.
 
 If no branch has commits ahead of the base, Approve fails with a clear error instead of GitHub HTTP 422 (`No commits between develop and …`).
 

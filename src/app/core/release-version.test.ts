@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { parseReleaseVersionBranch } from './release-version';
+import {
+  displayReleasePostMergePrompt,
+  normalizeReleasePostMergePromptForSave,
+  parseReleaseVersionBranch,
+  resolveReleasePostMergeAgentPrompt,
+  VERSION_BUMP_AGENT_MESSAGE,
+} from './release-version';
+
+describe('release post-merge prompt', () => {
+  it('uses the default when unset', () => {
+    expect(displayReleasePostMergePrompt({})).toBe(VERSION_BUMP_AGENT_MESSAGE);
+    expect(resolveReleasePostMergeAgentPrompt({}).dispatch).toBe(true);
+  });
+
+  it('skips the agent when disabled', () => {
+    expect(resolveReleasePostMergeAgentPrompt({ release_post_merge_prompt: '' }).dispatch).toBe(false);
+    expect(normalizeReleasePostMergePromptForSave('   ')).toBe('');
+  });
+
+  it('persists custom prompts', () => {
+    expect(resolveReleasePostMergeAgentPrompt({ release_post_merge_prompt: 'Tag a release.' }).transcript).toBe('Tag a release.');
+    expect(normalizeReleasePostMergePromptForSave('Tag a release.')).toBe('Tag a release.');
+  });
+});
 
 describe('parseReleaseVersionBranch', () => {
   it('reads explicit branch name lines', () => {

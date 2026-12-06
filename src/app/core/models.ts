@@ -43,6 +43,11 @@ export interface Project {
   release_source_ref?: string;
   /** Branch Release Changes merges into (defaults to main). */
   release_target_ref?: string;
+  /**
+   * Message sent to the project Cursor agent after Release Changes.
+   * Empty string skips the follow-up agent run; unset uses the Battleplan default semver prompt.
+   */
+  release_post_merge_prompt?: string;
   map_x?: number;
   map_y?: number;
   /** Mindmap canvas and task chrome: light or dark (per-project). */
@@ -185,6 +190,8 @@ export interface TaskCodeOutput {
   task_id: string;
   repo: string;
   branch: string;
+  /** PR base branch for Approve; falls back to project starting_ref when empty. */
+  merge_base_ref?: string;
   pr_message: string;
   pr_link: string;
 }
