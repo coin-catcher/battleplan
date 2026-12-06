@@ -652,8 +652,22 @@
                     }
                   </select>
                 </label>
+                <label class="field">
+                  <span>Post–Release Changes agent message</span>
+                  <textarea
+                    rows="5"
+                    [(ngModel)]="releasePostMergePrompt"
+                    name="releasePostMergePrompt"
+                    placeholder="Sent to the project Cursor agent after Release Changes merges source into target."
+                    (blur)="onEditorFieldBlur()"
+                  ></textarea>
+                </label>
               </div>
-              <p class="pending">Task agents branch from this base. After Release Changes, Approve and merge merges the version bump branch into develop using the token above.</p>
+              <p class="pending">
+                Task agents branch from this base. After Release Changes, Battleplan may send the message above to the
+                project agent (clear the field and save to skip). When a follow-up branch is created, use Approve and merge
+                to merge it into the base branch using the token above.
+              </p>
               @if (project.release_version_branch) {
                 <p class="pending">Version branch: <code>{{ project.release_version_branch }}</code></p>
               }

@@ -22,7 +22,10 @@ import {
   releaseSourceBranch,
   releaseTargetBranch,
 } from '../core/pending-changes';
-import { parseReleaseVersionBranch, VERSION_BUMP_AGENT_MESSAGE } from '../core/release-version';
+import {
+  parseReleaseVersionBranch,
+  resolveReleasePostMergeAgentPrompt,
+} from '../core/release-version';
 import type { GithubCompareCommit } from '../core/github-client';
 import {
   agentBranchPolicyLines,
@@ -392,6 +395,7 @@ export class LocalEngine {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    release_post_merge_prompt?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
   }): Promise<Project> {
@@ -429,6 +433,17 @@ export class LocalEngine {
       const next = patch.github_pat.trim();
       if (next !== (project.github_pat ?? '')) changes.push('GitHub token updated.');
       project.github_pat = next || undefined;
+    }
+    if (patch.release_post_merge_prompt !== undefined) {
+      const next = patch.release_post_merge_prompt === ''
+        ? ''
+        : (patch.release_post_merge_prompt.trim() || undefined);
+      const prev = project.release_post_merge_prompt;
+      if (next !== prev) {
+        if (next === '') changes.push('Post–Release Changes agent prompt: disabled');
+        else changes.push('Post–Release Changes agent prompt updated.');
+      }
+      project.release_post_merge_prompt = next;
     }
     if (patch.release_source_ref !== undefined) {
       const next = patch.release_source_ref.trim();
@@ -1996,13 +2011,32 @@ export class LocalEngine {
       token,
     });
     await this.repo.savePendingChanges(projectId, []);
-    const agentPrompt = wrapAgentRunPrompt(VERSION_BUMP_AGENT_MESSAGE, { baseBranch: source });
+    const postMerge = resolveReleasePostMergeAgentPrompt(project);
+    if (!postMerge.dispatch) {
+      applyProjectStatusTransition(project, 'DONE', 'manual');
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+      return this.record({
+        scope: 'project',
+        project_id: projectId,
+        role: 'change',
+        content: `Released pending changes from \`${source}\` into \`${target}\`. `
+          + 'No post-release agent prompt is configured for this project.',
+        intent: 'chat',
+      });
+    }
+    const agentPrompt = wrapAgentRunPrompt(postMerge.transcript, { baseBranch: source });
     if (rootProjectStatus(project) !== 'DOING') {
       applyProjectStatusTransition(project, 'DOING', 'manual');
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    return this.dispatchProject(projectId, agentPrompt, 'release_version_bump', VERSION_BUMP_AGENT_MESSAGE);
+    return this.dispatchProject(
+      projectId,
+      agentPrompt,
+      'release_version_bump',
+      postMerge.transcript,
+    );
   }
 
   async releaseProjectChanges(projectId: string): Promise<ChatMessage> {

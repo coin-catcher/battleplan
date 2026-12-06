@@ -1,10 +1,36 @@
-/** Shown in project chat; sent to the Cursor agent after develop→main release steps. */
+import type { Project } from './models';
+
+/** Default message sent to the project Cursor agent after Release Changes. */
 export const VERSION_BUMP_AGENT_MESSAGE = [
   '- create a new branch off the develop branch',
   '- increment the semver version in the package.json (and package-lock.json)',
   '- commit this change to the new branch',
   '- respond with the new branch name',
 ].join('\n');
+
+/** Value shown in the project editor when the field is unset (legacy projects). */
+export function displayReleasePostMergePrompt(project: Pick<Project, 'release_post_merge_prompt'>): string {
+  if (project.release_post_merge_prompt === '') return '';
+  return project.release_post_merge_prompt?.trim() || VERSION_BUMP_AGENT_MESSAGE;
+}
+
+/** Persisted form value: empty string disables the post-release agent message. */
+export function normalizeReleasePostMergePromptForSave(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed === '') return '';
+  if (trimmed === VERSION_BUMP_AGENT_MESSAGE) return undefined;
+  return trimmed;
+}
+
+export function resolveReleasePostMergeAgentPrompt(
+  project: Pick<Project, 'release_post_merge_prompt'>,
+): { dispatch: boolean; transcript: string } {
+  if (project.release_post_merge_prompt === '') {
+    return { dispatch: false, transcript: '' };
+  }
+  const body = project.release_post_merge_prompt?.trim() || VERSION_BUMP_AGENT_MESSAGE;
+  return { dispatch: true, transcript: body };
+}
 
 const BRANCH_LINE = /(?:branch\s*name|working branch|branch)\s*[:=]\s*[`"']?([^\s`"']+)/i;
 const CURSOR_BRANCH = /\b(cursor\/[\w./-]+)/i;

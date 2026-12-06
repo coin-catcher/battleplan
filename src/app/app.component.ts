@@ -14,6 +14,10 @@ import type {
 import { TASK_STATUSES } from './core/models';
 import { releaseSourceBranch, releaseTargetBranch } from './core/pending-changes';
 import {
+  displayReleasePostMergePrompt,
+  normalizeReleasePostMergePromptForSave,
+} from './core/release-version';
+import {
   fieldsFromTaskEditorKind,
   MINDMAP_CONNECT_TASK_KINDS,
   mindmapConnectDefaultTitle,
@@ -230,6 +234,7 @@ export class AppComponent implements OnInit {
   projectBranch = 'main';
   projectGithubPat = '';
   projectDar = '';
+  releasePostMergePrompt = '';
   defaultResearchAgentId = '';
   defaultCodeAgentId = '';
   mindmapTheme: MindmapThemeId = 'dark';
@@ -377,7 +382,7 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const project = selection.kind === 'subproject' ? this.store.editorProject() : this.store.project();
       const signature = project
-        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
+        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.release_post_merge_prompt ?? ''}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
         : '';
       if (signature === this.titleSignature) return;
       this.titleSignature = signature;
@@ -386,6 +391,9 @@ export class AppComponent implements OnInit {
       this.projectBranch = project?.starting_ref || 'main';
       this.projectGithubPat = project?.github_pat ?? '';
       this.projectDar = project?.dar ?? '';
+      if (selection.kind === 'project' && project) {
+        this.releasePostMergePrompt = displayReleasePostMergePrompt(project);
+      }
       this.defaultResearchAgentId = project?.default_research_agent_id ?? '';
       this.defaultCodeAgentId = project?.default_code_agent_id ?? '';
       if (selection.kind === 'project') {
@@ -769,6 +777,7 @@ export class AppComponent implements OnInit {
         dar: this.projectDar,
         mindmap_theme: this.mindmapTheme,
         initial_prompt: selection.kind === 'subproject' ? this.subprojectInitialPrompt : undefined,
+        release_post_merge_prompt: selection.kind === 'project' ? this.releasePostMergePrompt : undefined,
       },
       {
         title: this.taskTitle,
@@ -866,6 +875,7 @@ export class AppComponent implements OnInit {
         default_research_agent_id: this.defaultResearchAgentId,
         default_code_agent_id: this.defaultCodeAgentId,
         mindmap_theme: this.mindmapTheme,
+        release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
       });
     } else if (selection.kind === 'subproject') {
       await this.store.saveEditorProject({
@@ -1523,6 +1533,7 @@ export class AppComponent implements OnInit {
       mindmap_theme: this.mindmapTheme,
       default_research_agent_id: this.defaultResearchAgentId,
       default_code_agent_id: this.defaultCodeAgentId,
+      release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
     });
   }
 

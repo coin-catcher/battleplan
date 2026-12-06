@@ -1,3 +1,4 @@
+import { displayReleasePostMergePrompt, normalizeReleasePostMergePromptForSave } from './release-version';
 import { defaultOptionValues, getAgentTypeDefinition, mergeAgentOptions } from './agent-types';
 import type { AgentKind, AgentOptionValue, AgentType, OutputType, Project, ProjectAgent, ProjectTask } from './models';
 import { TASK_BRIEF_FIELDS, type TaskBrief } from './task-brief';
@@ -12,6 +13,7 @@ export interface ProjectEditorForm {
   dar: string;
   initial_prompt?: string;
   mindmap_theme?: string;
+  release_post_merge_prompt?: string;
 }
 
 export interface TaskEditorForm {
@@ -57,12 +59,19 @@ export function projectEditorDirty(form: ProjectEditorForm, project: Project | n
     && form.initial_prompt.trim() !== (project.initial_prompt ?? '').trim();
   const savedTheme = project.mindmap_theme ?? 'dark';
   const formTheme = form.mindmap_theme ?? savedTheme;
+  const promptDirty = form.release_post_merge_prompt !== undefined
+    && normalizeReleasePostMergePromptForSave(form.release_post_merge_prompt) !== (
+      project.release_post_merge_prompt === ''
+        ? ''
+        : (project.release_post_merge_prompt ?? undefined)
+    );
   return form.title.trim() !== project.title
     || form.repo_url.trim() !== (project.repo_url ?? '').trim()
     || branch !== savedBranch
     || form.github_pat.trim() !== (project.github_pat ?? '').trim()
     || form.dar.trim() !== savedDar
     || formTheme !== savedTheme
+    || promptDirty
     || initialDirty;
 }
 
