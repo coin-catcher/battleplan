@@ -1882,8 +1882,8 @@ export class LocalEngine {
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequest(owner, repo, pull.number, token);
-      commits = await listPullCommits(owner, repo, pull.number, token);
+      await mergePullRequest(baseRepo.owner, baseRepo.repo, pull.number, token);
+      commits = await listPullCommits(baseRepo.owner, baseRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         await this.dispatchMergeConflictRecovery(task, head, base);
