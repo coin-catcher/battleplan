@@ -35,3 +35,82 @@ Before handoff APPROVED, produce:
 4. Decision options for any ambiguous scope (table: option | pros | cons | recommendation)
 
 Do not mark code task complete until human confirms acceptance criteria in chat.`;
+
+const RETRO_GAP_SCAN_BODY_AFTER_PROBE = `Additionally for **each existing task** in the graph, score:
+- **OWNER clarity** — one task owns each deliverable; no orphan WP/sub-ID.
+- **Brief completeness** — acceptance + verify name evidence (path, command, or API contract).
+- **Edge sanity** — prerequisites match real blockers; no missing join/fork for parallel work; cycles have \`break_condition\`.
+- **Status honesty** — DONE/REVIEW tasks must have evidence cited in brief or REPORT; otherwise GAP.
+
+## Required outputs (in order)
+
+### 1. Graph inventory snapshot
+Table: \`task_id\` | title | status | kind | parent(s) | notes (1 line).
+
+### 2. GAP register
+For each GAP: \`GAP-ID\`, description, affected WP/deliverable, **current owner task** (or \`none\`), severity (blocks ship | blocks MVP | documentation), recommendation (patch brief | new child task | new sibling | merge tasks).
+
+### 3. Mermaid or ordered dependency view
+Show tasks **and** annotated GAP nodes (dashed) until each GAP has an owner.
+
+### 4. Proposed brief patches (mandatory format)
+For **each existing task** that needs a change, emit a block:
+
+\`\`\`
+TASK_BRIEF_PATCH: <task_id> — <title>
+FIELDS_CHANGED: goal | scope | acceptance | verify | …
+---
+goal: <full replacement or "unchanged">
+scope: ...
+context: ... (cite specs, WPs, homonym disambiguation)
+acceptance: ... (testable, owned deliverables only)
+verify: ... (commands/paths; include frontier closure for that task's WPs)
+forbidden: ... (include "do not close until GAP-xxx resolved" where needed)
+report: ...
+standing: ...
+RATIONALE: <1–3 sentences tied to GAP-ID(s)>
+\`\`\`
+
+Do **not** hand-wave ("tighten acceptance"); write the **exact** brief text Battleplan should store.
+
+Optional: same structure using \`graph-delta\` JSON \`patch_node\` with a \`brief\` object for tooling import.
+
+### 5. New tasks (only if GAP has no owner)
+Propose new tasks as a small table (title, parent task_id, edge kind, suggested brief one-liners). Ask the human whether to **Generate Tasks** / add nodes vs expanding an existing parent's subtasks (step 5 consolidation).
+
+### 6. Human decisions
+List open questions and the consolidation choice (expand single task | split by repo | split by WP) with pros/cons. **Stop** until the human approves the patch list and any new tasks.
+
+## Rules
+
+- **Do not** mark any task DONE or edit the repo product code in this audit pass unless the human explicitly asks.
+- **Do not** delete tasks; recommend ABANDON or merge only with human approval.
+- After approval, the human applies brief patches in Battleplan (task editor) or via approved graph-delta; you may execute a follow-up turn to apply patches if the harness allows.
+- Re-run this audit after major graph edits until the GAP register is empty or every GAP is accepted as deferred with a named owner and acceptance criteria.`;
+
+const RETRO_GAP_SCAN_INTRO = `You are reviewing an **existing Battleplan task graph** that may have been created before the frontier-probe grilling rules. Your job is to audit the whole graph, find GAPs and weak briefs, and propose **concrete brief updates** for existing tasks—without implementing product code in this turn.
+
+## Inputs you must load first
+
+1. **All project tasks** — every \`ProjectTask\`: \`task_id\`, \`title\`, \`status\`, \`output_type\`, \`node_kind\`, \`lifecycle_phase\`, parent/child links, ordering/fork/join/cycle edges (\`task_graph_edges\` or legacy \`dependencies\` / \`sibling_dependencies\`).
+2. **Every task brief** — all nine fields: GOAL, SCOPE, CONTEXT, ACCEPTANCE, VERIFY, TIMEBOX, FORBIDDEN, REPORT, STANDING.
+3. **Project specs** — work-package-definitions, partition JSON, README/design docs, and repo paths referenced by tasks (especially cross-repo: frontend/, faas/, battleplan, Terraform).
+
+Treat this chat task as the **coordinator**: you may read sibling tasks from the Battleplan project export, IndexedDB/API mirror, or git \`battleplan/\` collateral—use whatever the human points you at if not already in context.
+
+## Audit method (apply project-wide)
+
+Run the frontier probe **for every work package and deliverable touched by any task in the graph**, not only this node:
+
+`;
+
+/**
+ * Drop into the **first task** (root brainstorm or research anchor) on an existing project
+ * whose graph was built before the frontier probe. Agent scans the full graph, records GAPs,
+ * and proposes brief patches (and optional new tasks) for human approval.
+ */
+export const BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN = [
+  RETRO_GAP_SCAN_INTRO,
+  BRAINSTORM_FRONTIER_PROBE_MARKDOWN,
+  RETRO_GAP_SCAN_BODY_AFTER_PROBE,
+].join('\n\n');

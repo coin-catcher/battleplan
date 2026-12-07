@@ -18,6 +18,10 @@ Typical flow:
 - **Completion**: human declares readiness; agent delivers step-6 grilling output (subtask table, gap graph, not-in-scope, decisions) then summarizes handoff for **Generate Tasks** (no product code in this task).
 - **Defaults**: `loop_mode: HITL`, lifecycle `discover`, brief scope/verify tuned in `task-workflow-lifecycle.ts`.
 
+### Retroactive graph gap audit (existing projects)
+
+If the task graph was built **before** the frontier probe, paste **`BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`** from `src/app/core/brainstorm-frontier-probe.ts` into the **first / root task** initial prompt (or send it as the first chat message on that task). The agent inventories the graph, runs the probe project-wide, emits a GAP register, and outputs `TASK_BRIEF_PATCH` blocks with full replacement brief text for each task that needs fixing.
+
 ## Research (`node_kind: work`, `output_type: research`)
 
 - **Grill first**: confirm research plan and **definition of done** (output shape and quality).
