@@ -20,7 +20,9 @@ Typical flow:
 
 ### Retroactive graph gap audit (existing projects)
 
-If the task graph was built **before** the frontier probe, paste **`BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`** from `src/app/core/brainstorm-frontier-probe.ts` into the **first / root task** initial prompt (or send it as the first chat message on that task). The agent inventories the graph, runs the probe project-wide, emits a GAP register, and outputs `TASK_BRIEF_PATCH` blocks with full replacement brief text for each task that needs fixing.
+If the task graph was built **before** the frontier probe, paste **`BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`** from `src/app/core/brainstorm-frontier-probe.ts` into the **first / root task** initial prompt (or send it as the first chat message on that task). The prompt is **Markdown only** (headings, lists, bold, indented code examples)—no HTML tags or rich-text markup required. Battleplan stores and forwards it as plain text. The agent inventories the graph, runs the probe project-wide, emits a GAP register, and outputs `TASK_BRIEF_PATCH` blocks with full replacement brief text for each task that needs fixing.
+
+Each Battleplan task’s Cursor run link is stored on the task as **`cursor_chat_link`** (and on the project when launched from the project). Format: `https://cursor.com/agents/<bcId>`.
 
 ## Research (`node_kind: work`, `output_type: research`)
 

@@ -54,22 +54,20 @@ For each GAP: \`GAP-ID\`, description, affected WP/deliverable, **current owner 
 Show tasks **and** annotated GAP nodes (dashed) until each GAP has an owner.
 
 ### 4. Proposed brief patches (mandatory format)
-For **each existing task** that needs a change, emit a block:
+For **each existing task** that needs a change, emit one block in this shape (plain text; no HTML):
 
-\`\`\`
-TASK_BRIEF_PATCH: <task_id> — <title>
-FIELDS_CHANGED: goal | scope | acceptance | verify | …
----
-goal: <full replacement or "unchanged">
-scope: ...
-context: ... (cite specs, WPs, homonym disambiguation)
-acceptance: ... (testable, owned deliverables only)
-verify: ... (commands/paths; include frontier closure for that task's WPs)
-forbidden: ... (include "do not close until GAP-xxx resolved" where needed)
-report: ...
-standing: ...
-RATIONALE: <1–3 sentences tied to GAP-ID(s)>
-\`\`\`
+    TASK_BRIEF_PATCH: <task_id> — <title>
+    FIELDS_CHANGED: goal | scope | acceptance | verify | …
+    ---
+    goal: <full replacement or "unchanged">
+    scope: ...
+    context: ... (cite specs, WPs, homonym disambiguation)
+    acceptance: ... (testable, owned deliverables only)
+    verify: ... (commands/paths; include frontier closure for that task's WPs)
+    forbidden: ... (include "do not close until GAP-xxx resolved" where needed)
+    report: ...
+    standing: ...
+    RATIONALE: <1–3 sentences tied to GAP-ID(s)>
 
 Do **not** hand-wave ("tighten acceptance"); write the **exact** brief text Battleplan should store.
 
