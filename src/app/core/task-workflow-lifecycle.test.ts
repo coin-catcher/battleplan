@@ -33,6 +33,9 @@ describe('task-workflow-lifecycle', () => {
     const text = workflowExecutionPreamble('brainstorming', task({ node_kind: 'brainstorm' }), project);
     expect(text).toMatch(/Start Discovery/i);
     expect(text).toMatch(/distilled understanding/i);
+    expect(text).toMatch(/Frontier probe/i);
+    expect(text).toMatch(/Work-product closure/i);
+    expect(text).toMatch(/Grilling output required/i);
   });
 
   it('adds critique rework guidance in feedback preamble', () => {
