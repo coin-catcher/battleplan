@@ -841,6 +841,12 @@
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
+                  @if (brainstormAbandoned(task)) {
+                    <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
+                    <div class="discovery-start-actions">
+                      <button type="button" class="accent" [disabled]="store.busy()" (click)="store.continueBrainstorming()">Continue Brainstorming</button>
+                    </div>
+                  }
                   @if (store.canResumeStuckDiscovery(task.task_id)) {
                     <div class="discovery-start-actions">
                       <button type="button" class="accent" [disabled]="store.busy()" (click)="store.resumeStuckDiscovery()">Resume Start Discovery</button>
@@ -853,6 +859,14 @@
                     }
                     <div class="discovery-start-actions">
                       <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importDiscoveryJsonFromLastAssistant()">Import task graph from last reply</button>
+                      @if (showAbandonBrainstorming(task)) {
+                        <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
+                      }
+                    </div>
+                  }
+                  @if (showAbandonBrainstorming(task) && !store.hasActiveDiscoverySession(task.task_id)) {
+                    <div class="discovery-start-actions">
+                      <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
                     </div>
                   }
                   @if (taskWorkflowHint(task); as hint) {
@@ -943,7 +957,7 @@
                     }
                   </div>
                 </div>
-                @if (!isDiscoveryRootTask(task) || taskDiscoveryInterviewActive(task)) {
+                @if (brainstormChatComposerVisible(task)) {
                   <div class="composer task-chat-composer">
                     <label class="sr-only" for="task-chat">Message</label>
                     <textarea id="task-chat" rows="3" [(ngModel)]="chatDraft" name="taskChat" [attr.placeholder]="taskChatComposerPlaceholder(task)" [disabled]="!taskChatComposerEnabled(task)"></textarea>

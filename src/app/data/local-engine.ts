@@ -134,7 +134,9 @@ import {
   inferWorkflowKindFromTask,
   workflowExecutionPreamble,
   workflowFeedbackPreamble,
+  workflowUserMessagePreamble,
 } from '../core/task-workflow-lifecycle';
+import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
   appendOrchestrationTransition,
@@ -1019,6 +1021,7 @@ export class LocalEngine {
     cross_graph_edit_rationale?: string;
     status?: TaskStatus;
     manual?: boolean;
+    brainstorming_abandoned?: boolean;
     map_x?: number;
     map_y?: number;
     research_agent_id?: string;
@@ -1155,6 +1158,10 @@ export class LocalEngine {
     if (patch.output_manifest !== undefined) task.output_manifest = patch.output_manifest;
     if (patch.cross_graph_edit_rationale !== undefined) {
       task.cross_graph_edit_rationale = patch.cross_graph_edit_rationale || undefined;
+    }
+    if (patch.brainstorming_abandoned !== undefined && patch.brainstorming_abandoned !== task.brainstorming_abandoned) {
+      changes.push(patch.brainstorming_abandoned ? 'Brainstorming abandoned.' : 'Brainstorming resumed.');
+      task.brainstorming_abandoned = patch.brainstorming_abandoned;
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
@@ -1787,7 +1794,7 @@ export class LocalEngine {
     const base = launch.startingRef?.trim() || project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
     try {
       const run = await this.cursor.createRun(active.cursor_agent_id!, {
-        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback), {
+        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback, project), {
           baseBranch: base,
           agentBranch: output?.branch,
         }),
@@ -2897,7 +2904,10 @@ export class LocalEngine {
     ]);
     const prior = await this.repo.listTaskMessages(task.task_id);
     const turns = researchTurnsFromMessages(prior);
-    const roundNote = !options?.isFirstExecute ? workflowFeedbackPreamble(task) : undefined;
+    const restart = shouldRestartBrainstormSession(task, project);
+    const roundNote = options?.isFirstExecute
+      ? undefined
+      : workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart });
     const content = options?.isFirstExecute
       ? joinDarSections([dar, briefSection, userMessage])
       : joinDarSections([roundNote, userMessage].filter(Boolean) as string[]);
@@ -3310,9 +3320,12 @@ function outputTypesOf(value: string, index: number): OutputType[] {
   return [...types];
 }
 
-function feedbackPrompt(task: ProjectTask, feedback: string): string {
+function feedbackPrompt(task: ProjectTask, feedback: string, project?: Project | null): string {
   const workflowKind = inferWorkflowKindFromTask(task);
-  const workflowNote = workflowFeedbackPreamble(task);
+  const restart = project ? shouldRestartBrainstormSession(task, project) : false;
+  const workflowNote = project
+    ? workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart })
+    : workflowFeedbackPreamble(task);
   if (workflowNote) {
     return [
       `The user sent a message on the "${task.title}" ${workflowKind ?? 'workflow'} task.`,

@@ -17,6 +17,7 @@ Typical flow:
 - **Agent behavior**: Matt-style grilling — each round reflects user input, adds ideas/facts (web, repo, context), presents **distilled understanding**, surfaces **GAPs** via the mandatory **frontier probe** (`brainstorm-frontier-probe.ts`), and asks **follow-up questions**.
 - **Completion**: human declares readiness; agent delivers step-6 grilling output (subtask table, gap graph, not-in-scope, decisions) then summarizes handoff for **Generate Tasks** (no product code in this task).
 - **Defaults**: `loop_mode: HITL`, lifecycle `discover`, brief scope/verify tuned in `task-workflow-lifecycle.ts`.
+- **Abandon / continue**: **Abandon Brainstorming** clears `discovery_session` and sets `brainstorming_abandoned` on the task (task status stays active unless it was `DOING`, then `REVIEW`). Reopening the task no longer auto-resumes Start Discovery. **Continue Brainstorming** (when abandoned) or **Send** after abandon/`DONE` clears the flag and injects a **new session** preamble (full grilling restart, not “continue round”). **Start Discovery** also clears abandonment.
 
 ### Retroactive graph gap audit (existing projects)
 

@@ -113,6 +113,10 @@ import { normalChildIds, normalParentIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
 import { isDiscoveryRootTask as taskIsDiscoveryRoot } from './core/task-generate-eligibility';
+import {
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from './core/brainstorm-session';
 
 @Component({
   selector: 'app-root',
@@ -1566,7 +1570,26 @@ export class AppComponent implements OnInit {
   showDiscoverySetup(task: ProjectTask): boolean {
     return taskIsDiscoveryRoot(task)
       && !this.store.hasActiveDiscoverySession(task.task_id)
+      && !isBrainstormingAbandoned(task)
       && !this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormAbandoned(task: ProjectTask): boolean {
+    return isBrainstormRootTask(task) && isBrainstormingAbandoned(task);
+  }
+
+  showAbandonBrainstorming(task: ProjectTask): boolean {
+    if (!isBrainstormRootTask(task) || isBrainstormingAbandoned(task) || task.status === 'ABANDONED') {
+      return false;
+    }
+    return this.store.hasActiveDiscoverySession(task.task_id) || this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormChatComposerVisible(task: ProjectTask): boolean {
+    if (!taskIsDiscoveryRoot(task)) return true;
+    return this.taskDiscoveryInterviewActive(task)
+      || isBrainstormingAbandoned(task)
+      || (isBrainstormRootTask(task) && task.status === 'DONE');
   }
 
   /** Discovery root after Start Discovery was clicked (session active or chat underway). */
@@ -1578,7 +1601,7 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerEnabled(task: ProjectTask): boolean {
-    if (taskIsDiscoveryRoot(task)) return this.taskDiscoveryInterviewActive(task);
+    if (taskIsDiscoveryRoot(task)) return this.brainstormChatComposerVisible(task);
     if (task.status === 'ABANDONED') return false;
     return true;
   }
@@ -1592,6 +1615,9 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerPlaceholder(task: ProjectTask): string {
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      return 'Start a new brainstorming session (restarts the grilling workflow).';
+    }
     if (!this.taskAgentStarted(task) && !taskIsDiscoveryRoot(task)) {
       return 'Message to start this task, or use Initial Prompt above.';
     }

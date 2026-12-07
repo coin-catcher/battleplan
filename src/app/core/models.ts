@@ -145,6 +145,8 @@ export interface ProjectTask {
   node_kind?: TaskNodeKind;
   /** Human-in-the-loop vs agent-alone (Matt wayfinder / grill sessions). */
   loop_mode?: LoopMode;
+  /** User abandoned an in-progress brainstorm / Start Discovery; next message starts fresh. */
+  brainstorming_abandoned?: boolean;
   /** pstack-style brief; when set, all fields are required before Execute. */
   brief?: TaskBrief;
   /** Preferred execution backend for this task (Cursor, Hermes, …). */

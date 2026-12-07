@@ -22,6 +22,11 @@ import { defaultOptionValues, getAgentTypeDefinition } from '../core/agent-types
 import { isAgentDraftId, newDraftAgentId } from '../core/agent-id';
 import type { AgentEditorSaveInput } from '../api/battleplan-api.service';
 import { fieldsFromTaskEditorKind } from '../core/task-editor-kind';
+import {
+  canAutoResumeDiscoveryOnOpen,
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from '../core/brainstorm-session';
 import { computeMindmapPlacementPatch } from '../core/mindmap-drag-pipeline';
 import {
   layoutMindmap,
@@ -218,7 +223,7 @@ export class BattleplanStore {
   canResumeStuckDiscovery(taskId: string): boolean {
     if (this.hasActiveDiscoverySession(taskId)) return false;
     const task = this.tasks().find((item) => item.task_id === taskId);
-    if (!task) return false;
+    if (!task || isBrainstormingAbandoned(task)) return false;
     return canOfferLegacyDiscoveryResume(
       task,
       this.messagesForDiscoveryResume(taskId),
@@ -334,19 +339,49 @@ export class BattleplanStore {
   }
 
   private async recoverDiscoveryProgress(projectId: string, taskId: string): Promise<void> {
-    this.hydrateDiscoverySessionFromProject(taskId);
-    await this.reconcileDiscoverySessionForTask(projectId, taskId);
-    if (!this.generateTasksSessionFor(taskId)) {
-      if (!this.canResumeStuckDiscovery(taskId)) return;
-      const previousError = this.error();
-      await this.resumeStuckDiscoveryForTask(projectId, taskId);
-      if (this.error() && !previousError) {
-        this.error.set(null);
+    const task = this.tasks().find((item) => item.task_id === taskId);
+    if (!canAutoResumeDiscoveryOnOpen(task)) {
+      if (task && isBrainstormingAbandoned(task)) {
+        this.hydrateDiscoverySessionFromProject(taskId);
       }
       return;
     }
-    if (this.busy()) return;
-    await this.tryImportDiscoveryJson(projectId, taskId, undefined, { forcePartitionGraph: true });
+    this.hydrateDiscoverySessionFromProject(taskId);
+    await this.reconcileDiscoverySessionForTask(projectId, taskId);
+  }
+
+  /** Stop Start Discovery / grilling without abandoning the whole task. */
+  async abandonBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task)) return;
+    await this.abortDiscoverySession(task.task_id, task.project_id);
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: true,
+      };
+      if (task.status === 'DOING') {
+        patch.status = 'REVIEW';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming abandoned. Send a message or Continue Brainstorming to start fresh.');
+  }
+
+  async continueBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task) || !isBrainstormingAbandoned(task)) return;
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: false,
+      };
+      if (task.status === 'DONE') {
+        patch.status = 'DOING';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming ready — add a message and Send, or use Start Discovery when you are ready.');
   }
 
   private async reconcileDiscoverySessionForTask(projectId: string, taskId: string): Promise<void> {
@@ -1135,11 +1170,12 @@ export class BattleplanStore {
         partitionIndex: 0,
       };
       this.generateTasksSession.set(session);
-      if (sourceTask.status !== 'DOING' && sourceTask.status !== 'DONE') {
-        await this.run(async () => {
-          this.replaceTask(await this.api.updateTask(projectId, taskId, { status: 'DOING', manual: true }));
-        });
-      }
+      await this.run(async () => {
+        this.replaceTask(await this.api.updateTask(projectId, taskId, {
+          brainstorming_abandoned: false,
+          ...(sourceTask.status !== 'DOING' ? { status: 'DOING' as const, manual: true } : {}),
+        }));
+      });
       await this.persistDiscoverySession(projectId, session);
     }
     let runId: string | undefined;
@@ -1486,8 +1522,17 @@ export class BattleplanStore {
   }
 
   private async abortDiscoverySession(taskId: string, projectId: string): Promise<void> {
-    const session = this.generateTasksSession();
-    if (!session || session.sourceTaskId !== taskId) return;
+    const session = this.generateTasksSessionFor(taskId)
+      ?? (this.project()?.discovery_session?.source_task_id === taskId
+        ? this.hydratedDiscoverySessionForTask(taskId)
+        : null);
+    if (!session) {
+      await this.run(async () => {
+        await this.api.updateProject(projectId, { discovery_session: undefined });
+      });
+      this.generateTasksSession.set(null);
+      return;
+    }
     this.generateTasksSession.set(null);
     await this.run(async () => {
       await this.api.updateProject(projectId, { discovery_session: undefined });
@@ -2066,9 +2111,23 @@ export class BattleplanStore {
   }
 
   async sendTaskMessage(message: string): Promise<void> {
-    const task = this.selectedTask();
+    let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      await this.run(async () => {
+        const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+          brainstorming_abandoned: false,
+        };
+        if (task!.status === 'DONE') {
+          patch.status = 'DOING';
+          patch.manual = true;
+        }
+        this.replaceTask(await this.api.updateTask(task!.project_id, taskId, patch));
+      });
+      if (this.error()) return;
+      task = this.tasks().find((item) => item.task_id === taskId) ?? task;
+    }
     const layeredSession = this.generateTasksSessionFor(taskId);
     if (layeredSession && isGenerateTasksEndCommand(message)) {
       await this.abortDiscoverySession(taskId, task.project_id);
