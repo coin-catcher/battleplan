@@ -19,6 +19,16 @@ Typical flow:
 - **Defaults**: `loop_mode: HITL`, lifecycle `discover`, brief scope/verify tuned in `task-workflow-lifecycle.ts`.
 - **Abandon / continue**: **Abandon Brainstorming** clears `discovery_session` and sets `brainstorming_abandoned` on the task (task status stays active unless it was `DOING`, then `REVIEW`). Reopening the task no longer auto-resumes Start Discovery. **Continue Brainstorming** (when abandoned) or **Send** after abandon/`DONE` clears the flag and injects a **new session** preamble (full grilling restart, not “continue round”). **Start Discovery** also clears abandonment.
 
+### Scoped graph re-audit (partial graphs)
+
+When only some discovery partitions need work (e.g. 5 of 8 graphs, skipping **DONE** graphs), use `buildScopedTaskGraphGapAuditMarkdown` in `brainstorm-frontier-probe.ts` with:
+
+- `gitTaskGraphsPath`: `battleplan/projects/{project_id}/task_graphs.json`
+- `includeGraphIds`: the `graph_id` values to amend
+- `excludeGraphIds`: completed or frozen partitions
+
+The agent reads/writes the git-syncable **task graphs** file (edges, coordinates, briefs on nodes), emits `TASK_BRIEF_PATCH` blocks, and optional `graph-delta` JSON. Use **Import task graphs from git mirror** after the agent commits.
+
 ### Retroactive graph gap audit (existing projects)
 
 If the task graph was built **before** the frontier probe, paste **`BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`** from `src/app/core/brainstorm-frontier-probe.ts` into the **first / root task** initial prompt (or send it as the first chat message on that task). The prompt is **Markdown only** (headings, lists, bold, indented code examples)—no HTML tags or rich-text markup required. Battleplan stores and forwards it as plain text. The agent inventories the graph, runs the probe project-wide, emits a GAP register, and outputs `TASK_BRIEF_PATCH` blocks with full replacement brief text for each task that needs fixing.

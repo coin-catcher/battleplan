@@ -16,6 +16,16 @@ import { readJsonFile, writeFileAtomic } from './atomic-write';
 import { normalizeProjectWorkspaceUiState, type ProjectWorkspaceUiState } from '../src/app/core/project-ui-state';
 import type { AppConfigDocument, ProjectDocument, ProjectUiState, StoredArtifact, TaskDocument } from './document-types';
 import { DEFAULT_APP_CONFIG } from './document-types';
+import {
+  applyTaskGraphsDocument,
+  battleplanTaskGraphsGitRelativePath,
+  buildTaskGraphsDocument,
+  hydrateProjectFromTaskGraphs,
+  parseTaskGraphsDocument,
+  stripGraphFieldsFromProject,
+  TASK_GRAPHS_LOCAL_FILE,
+  type TaskGraphsDocument,
+} from '../src/app/core/task-graphs-document';
 import { assertBattleplanGitMirrorPath } from '../src/app/core/git-mirror-path';
 import { userDataRootFromProjectsDataRoot } from '../src/app/core/local-workspace-layout';
 import { migrateLocalWorkspaceLayout } from './local-workspace-migrate';
@@ -60,8 +70,10 @@ export class FileRepository implements BattleplanRepository {
 
   async saveProject(project: Project): Promise<void> {
     const doc = await this.readProjectDocument(project.project_id);
+    const tasks = await this.listTasks(project.project_id);
+    await this.writeTaskGraphsDocument(project.project_id, buildTaskGraphsDocument(project, tasks));
     const next: ProjectDocument = {
-      project,
+      project: stripGraphFieldsFromProject(project),
       messages: doc?.messages ?? [],
       artifacts: doc?.artifacts ?? [],
       pending_changes: doc?.pending_changes,
@@ -74,7 +86,31 @@ export class FileRepository implements BattleplanRepository {
 
   async getProject(projectId: string): Promise<Project | null> {
     const doc = await this.readProjectDocument(projectId);
-    return doc?.project ?? null;
+    if (!doc?.project) return null;
+    const graphs = await this.readTaskGraphsDocument(projectId);
+    return hydrateProjectFromTaskGraphs(doc.project, graphs);
+  }
+
+  async readTaskGraphsDocument(projectId: string): Promise<TaskGraphsDocument | null> {
+    const stored = await readJsonFile<TaskGraphsDocument>(this.taskGraphsConfigPath(projectId));
+    if (stored) return stored;
+    const doc = await this.readProjectDocument(projectId);
+    if (!doc?.project) return null;
+    const project = doc.project;
+    if (!project.task_graph_edges?.length && project.map_x === undefined) return null;
+    const tasks = await this.listTasks(projectId);
+    const legacy = buildTaskGraphsDocument(
+      hydrateProjectFromTaskGraphs(project, null),
+      tasks,
+    );
+    return legacy;
+  }
+
+  async writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void> {
+    await fs.mkdir(this.projectDir(projectId), { recursive: true });
+    await writeFileAtomic(this.taskGraphsConfigPath(projectId), JSON.stringify(document, null, 2));
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    await this.writeGitMirrorFile(projectId, gitPath, JSON.stringify(document, null, 2));
   }
 
   async listProjects(): Promise<Project[]> {
@@ -102,6 +138,11 @@ export class FileRepository implements BattleplanRepository {
       artifacts: doc?.artifacts ?? [],
     };
     await this.writeTaskDocument(task.project_id, task.task_id, next);
+    const project = await this.getProject(task.project_id);
+    if (project) {
+      const tasks = await this.listTasks(task.project_id);
+      await this.writeTaskGraphsDocument(task.project_id, buildTaskGraphsDocument(project, tasks));
+    }
   }
 
   async saveTasks(tasks: ProjectTask[]): Promise<void> {
@@ -123,7 +164,13 @@ export class FileRepository implements BattleplanRepository {
       const doc = await this.readTaskDocument(projectId, taskId);
       if (doc?.task) tasks.push(doc.task);
     }
-    return tasks.sort((left, right) => left.order - right.order || left.created_at.localeCompare(right.created_at));
+    const sorted = tasks.sort((left, right) => left.order - right.order || left.created_at.localeCompare(right.created_at));
+    const graphs = await readJsonFile<TaskGraphsDocument>(this.taskGraphsConfigPath(projectId));
+  if (!graphs) return sorted;
+    const doc = await this.readProjectDocument(projectId);
+    const project = doc?.project ? hydrateProjectFromTaskGraphs(doc.project, graphs) : null;
+    if (!project) return sorted;
+    return applyTaskGraphsDocument(project, sorted, graphs).tasks;
   }
 
   async deleteTask(taskId: string): Promise<void> {
@@ -382,6 +429,10 @@ export class FileRepository implements BattleplanRepository {
 
   private projectConfigPath(projectId: string): string {
     return path.join(this.projectDir(projectId), PROJECT_FILE);
+  }
+
+  private taskGraphsConfigPath(projectId: string): string {
+    return path.join(this.projectDir(projectId), TASK_GRAPHS_LOCAL_FILE);
   }
 
   private taskConfigPath(projectId: string, taskId: string): string {

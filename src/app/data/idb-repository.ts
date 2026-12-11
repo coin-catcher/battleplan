@@ -10,6 +10,13 @@ import type {
 } from '../core/models';
 import type { ProjectWorkspaceUiState } from '../core/project-ui-state';
 import { normalizeProjectWorkspaceUiState } from '../core/project-ui-state';
+import {
+  applyTaskGraphsDocument,
+  buildTaskGraphsDocument,
+  hydrateProjectFromTaskGraphs,
+  stripGraphFieldsFromProject,
+  type TaskGraphsDocument,
+} from '../core/task-graphs-document';
 import type { BattleplanRepository } from './repository';
 
 const DB_NAME = 'battleplan';
@@ -22,11 +29,17 @@ type ProjectStoreRecord = Project & {
   agents?: ProjectAgent[];
   agent_usage_ledger?: Record<string, AgentUsageLedger>;
   ui?: ProjectWorkspaceUiState;
+  task_graphs_document?: TaskGraphsDocument;
 };
 
 function stripProjectRecord(record: ProjectStoreRecord): Project {
-  const { agents: _agents, agent_usage_ledger: _ledger, ...project } = record;
-  return project;
+  const {
+    agents: _agents,
+    agent_usage_ledger: _ledger,
+    task_graphs_document: graphs,
+    ...project
+  } = record;
+  return hydrateProjectFromTaskGraphs(project, graphs ?? null);
 }
 
 function artifactId(artifact: ChatArtifact): string {
@@ -89,12 +102,15 @@ export class IdbRepository implements BattleplanRepository {
 
   async saveProject(project: Project): Promise<void> {
     const existing = await this.get<ProjectStoreRecord>('projects', project.project_id);
+    const tasks = await this.rawListTasks(project.project_id);
+    const task_graphs_document = buildTaskGraphsDocument(project, tasks);
     const next: ProjectStoreRecord = {
       ...(existing ?? project),
-      ...project,
+      ...stripGraphFieldsFromProject(project),
       agents: existing?.agents ?? [],
       agent_usage_ledger: existing?.agent_usage_ledger,
       ui: existing?.ui,
+      task_graphs_document,
     };
     await this.put('projects', next);
   }
@@ -141,6 +157,27 @@ export class IdbRepository implements BattleplanRepository {
 
   async saveTask(task: ProjectTask): Promise<void> {
     await this.put('tasks', task);
+    const record = await this.get<ProjectStoreRecord>('projects', task.project_id);
+    if (!record) return;
+    const project = hydrateProjectFromTaskGraphs(
+      stripGraphFieldsFromProject(record),
+      record.task_graphs_document ?? null,
+    );
+    const tasks = await this.rawListTasks(task.project_id);
+    await this.writeTaskGraphsDocument(
+      task.project_id,
+      buildTaskGraphsDocument(project, tasks),
+    );
+  }
+
+  private async rawListTasks(projectId: string): Promise<ProjectTask[]> {
+    const db = await this.open();
+    const transaction = db.transaction('tasks', 'readonly');
+    const tasks = await requestToPromise(
+      transaction.objectStore('tasks').index('project_id').getAll(projectId),
+    ) as ProjectTask[];
+    await transactionDone(transaction);
+    return tasks.sort((left, right) => left.order - right.order || left.created_at.localeCompare(right.created_at));
   }
 
   async saveTasks(tasks: ProjectTask[]): Promise<void> {
@@ -155,11 +192,25 @@ export class IdbRepository implements BattleplanRepository {
   }
 
   async listTasks(projectId: string): Promise<ProjectTask[]> {
-    const db = await this.open();
-    const transaction = db.transaction('tasks', 'readonly');
-    const tasks = await requestToPromise(transaction.objectStore('tasks').index('project_id').getAll(projectId)) as ProjectTask[];
-    await transactionDone(transaction);
-    return tasks.sort((left, right) => left.order - right.order || left.created_at.localeCompare(right.created_at));
+    const sorted = await this.rawListTasks(projectId);
+    const record = await this.get<ProjectStoreRecord>('projects', projectId);
+    const graphs = record?.task_graphs_document;
+    if (!graphs || !record) return sorted;
+    const project = hydrateProjectFromTaskGraphs(stripGraphFieldsFromProject(record), graphs);
+    return applyTaskGraphsDocument(project, sorted, graphs).tasks;
+  }
+
+  async readTaskGraphsDocument(projectId: string): Promise<TaskGraphsDocument | null> {
+    const record = await this.get<ProjectStoreRecord>('projects', projectId);
+    return record?.task_graphs_document ?? null;
+  }
+
+  async writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void> {
+    const existing = await this.get<ProjectStoreRecord>('projects', projectId);
+    if (!existing) throw new Error(`Project ${projectId} was not found.`);
+    await this.put('projects', { ...existing, task_graphs_document: document });
+    const gitPath = `battleplan/projects/${projectId}/task_graphs.json`;
+    this.gitMirror.set(gitPath, JSON.stringify(document, null, 2));
   }
 
   async deleteTask(taskId: string): Promise<void> {

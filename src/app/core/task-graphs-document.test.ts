@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import type { Project, ProjectTask } from './models';
+import {
+  applyTaskGraphsDocument,
+  buildTaskGraphsDocument,
+  stripGraphFieldsFromProject,
+  summarizeTaskGraphPartitions,
+  tasksInGraphScope,
+} from './task-graphs-document';
+
+const project = (partial?: Partial<Project>): Project => ({
+  project_id: 'p1',
+  title: 'Demo',
+  initial_prompt: '',
+  cursor_chat_link: '',
+  task_graph_edges: [{ edge_id: 'tree:a->b', from_task_id: 'a', to_task_id: 'b', kind: 'tree' }],
+  map_x: 10,
+  map_y: 20,
+  created_at: '',
+  updated_at: '',
+  ...partial,
+});
+
+const task = (partial: Partial<ProjectTask>): ProjectTask => ({
+  task_id: 't1',
+  project_id: 'p1',
+  title: 'T1',
+  prompt: '',
+  dependencies: [],
+  status: 'TODO',
+  output_type: 'code',
+  order: 0,
+  created_at: '',
+  updated_at: '',
+  ...partial,
+});
+
+describe('task-graphs-document', () => {
+  it('strips graph fields for local project_config storage', () => {
+    const stripped = stripGraphFieldsFromProject(project());
+    expect(stripped.task_graph_edges).toBeUndefined();
+    expect(stripped.map_x).toBeUndefined();
+  });
+
+  it('round-trips graph overlay onto tasks', () => {
+    const tasks = [
+      task({ task_id: 'a', title: 'A', graph_id: 'g1' }),
+      task({ task_id: 'b', title: 'B', graph_id: 'g2', status: 'DONE' }),
+    ];
+    const doc = buildTaskGraphsDocument(project(), tasks);
+    doc.nodes.find((node) => node.task_id === 'a')!.title = 'A patched';
+    const applied = applyTaskGraphsDocument(project(), tasks, doc);
+    expect(applied.tasks.find((item) => item.task_id === 'a')?.title).toBe('A patched');
+    expect(applied.project.map_x).toBe(10);
+  });
+
+  it('filters scope by graph_id and excludes DONE', () => {
+    const tasks = [
+      task({ task_id: '1', graph_id: 'g-open', status: 'TODO' }),
+      task({ task_id: '2', graph_id: 'g-done', status: 'DONE' }),
+      task({ task_id: '3', graph_id: 'g-other', status: 'TODO' }),
+    ];
+    const scoped = tasksInGraphScope(tasks, ['g-open', 'g-done'], true);
+    expect(scoped.map((item) => item.task_id)).toEqual(['1']);
+    const summary = summarizeTaskGraphPartitions(project(), tasks);
+    expect(summary.length).toBe(3);
+  });
+});

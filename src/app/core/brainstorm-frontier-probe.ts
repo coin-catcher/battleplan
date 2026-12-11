@@ -112,3 +112,34 @@ export const BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN = [
   BRAINSTORM_FRONTIER_PROBE_MARKDOWN,
   RETRO_GAP_SCAN_BODY_AFTER_PROBE,
 ].join('\n\n');
+
+const SCOPED_GRAPH_AUDIT_EXTRA = `## Scoped task graphs (this session)
+
+Read and update the git-syncable graph document at the path below. It contains \`task_graph_edges\`, mindmap coordinates, and per-node briefs—**not** API keys or chat history (those stay in local \`project_config.json\`).
+
+- **Task graphs file (commit to repo):** \`GIT_TASK_GRAPHS_PATH\`
+- **In scope \`graph_id\` values:** SCOPE_GRAPH_IDS
+- **Out of scope (do not modify tasks in these graphs):** EXCLUDE_GRAPH_IDS
+- **Skip graphs that are fully DONE:** yes — do not reopen completed partitions unless the human explicitly listed them in scope.
+
+When proposing changes, emit:
+1. Updated \`task_graphs.json\` (full file or a JSON patch the human can merge), **and**
+2. A \`graph-delta\` proposal JSON (\`ops\`: \`patch_node\`, \`add_node\`, \`add_edge\`) for Battleplan import.
+
+Only amend briefs / add tasks / add edges for **in-scope** graphs. Reference \`graph_id\` on every new or patched node.`;
+
+export function buildScopedTaskGraphGapAuditMarkdown(options: {
+  gitTaskGraphsPath: string;
+  includeGraphIds: string[];
+  excludeGraphIds?: string[];
+}): string {
+  const include = options.includeGraphIds.filter(Boolean);
+  const exclude = options.excludeGraphIds?.filter(Boolean) ?? [];
+  const scope = include.length ? include.join(', ') : '(human must list graph_id values in chat)';
+  const excluded = exclude.length ? exclude.join(', ') : '(none)';
+  const extra = SCOPED_GRAPH_AUDIT_EXTRA
+    .replace('GIT_TASK_GRAPHS_PATH', options.gitTaskGraphsPath)
+    .replace('SCOPE_GRAPH_IDS', scope)
+    .replace('EXCLUDE_GRAPH_IDS', excluded);
+  return [BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN, extra].join('\n\n');
+}

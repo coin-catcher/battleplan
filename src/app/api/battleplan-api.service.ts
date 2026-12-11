@@ -114,6 +114,18 @@ export class BattleplanApi {
     return this.engine.createTask(projectId, input);
   }
 
+  importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.importTaskGraphsFromGitMirror(projectId);
+  }
+
+  syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+    return this.engine.syncTaskGraphsToGitMirror(projectId);
+  }
+
+  applyGraphDeltaProposal(projectId: string, proposal: import('../core/graph-delta').GraphDeltaProposal): Promise<ProjectTask[]> {
+    return this.engine.applyGraphDeltaProposal(projectId, proposal);
+  }
+
   updateTask(projectId: string, taskId: string, patch: Record<string, unknown>): Promise<ProjectTask> {
     return this.engine.updateTask(projectId, taskId, {
       title: typeof patch['title'] === 'string' ? patch['title'] : undefined,

@@ -137,6 +137,14 @@ import {
   workflowUserMessagePreamble,
 } from '../core/task-workflow-lifecycle';
 import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
+import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
+import type { GraphDeltaProposal } from '../core/graph-delta';
+import {
+  applyTaskGraphsDocument,
+  battleplanTaskGraphsGitRelativePath,
+  buildTaskGraphsDocument,
+  parseTaskGraphsDocument,
+} from '../core/task-graphs-document';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
   appendOrchestrationTransition,
@@ -709,6 +717,61 @@ export class LocalEngine {
       await this.repo.saveTask(task);
     }
     return synced;
+  }
+
+  /** Merge task_graphs.json from the local git mirror into project + tasks. */
+  async importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    const raw = await this.repo.readGitMirrorFile(projectId, gitPath);
+    if (!raw?.trim()) {
+      throw new Error(`No task graphs file at ${gitPath}. Sync to git or run Export task graphs first.`);
+    }
+    let doc: ReturnType<typeof parseTaskGraphsDocument>;
+    try {
+      doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : 'Could not parse task_graphs.json.');
+    }
+    if (doc.project_id !== projectId) {
+      throw new Error(`task_graphs.json project_id (${doc.project_id}) does not match this project.`);
+    }
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const applied = applyTaskGraphsDocument(project, tasks, doc);
+    applied.project.updated_at = this.now();
+    await this.repo.saveProject(applied.project);
+    for (const task of applied.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(applied.project, applied.tasks));
+    return applied.tasks;
+  }
+
+  async syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(project, tasks));
+  }
+
+  async applyGraphDeltaProposal(projectId: string, proposal: GraphDeltaProposal): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    const result = applyGraphDeltaToProject(project, tasks, proposal, {
+      newTaskId: () => this.newId(),
+      now: () => this.now(),
+    });
+    if (result.issues.length > 0) {
+      throw new Error(result.issues.join('\n'));
+    }
+    result.project.updated_at = this.now();
+    await this.repo.saveProject(result.project);
+    for (const task of result.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(result.project, result.tasks));
+    return result.tasks;
   }
 
   async createTask(projectId: string, input: {

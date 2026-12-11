@@ -841,6 +841,12 @@
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
+                  @if (isDiscoveryRootTask(task)) {
+                    <div class="discovery-start-actions">
+                      <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">Export task graphs to git mirror</button>
+                      <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importTaskGraphsFromGit()">Import task graphs from git mirror</button>
+                    </div>
+                  }
                   @if (brainstormAbandoned(task)) {
                     <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
                     <div class="discovery-start-actions">

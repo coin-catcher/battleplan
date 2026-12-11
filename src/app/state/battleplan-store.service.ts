@@ -368,6 +368,26 @@ export class BattleplanStore {
     this.notice.set('Brainstorming abandoned. Send a message or Continue Brainstorming to start fresh.');
   }
 
+  async syncTaskGraphsToGit(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.syncTaskGraphsToGitMirror(projectId);
+      await this.reloadTasks();
+    });
+    this.notice.set('Task graphs written to local mirror (commit battleplan/projects/…/task_graphs.json to git).');
+  }
+
+  async importTaskGraphsFromGit(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.importTaskGraphsFromGitMirror(projectId);
+      await this.reloadTasks();
+    });
+    if (!this.error()) this.notice.set('Task graphs imported from git mirror.');
+  }
+
   async continueBrainstorming(): Promise<void> {
     const task = this.selectedTask();
     if (!task || !isBrainstormRootTask(task) || !isBrainstormingAbandoned(task)) return;
