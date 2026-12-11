@@ -140,10 +140,11 @@ import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
 import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
 import type { GraphDeltaProposal } from '../core/graph-delta';
 import {
-  applyTaskGraphsDocument,
+  applyTaskGraphsDocument as mergeTaskGraphsIntoProject,
   battleplanTaskGraphsGitRelativePath,
   buildTaskGraphsDocument,
   parseTaskGraphsDocument,
+  type TaskGraphsDocument,
 } from '../core/task-graphs-document';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
@@ -737,7 +738,7 @@ export class LocalEngine {
     }
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
-    const applied = applyTaskGraphsDocument(project, tasks, doc);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
     applied.project.updated_at = this.now();
     await this.repo.saveProject(applied.project);
     for (const task of applied.tasks) {
@@ -752,6 +753,23 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const tasks = await this.listTasks(projectId);
     await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(project, tasks));
+  }
+
+  async applyTaskGraphsDocument(projectId: string, doc: TaskGraphsDocument): Promise<ProjectTask[]> {
+    if (doc.project_id !== projectId) {
+      throw new Error(`task_graphs.json project_id (${doc.project_id}) does not match this project.`);
+    }
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
+    applied.project.updated_at = this.now();
+    await this.repo.saveProject(applied.project);
+    for (const task of applied.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(applied.project, applied.tasks));
+    return applied.tasks;
   }
 
   async applyGraphDeltaProposal(projectId: string, proposal: GraphDeltaProposal): Promise<ProjectTask[]> {

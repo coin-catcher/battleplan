@@ -842,10 +842,43 @@
                     }
                   </div>
                   @if (isDiscoveryRootTask(task)) {
-                    <div class="discovery-start-actions">
-                      <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">Export task graphs to git mirror</button>
-                      <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importTaskGraphsFromGit()">Import task graphs from git mirror</button>
-                    </div>
+                    <section class="task-graph-gap-audit" aria-labelledby="graph-gap-audit-heading">
+                      <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit</h3>
+                      <p class="task-workflow-hint">Select partitions to re-scan for GAPs, sync graphs for the agent, run the audit, then apply the agent’s JSON from chat or reload after a git push.</p>
+                      @if (store.graphGapAuditPartitions().length === 0) {
+                        <p class="task-meta-hint">No task graph partitions found yet (tasks need a graph_id from Start Discovery).</p>
+                      } @else {
+                        <ul class="graph-gap-audit-list">
+                          @for (row of store.graphGapAuditPartitions(); track row.graph_id) {
+                            @if (row.graph_id !== '__ungrouped__') {
+                              <li>
+                                <label class="graph-gap-audit-row">
+                                  <input
+                                    type="checkbox"
+                                    [checked]="store.isGraphGapAuditSelected(row.graph_id)"
+                                    (change)="store.setGraphGapAuditSelected(row.graph_id, $any($event.target).checked)"
+                                  />
+                                  <span class="graph-gap-audit-label">
+                                    <code>{{ row.graph_id }}</code>
+                                    — {{ row.done_count }}/{{ row.task_count }} done
+                                    @if (row.final_goal) {
+                                      <span class="task-meta-hint"> · {{ row.final_goal }}</span>
+                                    }
+                                  </span>
+                                </label>
+                              </li>
+                            }
+                          }
+                        </ul>
+                      }
+                      <div class="discovery-start-actions">
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Select open partitions</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync task graphs for agent</button>
+                        <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSelectedIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importTaskGraphsFromGit()">Reload task graphs from repo mirror</button>
+                      </div>
+                    </section>
                   }
                   @if (brainstormAbandoned(task)) {
                     <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>

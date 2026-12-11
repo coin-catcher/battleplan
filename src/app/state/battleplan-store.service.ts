@@ -27,6 +27,15 @@ import {
   isBrainstormRootTask,
   isBrainstormingAbandoned,
 } from '../core/brainstorm-session';
+import { buildScopedTaskGraphGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
+import {
+  tryParseGraphDeltaFromAssistant,
+  tryParseTaskGraphsFromAssistant,
+} from '../core/graph-json-extract';
+import {
+  battleplanTaskGraphsGitRelativePath,
+  summarizeTaskGraphPartitions,
+} from '../core/task-graphs-document';
 import { computeMindmapPlacementPatch } from '../core/mindmap-drag-pipeline';
 import {
   layoutMindmap,
@@ -80,7 +89,7 @@ import {
   newDiscoveryGraphId,
   type GraphDiscoveryIndexEntry,
 } from '../core/graph-discovery';
-import { canRunGenerateTasks } from '../core/task-generate-eligibility';
+import { canRunGenerateTasks, isDiscoveryRootTask } from '../core/task-generate-eligibility';
 import { parseGeneratedTasksFromSources } from '../core/parse-tasks';
 import {
   assertGeneratedTasksReady,
@@ -200,6 +209,8 @@ export class BattleplanStore {
   readonly openTabs = signal<string[]>([]);
   readonly taskPanelErrors = signal<Record<string, TaskPanelErrorState>>({});
   readonly generateTasksSession = signal<GenerateTasksSessionState | null>(null);
+  /** graph_id values included in the next UI-driven gap audit. */
+  readonly graphGapAuditSelectedIds = signal<string[]>([]);
   readonly discoveryCompleteSummary = signal<DiscoveryCompleteSummary | null>(null);
 
   dismissDiscoveryCompleteSummary(): void {
@@ -375,7 +386,7 @@ export class BattleplanStore {
       await this.api.syncTaskGraphsToGitMirror(projectId);
       await this.reloadTasks();
     });
-    this.notice.set('Task graphs written to local mirror (commit battleplan/projects/…/task_graphs.json to git).');
+    this.notice.set('Task graphs synced to the local repo mirror. Commit and push battleplan/projects/…/task_graphs.json so the cloud agent can read it.');
   }
 
   async importTaskGraphsFromGit(): Promise<void> {
@@ -385,7 +396,100 @@ export class BattleplanStore {
       await this.api.importTaskGraphsFromGitMirror(projectId);
       await this.reloadTasks();
     });
-    if (!this.error()) this.notice.set('Task graphs imported from git mirror.');
+    if (!this.error()) this.notice.set('Task graphs reloaded from the repo mirror into this project.');
+  }
+
+  graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
+    const project = this.project();
+    if (!project) return [];
+    return summarizeTaskGraphPartitions(project, this.tasks());
+  }
+
+  /** Default selection: partitions that still have non-DONE tasks. */
+  refreshGraphGapAuditSelection(): void {
+    const selected = this.graphGapAuditPartitions()
+      .filter((row) => row.graph_id !== '__ungrouped__' && row.done_count < row.task_count)
+      .map((row) => row.graph_id);
+    this.graphGapAuditSelectedIds.set(selected);
+  }
+
+  isGraphGapAuditSelected(graphId: string): boolean {
+    return this.graphGapAuditSelectedIds().includes(graphId);
+  }
+
+  setGraphGapAuditSelected(graphId: string, selected: boolean): void {
+    const current = new Set(this.graphGapAuditSelectedIds());
+    if (selected) current.add(graphId);
+    else current.delete(graphId);
+    this.graphGapAuditSelectedIds.set([...current]);
+  }
+
+  async runScopedGraphGapAudit(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    const project = this.project();
+    if (!task || !projectId || !project || !isDiscoveryRootTask(task)) return;
+    const includeGraphIds = this.graphGapAuditSelectedIds().filter((id) => id !== '__ungrouped__');
+    if (includeGraphIds.length === 0) {
+      this.error.set('Select at least one task graph partition to audit.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    const allIds = this.graphGapAuditPartitions()
+      .map((row) => row.graph_id)
+      .filter((id) => id !== '__ungrouped__');
+    const excludeGraphIds = allIds.filter((id) => !includeGraphIds.includes(id));
+    await this.syncTaskGraphsToGit();
+    if (this.error()) return;
+    const prompt = buildScopedTaskGraphGapAuditMarkdown({
+      gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
+      includeGraphIds,
+      excludeGraphIds,
+    });
+    const humanNote = [
+      'Human context: run a scoped gap audit and propose brief/graph fixes for the selected partitions only.',
+      `Selected graph_id values: ${includeGraphIds.join(', ')}`,
+    ].join(' ');
+    await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
+    if (!this.error()) {
+      this.notice.set('Gap audit sent to the agent. When approved, use Apply gap audit from last reply.');
+    }
+  }
+
+  async applyGapAuditFromLastAssistant(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    if (!task || !projectId) return;
+    const reply = [...this.messages()].reverse().find((message) => message.role === 'assistant');
+    if (!reply?.content?.trim()) {
+      this.error.set('No assistant reply found in this task chat.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    const delta = tryParseGraphDeltaFromAssistant(reply.content);
+    if (delta) {
+      await this.run(async () => {
+        await this.api.applyGraphDeltaProposal(projectId, delta);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('Graph delta from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    const graphsDoc = tryParseTaskGraphsFromAssistant(reply.content);
+    if (graphsDoc) {
+      await this.run(async () => {
+        await this.api.applyTaskGraphsDocument(projectId, graphsDoc);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('task_graphs.json from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    this.error.set('Last assistant reply had no graph-delta or task_graphs.json JSON block.');
+    this.adoptGlobalErrorAsTaskPanel(task.task_id);
   }
 
   async continueBrainstorming(): Promise<void> {
@@ -2400,6 +2504,9 @@ export class BattleplanStore {
         const projectId = this.projectId();
         if (projectId) {
           await this.recoverDiscoveryProgress(projectId, taskId);
+        }
+        if (canRunGenerateTasks(result.task)) {
+          this.refreshGraphGapAuditSelection();
         }
       }
       if (generation === this.panelRefreshGeneration) {

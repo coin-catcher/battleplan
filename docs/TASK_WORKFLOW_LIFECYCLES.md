@@ -27,7 +27,22 @@ When only some discovery partitions need work (e.g. 5 of 8 graphs, skipping **DO
 - `includeGraphIds`: the `graph_id` values to amend
 - `excludeGraphIds`: completed or frozen partitions
 
-The agent reads/writes the git-syncable **task graphs** file (edges, coordinates, briefs on nodes), emits `TASK_BRIEF_PATCH` blocks, and optional `graph-delta` JSON. Use **Import task graphs from git mirror** after the agent commits.
+The agent reads/writes the git-syncable **task graphs** file (edges, coordinates, briefs on nodes), emits `TASK_BRIEF_PATCH` blocks, and optional `graph-delta` JSON.
+
+### UI walkthrough (brainstorm / discovery root task → Chat tab)
+
+1. Open the **brainstorm** (discovery root) task → **Chat**.
+2. Under **Task graph gap audit**, check the partitions to include (default: **Select open partitions** = graphs that still have non-DONE tasks). Leave completed graphs unchecked.
+3. Click **1. Sync task graphs for agent** — writes `battleplan/projects/{project_id}/task_graphs.json` to the local repo mirror.
+4. **Commit and push** that file on your app repo branch so the **cloud Cursor agent** can read the same path (Battleplan does not push git for you).
+5. Click **2. Run gap audit (Send)** — syncs graphs again, then sends the scoped audit prompt to this task’s agent chat.
+6. Review the agent reply (GAP list, `TASK_BRIEF_PATCH`, and/or fenced `graph-delta` / `task_graphs.json` JSON). Reply in chat if you want changes before applying.
+7. Apply updates locally:
+   - **3. Apply gap audit from last reply** — merges `graph-delta` ops or inline `task_graphs.json` from the latest assistant message; **or**
+   - After the agent **commits** an updated `task_graphs.json`, pull in git, then **Reload task graphs from repo mirror**.
+8. The mindmap and task briefs refresh from the merged local configs.
+
+No manual code or `buildScopedTaskGraphGapAuditMarkdown(...)` in the terminal — the buttons call that logic for you.
 
 ### Retroactive graph gap audit (existing projects)
 

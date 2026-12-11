@@ -126,6 +126,13 @@ export class BattleplanApi {
     return this.engine.applyGraphDeltaProposal(projectId, proposal);
   }
 
+  applyTaskGraphsDocument(
+    projectId: string,
+    document: import('../core/task-graphs-document').TaskGraphsDocument,
+  ): Promise<ProjectTask[]> {
+    return this.engine.applyTaskGraphsDocument(projectId, document);
+  }
+
   updateTask(projectId: string, taskId: string, patch: Record<string, unknown>): Promise<ProjectTask> {
     return this.engine.updateTask(projectId, taskId, {
       title: typeof patch['title'] === 'string' ? patch['title'] : undefined,
