@@ -16,6 +16,7 @@ export function inferLegacyDiscoverySession(
   allTasks: ProjectTask[],
 ): GenerateTasksSessionState | null {
   if (!canRunGenerateTasks(task)) return null;
+  if (task.brainstorming_abandoned) return null;
   if (project?.discovery_session?.source_task_id === task.task_id) return null;
 
   const graphMessage = findLastAssistantTaskGraph(messages, artifacts)

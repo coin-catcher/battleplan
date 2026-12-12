@@ -72,6 +72,8 @@ export interface Project {
   agent_library_version?: number;
   /** Graph-of-Agents schema generation (brief, connectors, graph-delta). */
   graph_of_agents_version?: number;
+  /** Set when task graph data lives in task_graphs.json (split from project_config). */
+  task_graphs_format_version?: number;
   /** Default Hermes connector for subprojects in this project. */
   default_hermes_connector_id?: string;
   /** Local Mnemosyne store path (hybrid memory v1). */
@@ -145,6 +147,8 @@ export interface ProjectTask {
   node_kind?: TaskNodeKind;
   /** Human-in-the-loop vs agent-alone (Matt wayfinder / grill sessions). */
   loop_mode?: LoopMode;
+  /** User abandoned an in-progress brainstorm / Start Discovery; next message starts fresh. */
+  brainstorming_abandoned?: boolean;
   /** pstack-style brief; when set, all fields are required before Execute. */
   brief?: TaskBrief;
   /** Preferred execution backend for this task (Cursor, Hermes, …). */

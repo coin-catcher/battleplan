@@ -151,6 +151,15 @@ function registerRepositoryHandlers(): void {
         taskId as string,
         upstream as import('./task-workspace-staging').UpstreamInputSpec[],
       ),
+    'repo:readTaskGraphsDocument': (projectId) => repo().readTaskGraphsDocument(projectId as string),
+    'repo:writeTaskGraphsDocument': async (projectId, document) => {
+      await repo().writeTaskGraphsDocument(
+        projectId as string,
+        document as import('../src/app/core/task-graphs-document').TaskGraphsDocument,
+      );
+      return { ok: true };
+    },
+    'repo:taskGraphsFileExists': (projectId) => repo().taskGraphsFileExists(projectId as string),
     'repo:listProjectMessages': (projectId) => repo().listProjectMessages(projectId as string),
     'repo:listTaskMessages': (taskId) => repo().listTaskMessages(taskId as string),
     'repo:saveMessage': (message) => repo().saveMessage(message as ChatMessage),

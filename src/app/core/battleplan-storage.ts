@@ -10,6 +10,11 @@ export function battleplanProjectDir(projectId: string): string {
   return `${battleplanProjectsRoot()}/${projectId}`;
 }
 
+/** Git-syncable task graph document (edges, mindmap coords, task briefs for graph nodes). */
+export function battleplanProjectTaskGraphsPath(projectId: string): string {
+  return `${battleplanProjectDir(projectId)}/task_graphs.json`;
+}
+
 export function battleplanTaskDir(projectId: string, taskId: string): string {
   return `${battleplanProjectDir(projectId)}/tasks/${taskId}`;
 }

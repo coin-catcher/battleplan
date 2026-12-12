@@ -134,7 +134,27 @@ import {
   inferWorkflowKindFromTask,
   workflowExecutionPreamble,
   workflowFeedbackPreamble,
+  workflowUserMessagePreamble,
 } from '../core/task-workflow-lifecycle';
+import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
+import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
+import type { GraphDeltaProposal } from '../core/graph-delta';
+import {
+  applyTaskGraphsDocument as mergeTaskGraphsIntoProject,
+  battleplanTaskGraphsGitRelativePath,
+  buildTaskGraphsDocument,
+  parseTaskGraphsDocument,
+  type TaskGraphsDocument,
+} from '../core/task-graphs-document';
+import {
+  projectNeedsTaskGraphsFormatUpgrade as needsTaskGraphsFormatUpgrade,
+  TASK_GRAPHS_FORMAT_VERSION,
+} from '../core/task-graphs-migrate';
+import {
+  pullTaskGraphsUtf8FromSourceBranch,
+  pushTaskGraphsDocumentToSourceBranch,
+  resolveProjectSourceBranch,
+} from '../core/task-graphs-github';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
   appendOrchestrationTransition,
@@ -413,6 +433,7 @@ export class LocalEngine {
       if (next !== (project.repo_url ?? '')) changes.push(`Repository: ${next || 'cleared'}`);
       project.repo_url = next || undefined;
     }
+    const previousStartingRef = project.starting_ref?.trim();
     if (patch.starting_ref !== undefined) {
       const next = patch.starting_ref.trim();
       if (next !== (project.starting_ref ?? '')) changes.push(`Base branch: ${next || 'main'}`);
@@ -508,6 +529,20 @@ export class LocalEngine {
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const startingRefChanged = patch.starting_ref !== undefined
+      && (project.starting_ref?.trim() || '') !== (previousStartingRef || '');
+    if (
+      startingRefChanged
+      && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION
+      && project.github_pat?.trim()
+      && project.repo_url?.trim()
+    ) {
+      try {
+        await this.pullTaskGraphsFromSourceBranch(projectId);
+      } catch {
+        // Source branch may not have task_graphs.json yet; do not fail project settings save.
+      }
+    }
     if (changes.length > 0) {
       await this.repo.saveMessage({
         message_id: this.newId(),
@@ -707,6 +742,106 @@ export class LocalEngine {
       await this.repo.saveTask(task);
     }
     return synced;
+  }
+
+  async projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
+    const project = await this.requireProject(projectId);
+    const fileExists = await this.repo.taskGraphsFileExists(projectId);
+    return needsTaskGraphsFormatUpgrade(project, { taskGraphsFileExists: fileExists });
+  }
+
+  /** Split legacy project_config, write task_graphs.json, commit and push to Source Branch. */
+  async confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    const project = await this.requireProject(projectId);
+    if (!project.github_pat?.trim() || !project.repo_url?.trim()) {
+      throw new Error('Add a repository URL and GitHub token on the project before upgrading the format.');
+    }
+    const tasks = await this.listTasks(projectId);
+    const doc = buildTaskGraphsDocument(project, tasks);
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    project.task_graphs_format_version = TASK_GRAPHS_FORMAT_VERSION;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await pushTaskGraphsDocumentToSourceBranch(project, json);
+    return project;
+  }
+
+  /** Pull task_graphs.json from GitHub Source Branch and merge into this project. */
+  async pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const raw = await pullTaskGraphsUtf8FromSourceBranch(project);
+    const branch = resolveProjectSourceBranch(project);
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    if (!raw?.trim()) {
+      throw new Error(`No task_graphs.json on Source Branch "${branch}" at ${gitPath}.`);
+    }
+    await this.repo.writeGitMirrorFile(projectId, gitPath, raw);
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
+  }
+
+  /** Merge task_graphs.json from Source Branch (GitHub) or local mirror fallback. */
+  async importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      return this.pullTaskGraphsFromSourceBranch(projectId);
+    }
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    const raw = await this.repo.readGitMirrorFile(projectId, gitPath);
+    if (!raw?.trim()) {
+      throw new Error(`No task graphs file at ${gitPath}. Sync task graphs first.`);
+    }
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
+  }
+
+  async syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    const doc = buildTaskGraphsDocument(project, tasks);
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      await pushTaskGraphsDocumentToSourceBranch(project, json);
+    }
+  }
+
+  async applyTaskGraphsDocument(projectId: string, doc: TaskGraphsDocument): Promise<ProjectTask[]> {
+    if (doc.project_id !== projectId) {
+      throw new Error(`task_graphs.json project_id (${doc.project_id}) does not match this project.`);
+    }
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
+    applied.project.updated_at = this.now();
+    await this.repo.saveProject(applied.project);
+    for (const task of applied.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(applied.project, applied.tasks));
+    return applied.tasks;
+  }
+
+  async applyGraphDeltaProposal(projectId: string, proposal: GraphDeltaProposal): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    const result = applyGraphDeltaToProject(project, tasks, proposal, {
+      newTaskId: () => this.newId(),
+      now: () => this.now(),
+    });
+    if (result.issues.length > 0) {
+      throw new Error(result.issues.join('\n'));
+    }
+    result.project.updated_at = this.now();
+    await this.repo.saveProject(result.project);
+    for (const task of result.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(result.project, result.tasks));
+    return result.tasks;
   }
 
   async createTask(projectId: string, input: {
@@ -1019,6 +1154,7 @@ export class LocalEngine {
     cross_graph_edit_rationale?: string;
     status?: TaskStatus;
     manual?: boolean;
+    brainstorming_abandoned?: boolean;
     map_x?: number;
     map_y?: number;
     research_agent_id?: string;
@@ -1155,6 +1291,10 @@ export class LocalEngine {
     if (patch.output_manifest !== undefined) task.output_manifest = patch.output_manifest;
     if (patch.cross_graph_edit_rationale !== undefined) {
       task.cross_graph_edit_rationale = patch.cross_graph_edit_rationale || undefined;
+    }
+    if (patch.brainstorming_abandoned !== undefined && patch.brainstorming_abandoned !== task.brainstorming_abandoned) {
+      changes.push(patch.brainstorming_abandoned ? 'Brainstorming abandoned.' : 'Brainstorming resumed.');
+      task.brainstorming_abandoned = patch.brainstorming_abandoned;
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
@@ -1787,7 +1927,7 @@ export class LocalEngine {
     const base = launch.startingRef?.trim() || project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
     try {
       const run = await this.cursor.createRun(active.cursor_agent_id!, {
-        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback), {
+        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback, project), {
           baseBranch: base,
           agentBranch: output?.branch,
         }),
@@ -2897,7 +3037,10 @@ export class LocalEngine {
     ]);
     const prior = await this.repo.listTaskMessages(task.task_id);
     const turns = researchTurnsFromMessages(prior);
-    const roundNote = !options?.isFirstExecute ? workflowFeedbackPreamble(task) : undefined;
+    const restart = shouldRestartBrainstormSession(task, project);
+    const roundNote = options?.isFirstExecute
+      ? undefined
+      : workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart });
     const content = options?.isFirstExecute
       ? joinDarSections([dar, briefSection, userMessage])
       : joinDarSections([roundNote, userMessage].filter(Boolean) as string[]);
@@ -3310,9 +3453,12 @@ function outputTypesOf(value: string, index: number): OutputType[] {
   return [...types];
 }
 
-function feedbackPrompt(task: ProjectTask, feedback: string): string {
+function feedbackPrompt(task: ProjectTask, feedback: string, project?: Project | null): string {
   const workflowKind = inferWorkflowKindFromTask(task);
-  const workflowNote = workflowFeedbackPreamble(task);
+  const restart = project ? shouldRestartBrainstormSession(task, project) : false;
+  const workflowNote = project
+    ? workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart })
+    : workflowFeedbackPreamble(task);
   if (workflowNote) {
     return [
       `The user sent a message on the "${task.title}" ${workflowKind ?? 'workflow'} task.`,

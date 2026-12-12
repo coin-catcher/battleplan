@@ -1377,6 +1377,39 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   gap: 10px;
 }
 
+.task-graph-gap-audit {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.graph-gap-audit-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.graph-gap-audit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.graph-gap-audit-label code {
+  font-size: 0.8rem;
+}
+
 .discovery-summary-list {
   margin: 0 0 1rem;
   padding-left: 1.25rem;

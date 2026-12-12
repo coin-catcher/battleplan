@@ -114,6 +114,37 @@ export class BattleplanApi {
     return this.engine.createTask(projectId, input);
   }
 
+  importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.importTaskGraphsFromGitMirror(projectId);
+  }
+
+  pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.pullTaskGraphsFromSourceBranch(projectId);
+  }
+
+  projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
+    return this.engine.projectNeedsTaskGraphsFormatUpgrade(projectId);
+  }
+
+  confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    return this.engine.confirmTaskGraphsFormatUpgrade(projectId);
+  }
+
+  syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+    return this.engine.syncTaskGraphsToGitMirror(projectId);
+  }
+
+  applyGraphDeltaProposal(projectId: string, proposal: import('../core/graph-delta').GraphDeltaProposal): Promise<ProjectTask[]> {
+    return this.engine.applyGraphDeltaProposal(projectId, proposal);
+  }
+
+  applyTaskGraphsDocument(
+    projectId: string,
+    document: import('../core/task-graphs-document').TaskGraphsDocument,
+  ): Promise<ProjectTask[]> {
+    return this.engine.applyTaskGraphsDocument(projectId, document);
+  }
+
   updateTask(projectId: string, taskId: string, patch: Record<string, unknown>): Promise<ProjectTask> {
     return this.engine.updateTask(projectId, taskId, {
       title: typeof patch['title'] === 'string' ? patch['title'] : undefined,

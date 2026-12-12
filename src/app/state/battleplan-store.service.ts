@@ -22,6 +22,20 @@ import { defaultOptionValues, getAgentTypeDefinition } from '../core/agent-types
 import { isAgentDraftId, newDraftAgentId } from '../core/agent-id';
 import type { AgentEditorSaveInput } from '../api/battleplan-api.service';
 import { fieldsFromTaskEditorKind } from '../core/task-editor-kind';
+import {
+  canAutoResumeDiscoveryOnOpen,
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from '../core/brainstorm-session';
+import { buildScopedTaskGraphGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
+import {
+  tryParseGraphDeltaFromAssistant,
+  tryParseTaskGraphsFromAssistant,
+} from '../core/graph-json-extract';
+import {
+  battleplanTaskGraphsGitRelativePath,
+  summarizeTaskGraphPartitions,
+} from '../core/task-graphs-document';
 import { computeMindmapPlacementPatch } from '../core/mindmap-drag-pipeline';
 import {
   layoutMindmap,
@@ -75,7 +89,7 @@ import {
   newDiscoveryGraphId,
   type GraphDiscoveryIndexEntry,
 } from '../core/graph-discovery';
-import { canRunGenerateTasks } from '../core/task-generate-eligibility';
+import { canRunGenerateTasks, isDiscoveryRootTask } from '../core/task-generate-eligibility';
 import { parseGeneratedTasksFromSources } from '../core/parse-tasks';
 import {
   assertGeneratedTasksReady,
@@ -195,6 +209,9 @@ export class BattleplanStore {
   readonly openTabs = signal<string[]>([]);
   readonly taskPanelErrors = signal<Record<string, TaskPanelErrorState>>({});
   readonly generateTasksSession = signal<GenerateTasksSessionState | null>(null);
+  readonly graphGapAuditSearchIds = signal<string[]>([]);
+  readonly graphGapAuditAmendIds = signal<string[]>([]);
+  readonly taskGraphsFormatUpgradeProjectId = signal<string | null>(null);
   readonly discoveryCompleteSummary = signal<DiscoveryCompleteSummary | null>(null);
 
   dismissDiscoveryCompleteSummary(): void {
@@ -218,7 +235,7 @@ export class BattleplanStore {
   canResumeStuckDiscovery(taskId: string): boolean {
     if (this.hasActiveDiscoverySession(taskId)) return false;
     const task = this.tasks().find((item) => item.task_id === taskId);
-    if (!task) return false;
+    if (!task || isBrainstormingAbandoned(task)) return false;
     return canOfferLegacyDiscoveryResume(
       task,
       this.messagesForDiscoveryResume(taskId),
@@ -334,19 +351,219 @@ export class BattleplanStore {
   }
 
   private async recoverDiscoveryProgress(projectId: string, taskId: string): Promise<void> {
-    this.hydrateDiscoverySessionFromProject(taskId);
-    await this.reconcileDiscoverySessionForTask(projectId, taskId);
-    if (!this.generateTasksSessionFor(taskId)) {
-      if (!this.canResumeStuckDiscovery(taskId)) return;
-      const previousError = this.error();
-      await this.resumeStuckDiscoveryForTask(projectId, taskId);
-      if (this.error() && !previousError) {
-        this.error.set(null);
+    const task = this.tasks().find((item) => item.task_id === taskId);
+    if (!canAutoResumeDiscoveryOnOpen(task)) {
+      if (task && isBrainstormingAbandoned(task)) {
+        this.hydrateDiscoverySessionFromProject(taskId);
       }
       return;
     }
-    if (this.busy()) return;
-    await this.tryImportDiscoveryJson(projectId, taskId, undefined, { forcePartitionGraph: true });
+    this.hydrateDiscoverySessionFromProject(taskId);
+    await this.reconcileDiscoverySessionForTask(projectId, taskId);
+  }
+
+  /** Stop Start Discovery / grilling without abandoning the whole task. */
+  async abandonBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task)) return;
+    await this.abortDiscoverySession(task.task_id, task.project_id);
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: true,
+      };
+      if (task.status === 'DOING') {
+        patch.status = 'REVIEW';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming abandoned. Send a message or Continue Brainstorming to start fresh.');
+  }
+
+  async syncTaskGraphsToGit(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.syncTaskGraphsToGitMirror(projectId);
+      await this.reloadTasks();
+    });
+    const branch = this.project()?.starting_ref?.trim() || 'develop';
+    this.notice.set(`Task graphs synced locally and pushed to Source Branch "${branch}" when GitHub credentials are configured.`);
+  }
+
+  async pullTaskGraphsFromSourceBranch(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.pullTaskGraphsFromSourceBranch(projectId);
+      await this.reloadTasks();
+    });
+    if (!this.error()) {
+      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      this.notice.set(`Task graphs loaded from Source Branch "${branch}".`);
+    }
+  }
+
+  async importTaskGraphsFromGit(): Promise<void> {
+    await this.pullTaskGraphsFromSourceBranch();
+  }
+
+  async checkTaskGraphsFormatUpgrade(projectId: string): Promise<void> {
+    const needs = await this.api.projectNeedsTaskGraphsFormatUpgrade(projectId);
+    this.taskGraphsFormatUpgradeProjectId.set(needs ? projectId : null);
+  }
+
+  async confirmTaskGraphsFormatUpgrade(): Promise<void> {
+    const projectId = this.taskGraphsFormatUpgradeProjectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const updated = await this.api.confirmTaskGraphsFormatUpgrade(projectId);
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
+      await this.reloadTasks();
+    });
+    if (!this.error()) {
+      this.taskGraphsFormatUpgradeProjectId.set(null);
+      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      this.notice.set(`Project format upgraded. task_graphs.json was committed and pushed to Source Branch "${branch}".`);
+    }
+  }
+
+  graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
+    const project = this.project();
+    if (!project) return [];
+    return summarizeTaskGraphPartitions(project, this.tasks());
+  }
+
+  /** Default selection: partitions that still have non-DONE tasks. */
+  refreshGraphGapAuditSelection(): void {
+    const rows = this.graphGapAuditPartitions().filter((row) => row.graph_id !== '__ungrouped__');
+    this.graphGapAuditSearchIds.set(rows.map((row) => row.graph_id));
+    this.graphGapAuditAmendIds.set(
+      rows.filter((row) => row.done_count < row.task_count).map((row) => row.graph_id),
+    );
+  }
+
+  isGraphGapAuditSearchSelected(graphId: string): boolean {
+    return this.graphGapAuditSearchIds().includes(graphId);
+  }
+
+  isGraphGapAuditAmendSelected(graphId: string): boolean {
+    return this.graphGapAuditAmendIds().includes(graphId);
+  }
+
+  setGraphGapAuditSearchSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) search.add(graphId);
+    else {
+      search.delete(graphId);
+      amend.delete(graphId);
+    }
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
+  }
+
+  setGraphGapAuditAmendSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) {
+      amend.add(graphId);
+      search.add(graphId);
+    } else amend.delete(graphId);
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
+  }
+
+  async runScopedGraphGapAudit(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    const project = this.project();
+    if (!task || !projectId || !project || !isDiscoveryRootTask(task)) return;
+    const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => id !== '__ungrouped__');
+    const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => id !== '__ungrouped__');
+    if (searchGraphIds.length === 0) {
+      this.error.set('Select at least one task graph to search for GAPs.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    if (amendGraphIds.length === 0) {
+      this.error.set('Select at least one task graph that may be amended.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    await this.syncTaskGraphsToGit();
+    if (this.error()) return;
+    const sourceBranch = project.starting_ref?.trim() || 'develop';
+    const prompt = buildScopedTaskGraphGapAuditMarkdown({
+      gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
+      sourceBranch,
+      searchGraphIds,
+      amendGraphIds,
+    });
+    const humanNote = [
+      'Human context: run a scoped gap audit. Search graphs for context; amend only the writable list.',
+      `Search graph_id: ${searchGraphIds.join(', ')}`,
+      `Amend graph_id: ${amendGraphIds.join(', ')}`,
+      `Source branch: ${sourceBranch}`,
+    ].join(' ');
+    await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
+    if (!this.error()) {
+      this.notice.set('Gap audit sent to the agent. When approved, use Apply gap audit from last reply.');
+    }
+  }
+
+  async applyGapAuditFromLastAssistant(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    if (!task || !projectId) return;
+    const reply = [...this.messages()].reverse().find((message) => message.role === 'assistant');
+    if (!reply?.content?.trim()) {
+      this.error.set('No assistant reply found in this task chat.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    const delta = tryParseGraphDeltaFromAssistant(reply.content);
+    if (delta) {
+      await this.run(async () => {
+        await this.api.applyGraphDeltaProposal(projectId, delta);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('Graph delta from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    const graphsDoc = tryParseTaskGraphsFromAssistant(reply.content);
+    if (graphsDoc) {
+      await this.run(async () => {
+        await this.api.applyTaskGraphsDocument(projectId, graphsDoc);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('task_graphs.json from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    this.error.set('Last assistant reply had no graph-delta or task_graphs.json JSON block.');
+    this.adoptGlobalErrorAsTaskPanel(task.task_id);
+  }
+
+  async continueBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task) || !isBrainstormingAbandoned(task)) return;
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: false,
+      };
+      if (task.status === 'DONE') {
+        patch.status = 'DOING';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming ready — add a message and Send, or use Start Discovery when you are ready.');
   }
 
   private async reconcileDiscoverySessionForTask(projectId: string, taskId: string): Promise<void> {
@@ -577,6 +794,7 @@ export class BattleplanStore {
         this.applyConversation(await this.api.listProjectMessages(projectId));
         await this.refreshPendingChanges();
         this.syncDoingBackgroundWatches();
+        await this.checkTaskGraphsFormatUpgrade(projectId);
       });
       this.openTabs.update((tabs) => tabs.includes(projectId) ? tabs : [...tabs, projectId]);
       this.continueProjectWatch(projectId);
@@ -1135,11 +1353,12 @@ export class BattleplanStore {
         partitionIndex: 0,
       };
       this.generateTasksSession.set(session);
-      if (sourceTask.status !== 'DOING' && sourceTask.status !== 'DONE') {
-        await this.run(async () => {
-          this.replaceTask(await this.api.updateTask(projectId, taskId, { status: 'DOING', manual: true }));
-        });
-      }
+      await this.run(async () => {
+        this.replaceTask(await this.api.updateTask(projectId, taskId, {
+          brainstorming_abandoned: false,
+          ...(sourceTask.status !== 'DOING' ? { status: 'DOING' as const, manual: true } : {}),
+        }));
+      });
       await this.persistDiscoverySession(projectId, session);
     }
     let runId: string | undefined;
@@ -1486,8 +1705,17 @@ export class BattleplanStore {
   }
 
   private async abortDiscoverySession(taskId: string, projectId: string): Promise<void> {
-    const session = this.generateTasksSession();
-    if (!session || session.sourceTaskId !== taskId) return;
+    const session = this.generateTasksSessionFor(taskId)
+      ?? (this.project()?.discovery_session?.source_task_id === taskId
+        ? this.hydratedDiscoverySessionForTask(taskId)
+        : null);
+    if (!session) {
+      await this.run(async () => {
+        await this.api.updateProject(projectId, { discovery_session: undefined });
+      });
+      this.generateTasksSession.set(null);
+      return;
+    }
     this.generateTasksSession.set(null);
     await this.run(async () => {
       await this.api.updateProject(projectId, { discovery_session: undefined });
@@ -2066,9 +2294,23 @@ export class BattleplanStore {
   }
 
   async sendTaskMessage(message: string): Promise<void> {
-    const task = this.selectedTask();
+    let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      await this.run(async () => {
+        const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+          brainstorming_abandoned: false,
+        };
+        if (task!.status === 'DONE') {
+          patch.status = 'DOING';
+          patch.manual = true;
+        }
+        this.replaceTask(await this.api.updateTask(task!.project_id, taskId, patch));
+      });
+      if (this.error()) return;
+      task = this.tasks().find((item) => item.task_id === taskId) ?? task;
+    }
     const layeredSession = this.generateTasksSessionFor(taskId);
     if (layeredSession && isGenerateTasksEndCommand(message)) {
       await this.abortDiscoverySession(taskId, task.project_id);
@@ -2321,6 +2563,9 @@ export class BattleplanStore {
         const projectId = this.projectId();
         if (projectId) {
           await this.recoverDiscoveryProgress(projectId, taskId);
+        }
+        if (canRunGenerateTasks(result.task)) {
+          this.refreshGraphGapAuditSelection();
         }
       }
       if (generation === this.panelRefreshGeneration) {

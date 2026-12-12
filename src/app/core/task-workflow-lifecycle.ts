@@ -149,6 +149,31 @@ export function workflowExecutionPreamble(
   }
 }
 
+export function workflowBrainstormNewSessionNotice(): string {
+  return [
+    'This is a new brainstorming session.',
+    'Restart the Battleplan brainstorming process from the beginning (distilled understanding, frontier probe steps 1–4, follow-up questions).',
+    'Prior chat is historical context only; do not continue the previous session as if it were still open.',
+  ].join(' ');
+}
+
+/** Preamble injected on user Send (not first Execute). */
+export function workflowUserMessagePreamble(
+  task: ProjectTask,
+  project: Project,
+  options: { restartBrainstormSession?: boolean },
+): string | undefined {
+  const kind = inferWorkflowKindFromTask(task);
+  if (!kind) return undefined;
+  if (options.restartBrainstormSession && kind === 'brainstorming') {
+    return [
+      workflowBrainstormNewSessionNotice(),
+      workflowExecutionPreamble(kind, task, project),
+    ].join('\n\n');
+  }
+  return workflowFeedbackPreamble(task);
+}
+
 export function workflowFeedbackPreamble(task: ProjectTask): string | undefined {
   const kind = inferWorkflowKindFromTask(task);
   if (!kind) return undefined;

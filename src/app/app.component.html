@@ -841,6 +841,69 @@
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
+                  @if (isDiscoveryRootTask(task)) {
+                    <section class="task-graph-gap-audit" aria-labelledby="graph-gap-audit-heading">
+                      <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit</h3>
+                      <p class="task-workflow-hint">Search graphs for GAPs (read-only). Amend graphs may be edited by the agent. Task graphs load from and push to the project <strong>Source Branch</strong>.</p>
+                      @if (store.graphGapAuditPartitions().length === 0) {
+                        <p class="task-meta-hint">No task graph partitions found yet (tasks need a graph_id from Start Discovery).</p>
+                      } @else {
+                        <p class="eyebrow">Search for GAPs</p>
+                        <ul class="graph-gap-audit-list">
+                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
+                            @if (row.graph_id !== '__ungrouped__') {
+                              <li>
+                                <label class="graph-gap-audit-row">
+                                  <input
+                                    type="checkbox"
+                                    [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
+                                    (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
+                                  />
+                                  <span class="graph-gap-audit-label">
+                                    <code>{{ row.graph_id }}</code>
+                                    — {{ row.done_count }}/{{ row.task_count }} done
+                                  </span>
+                                </label>
+                              </li>
+                            }
+                          }
+                        </ul>
+                        <p class="eyebrow">Amend to fix GAPs</p>
+                        <ul class="graph-gap-audit-list">
+                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
+                            @if (row.graph_id !== '__ungrouped__') {
+                              <li>
+                                <label class="graph-gap-audit-row">
+                                  <input
+                                    type="checkbox"
+                                    [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
+                                    (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
+                                  />
+                                  <span class="graph-gap-audit-label">
+                                    <code>{{ row.graph_id }}</code>
+                                    — writable
+                                  </span>
+                                </label>
+                              </li>
+                            }
+                          }
+                        </ul>
+                      }
+                      <div class="discovery-start-actions">
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                        <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
+                      </div>
+                    </section>
+                  }
+                  @if (brainstormAbandoned(task)) {
+                    <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
+                    <div class="discovery-start-actions">
+                      <button type="button" class="accent" [disabled]="store.busy()" (click)="store.continueBrainstorming()">Continue Brainstorming</button>
+                    </div>
+                  }
                   @if (store.canResumeStuckDiscovery(task.task_id)) {
                     <div class="discovery-start-actions">
                       <button type="button" class="accent" [disabled]="store.busy()" (click)="store.resumeStuckDiscovery()">Resume Start Discovery</button>
@@ -853,6 +916,14 @@
                     }
                     <div class="discovery-start-actions">
                       <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importDiscoveryJsonFromLastAssistant()">Import task graph from last reply</button>
+                      @if (showAbandonBrainstorming(task)) {
+                        <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
+                      }
+                    </div>
+                  }
+                  @if (showAbandonBrainstorming(task) && !store.hasActiveDiscoverySession(task.task_id)) {
+                    <div class="discovery-start-actions">
+                      <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
                     </div>
                   }
                   @if (taskWorkflowHint(task); as hint) {
@@ -943,7 +1014,7 @@
                     }
                   </div>
                 </div>
-                @if (!isDiscoveryRootTask(task) || taskDiscoveryInterviewActive(task)) {
+                @if (brainstormChatComposerVisible(task)) {
                   <div class="composer task-chat-composer">
                     <label class="sr-only" for="task-chat">Message</label>
                     <textarea id="task-chat" rows="3" [(ngModel)]="chatDraft" name="taskChat" [attr.placeholder]="taskChatComposerPlaceholder(task)" [disabled]="!taskChatComposerEnabled(task)"></textarea>
@@ -1743,6 +1814,21 @@
         <button type="button" class="ghost" (click)="unsavedChoice('no')">No</button>
         <button type="button" class="primary" (click)="unsavedChoice('yes')">Yes</button>
         <button type="button" class="accent" (click)="unsavedChoice('yes-always')">Yes, Always</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (store.taskGraphsFormatUpgradeProjectId()) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-labelledby="task-graph-format-upgrade-title">
+      <header class="panel-head">
+        <h2 id="task-graph-format-upgrade-title">Upgrading to the new project format…</h2>
+        <p>{{ taskGraphsFormatUpgradeBody }}</p>
+        <p class="task-meta-hint">Requires a GitHub token and repository URL on this project. task_graphs.json will be committed and pushed to the Source Branch.</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmTaskGraphsFormatUpgrade()">OK</button>
       </div>
     </section>
   </div>

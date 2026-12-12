@@ -145,4 +145,19 @@ export class IpcRepository implements BattleplanRepository {
   ): Promise<number> {
     return bridge().invoke('repo:stageUpstreamInputsForTask', projectId, taskId, upstream);
   }
+
+  readTaskGraphsDocument(projectId: string): Promise<import('../core/task-graphs-document').TaskGraphsDocument | null> {
+    return bridge().invoke('repo:readTaskGraphsDocument', projectId);
+  }
+
+  writeTaskGraphsDocument(
+    projectId: string,
+    document: import('../core/task-graphs-document').TaskGraphsDocument,
+  ): Promise<void> {
+    return bridge().invoke('repo:writeTaskGraphsDocument', projectId, document);
+  }
+
+  taskGraphsFileExists(projectId: string): Promise<boolean> {
+    return bridge().invoke('repo:taskGraphsFileExists', projectId);
+  }
 }
