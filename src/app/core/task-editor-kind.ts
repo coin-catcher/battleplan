@@ -12,8 +12,8 @@ export function taskEditorKindFromTask(task: Pick<ProjectTask, 'output_type' | '
   if (task.output_type === 'subproject') return 'subproject';
   if (task.output_type === 'execute') return 'execute';
   if (task.output_type === 'add_workflow') return 'add_workflow';
-  if (task.output_type === 'code') return 'code';
   if (task.node_kind === 'brainstorm') return 'brainstorming';
+  if (task.output_type === 'code') return 'code';
   if (task.node_kind === 'critique') return 'critiquing';
   if (task.node_kind === 'architect') return 'architect';
   return 'research';

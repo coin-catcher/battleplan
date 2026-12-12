@@ -1377,6 +1377,22 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   gap: 10px;
 }
 
+.task-workflow-steps {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.25rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+
+  li + li {
+    margin-top: 0.35rem;
+  }
+}
+
+.task-page-gap-audit {
+  margin: 0 1rem 1rem;
+}
+
 .task-graph-gap-audit {
   margin: 12px 0;
   padding: 12px;

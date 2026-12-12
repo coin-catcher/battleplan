@@ -1192,10 +1192,11 @@ export class LocalEngine {
       }
       if (patch.output_type !== task.output_type) {
         if (patch.output_type !== 'subproject' && task.output_type !== 'subproject') {
-          const other = task.output_type === 'code'
-            ? await this.repo.getResearchOutput(taskId)
-            : await this.repo.getCodeOutput(taskId);
-          if (other) throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+          const codeOutput = await this.repo.getCodeOutput(taskId);
+          const researchOutput = await this.repo.getResearchOutput(taskId);
+          if (codeOutput && researchOutput) {
+            throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+          }
         }
         if (patch.output_type === 'subproject' && !task.subproject_id) {
           const nested = await this.createNestedProject(projectId, {
