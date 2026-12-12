@@ -436,21 +436,26 @@ export class BattleplanStore {
     }
   }
 
-  graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
+  private graphGapAuditPartitionsForTask(
+    host: ProjectTask | null | undefined,
+  ): ReturnType<typeof summarizeTaskGraphPartitions> {
     const project = this.project();
     if (!project) return [];
-    const host = this.selectedTask();
-    const brainstormRootTaskId = host && this.canShowGraphGapAudit(host)
+    const brainstormRootTaskId = host && canShowTaskGraphGapAudit(host)
       ? host.task_id
       : undefined;
     return summarizeTaskGraphPartitions(project, this.tasks(), { brainstormRootTaskId });
+  }
+
+  graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
+    return this.graphGapAuditPartitionsForTask(this.selectedTask());
   }
 
   /** Gap audit host task (discovery / brainstorm root, including mis-typed code roots). */
   canShowGraphGapAudit(task: ProjectTask | null | undefined): boolean {
     if (!task) return false;
     if (canShowTaskGraphGapAudit(task)) return true;
-    if (this.graphGapAuditPartitions().length === 0) return false;
+    if (this.graphGapAuditPartitionsForTask(task).length === 0) return false;
     const brainstorm = this.tasks().find((item) => item.node_kind === 'brainstorm');
     if (brainstorm) return brainstorm.task_id === task.task_id;
     const hostedDiscovery = this.hasActiveDiscoverySession(task.task_id)
@@ -460,7 +465,8 @@ export class BattleplanStore {
 
   /** Default selection: partitions that still have non-DONE tasks. */
   refreshGraphGapAuditSelection(): void {
-    const rows = this.graphGapAuditPartitions().filter((row) => isGapAuditPartitionSelectable(row.graph_id));
+    const rows = this.graphGapAuditPartitionsForTask(this.selectedTask())
+      .filter((row) => isGapAuditPartitionSelectable(row.graph_id));
     this.graphGapAuditSearchIds.set(rows.map((row) => row.graph_id));
     this.graphGapAuditAmendIds.set(
       rows.filter((row) => row.done_count < row.task_count).map((row) => row.graph_id),
