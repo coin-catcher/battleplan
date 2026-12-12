@@ -32,7 +32,7 @@ The agent reads/writes the git-syncable **task graphs** file (edges, coordinates
 ### UI walkthrough (brainstorm / discovery root task → Chat tab)
 
 1. Open the **brainstorm / discovery root** task (any tab — the **Task graph gap audit** panel sits above Chat / Details / Graph).
-2. Under **Task graph gap audit**, use two lists:
+2. Under **Task graph gap audit**, use two lists (partitions come from each task’s `graph_id`, or—when children lack `graph_id`—one partition per **direct child** of the selected brainstorm task):
    - **Search for GAPs** — partitions to read and analyze (all open graphs by default).
    - **Amend to fix GAPs** — partitions the agent may edit (writable only; amend automatically includes search).
 3. Click **1. Sync & push task graphs** — writes the local mirror and, when GitHub token + repo URL are set, commits/pushes `task_graphs.json` on the project **Source Branch**.

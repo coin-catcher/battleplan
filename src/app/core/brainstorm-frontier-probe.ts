@@ -138,10 +138,25 @@ export function buildScopedTaskGraphGapAuditMarkdown(options: {
 }): string {
   const search = options.searchGraphIds.filter((id) => id && id !== '__ungrouped__');
   const amend = options.amendGraphIds.filter((id) => id && id !== '__ungrouped__');
+  const formatIds = (ids: string[]) => {
+    if (!ids.length) return '(none — human must list in chat)';
+    if (ids.includes('__full_graph__')) {
+      const rest = ids.filter((id) => id !== '__full_graph__');
+      const base = '__full_graph__ = all tasks in task_graphs.json without a graph_id partition';
+      return rest.length ? `${base}; also: ${rest.join(', ')}` : base;
+    }
+    if (ids.some((id) => id.startsWith('child-root:'))) {
+      const childRoots = ids.filter((id) => id.startsWith('child-root:'));
+      const rest = ids.filter((id) => !id.startsWith('child-root:'));
+      const base = `${childRoots.join(', ')} = each direct child subtree of the brainstorm task (legacy graphs without graph_id)`;
+      return rest.length ? `${base}; also: ${rest.join(', ')}` : base;
+    }
+    return ids.join(', ');
+  };
   const extra = SCOPED_GRAPH_AUDIT_EXTRA
     .replace('SOURCE_BRANCH', options.sourceBranch.trim() || 'develop')
     .replace('GIT_TASK_GRAPHS_PATH', options.gitTaskGraphsPath)
-    .replace('SEARCH_GRAPH_IDS', search.length ? search.join(', ') : '(none — human must list in chat)')
-    .replace('AMEND_GRAPH_IDS', amend.length ? amend.join(', ') : '(none — human must list in chat)');
+    .replace('SEARCH_GRAPH_IDS', formatIds(search))
+    .replace('AMEND_GRAPH_IDS', formatIds(amend));
   return [BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN, extra].join('\n\n');
 }
