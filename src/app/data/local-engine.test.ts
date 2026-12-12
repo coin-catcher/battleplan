@@ -32,8 +32,10 @@ class MemoryRepository implements BattleplanRepository {
   async deleteTask(taskId: string): Promise<void> { this.tasks.delete(taskId); }
   async getCodeOutput(taskId: string): Promise<TaskCodeOutput | null> { return this.code.get(taskId) ?? null; }
   async saveCodeOutput(output: TaskCodeOutput): Promise<void> { this.code.set(output.task_id, output); }
+  async clearCodeOutput(taskId: string): Promise<void> { this.code.delete(taskId); }
   async getResearchOutput(taskId: string): Promise<TaskResearchOutput | null> { return this.research.get(taskId) ?? null; }
   async saveResearchOutput(output: TaskResearchOutput): Promise<void> { this.research.set(output.task_id, output); }
+  async clearResearchOutput(taskId: string): Promise<void> { this.research.delete(taskId); }
   async listProjectMessages(projectId: string): Promise<ChatMessage[]> {
     return this.messages.filter((message) => message.scope === 'project' && message.project_id === projectId);
   }
@@ -323,6 +325,43 @@ describe('LocalEngine', () => {
     });
     expect(updated.output_type).toBe('research');
     expect(updated.node_kind).toBe('brainstorm');
+  });
+
+  it('clears code output metadata when changing kind to brainstorm with both records', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Brainstorm root', node_kind: 'work' });
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'PR',
+      pr_link: 'https://example.com/pr',
+    });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    const updated = await engine.updateTask('p1', task.task_id, {
+      output_type: 'research',
+      node_kind: 'brainstorm',
+      lifecycle_phase: 'discover',
+    });
+    expect(updated.node_kind).toBe('brainstorm');
+    expect(await repo.getCodeOutput(task.task_id)).toBeNull();
+    expect(await repo.getResearchOutput(task.task_id)).not.toBeNull();
   });
 
   it('rejects output_type change when both code and research outputs exist', async () => {

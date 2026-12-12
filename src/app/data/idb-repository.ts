@@ -241,12 +241,20 @@ export class IdbRepository implements BattleplanRepository {
     await this.put('codeOutputs', output);
   }
 
+  async clearCodeOutput(taskId: string): Promise<void> {
+    await this.deleteKey('codeOutputs', taskId);
+  }
+
   async getResearchOutput(taskId: string): Promise<TaskResearchOutput | null> {
     return (await this.get<TaskResearchOutput>('researchOutputs', taskId)) ?? null;
   }
 
   async saveResearchOutput(output: TaskResearchOutput): Promise<void> {
     await this.put('researchOutputs', output);
+  }
+
+  async clearResearchOutput(taskId: string): Promise<void> {
+    await this.deleteKey('researchOutputs', taskId);
   }
 
   async listProjectMessages(projectId: string): Promise<ChatMessage[]> {
@@ -341,6 +349,13 @@ export class IdbRepository implements BattleplanRepository {
     const db = await this.open();
     const transaction = db.transaction(store, 'readwrite');
     transaction.objectStore(store).put(value);
+    await transactionDone(transaction);
+  }
+
+  private async deleteKey(store: string, key: string): Promise<void> {
+    const db = await this.open();
+    const transaction = db.transaction(store, 'readwrite');
+    transaction.objectStore(store).delete(key);
     await transactionDone(transaction);
   }
 

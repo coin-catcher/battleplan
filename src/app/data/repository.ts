@@ -26,8 +26,10 @@ export interface BattleplanRepository {
 
   getCodeOutput(taskId: string): Promise<TaskCodeOutput | null>;
   saveCodeOutput(output: TaskCodeOutput): Promise<void>;
+  clearCodeOutput(taskId: string): Promise<void>;
   getResearchOutput(taskId: string): Promise<TaskResearchOutput | null>;
   saveResearchOutput(output: TaskResearchOutput): Promise<void>;
+  clearResearchOutput(taskId: string): Promise<void>;
 
   listProjectMessages(projectId: string): Promise<ChatMessage[]>;
   listTaskMessages(taskId: string): Promise<ChatMessage[]>;
