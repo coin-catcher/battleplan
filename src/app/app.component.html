@@ -786,6 +786,72 @@
               </div>
             }
 
+            @if (canShowGraphGapAudit(task)) {
+              <section class="task-graph-gap-audit task-page-gap-audit" aria-labelledby="graph-gap-audit-heading">
+                <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
+                <ol class="task-workflow-steps">
+                  <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
+                  <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
+                  <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
+                  <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
+                </ol>
+                @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
+                  <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
+                }
+                @if (store.graphGapAuditPartitions().length === 0) {
+                  <p class="task-meta-hint">No task graph partitions yet — run <strong>Start Discovery</strong> so tasks get a <code>graph_id</code>.</p>
+                } @else {
+                  <p class="eyebrow">Search for GAPs</p>
+                  <ul class="graph-gap-audit-list">
+                    @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
+                      @if (row.graph_id !== '__ungrouped__') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ row.graph_id }}</code>
+                              — {{ row.done_count }}/{{ row.task_count }} done
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    }
+                  </ul>
+                  <p class="eyebrow">Amend to fix GAPs</p>
+                  <ul class="graph-gap-audit-list">
+                    @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
+                      @if (row.graph_id !== '__ungrouped__') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ row.graph_id }}</code>
+                              — writable
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    }
+                  </ul>
+                }
+                <div class="discovery-start-actions">
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                  <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
+                </div>
+              </section>
+            }
+
             <div class="task-page-body">
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
@@ -841,63 +907,6 @@
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
-                  @if (isDiscoveryRootTask(task)) {
-                    <section class="task-graph-gap-audit" aria-labelledby="graph-gap-audit-heading">
-                      <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit</h3>
-                      <p class="task-workflow-hint">Search graphs for GAPs (read-only). Amend graphs may be edited by the agent. Task graphs load from and push to the project <strong>Source Branch</strong>.</p>
-                      @if (store.graphGapAuditPartitions().length === 0) {
-                        <p class="task-meta-hint">No task graph partitions found yet (tasks need a graph_id from Start Discovery).</p>
-                      } @else {
-                        <p class="eyebrow">Search for GAPs</p>
-                        <ul class="graph-gap-audit-list">
-                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
-                            @if (row.graph_id !== '__ungrouped__') {
-                              <li>
-                                <label class="graph-gap-audit-row">
-                                  <input
-                                    type="checkbox"
-                                    [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
-                                    (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
-                                  />
-                                  <span class="graph-gap-audit-label">
-                                    <code>{{ row.graph_id }}</code>
-                                    — {{ row.done_count }}/{{ row.task_count }} done
-                                  </span>
-                                </label>
-                              </li>
-                            }
-                          }
-                        </ul>
-                        <p class="eyebrow">Amend to fix GAPs</p>
-                        <ul class="graph-gap-audit-list">
-                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
-                            @if (row.graph_id !== '__ungrouped__') {
-                              <li>
-                                <label class="graph-gap-audit-row">
-                                  <input
-                                    type="checkbox"
-                                    [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
-                                    (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
-                                  />
-                                  <span class="graph-gap-audit-label">
-                                    <code>{{ row.graph_id }}</code>
-                                    — writable
-                                  </span>
-                                </label>
-                              </li>
-                            }
-                          }
-                        </ul>
-                      }
-                      <div class="discovery-start-actions">
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
-                        <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
-                      </div>
-                    </section>
-                  }
                   @if (brainstormAbandoned(task)) {
                     <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
                     <div class="discovery-start-actions">
