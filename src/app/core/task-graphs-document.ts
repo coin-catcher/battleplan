@@ -195,33 +195,89 @@ export function parseTaskGraphsDocument(raw: unknown): TaskGraphsDocument {
   };
 }
 
+/** Synthetic partition id when tasks have no per-partition graph_id (legacy graphs). */
+export const FULL_GRAPH_PARTITION_ID = '__full_graph__';
+
+export type TaskGraphPartitionSummary = {
+  graph_id: string;
+  task_count: number;
+  done_count: number;
+  sample_titles: string[];
+  final_goal?: string;
+  legacy_full_graph?: boolean;
+};
+
 /** Summarize discovery partitions for scoped gap audits. */
 export function summarizeTaskGraphPartitions(
   project: Project,
   tasks: ProjectTask[],
-): Array<{ graph_id: string; task_count: number; done_count: number; sample_titles: string[]; final_goal?: string }> {
+): TaskGraphPartitionSummary[] {
   const byGraph = new Map<string, ProjectTask[]>();
   for (const task of tasks) {
-    const id = task.graph_id ?? '__ungrouped__';
+    const id = task.graph_id?.trim() || '__ungrouped__';
     const list = byGraph.get(id) ?? [];
     list.push(task);
     byGraph.set(id, list);
   }
   const index = new Map((project.graph_discovery_index ?? []).map((entry) => [entry.graph_id, entry]));
-  return [...byGraph.entries()].map(([graphId, members]) => ({
+  const rows: TaskGraphPartitionSummary[] = [...byGraph.entries()].map(([graphId, members]) => ({
     graph_id: graphId,
     task_count: members.length,
     done_count: members.filter((task) => task.status === 'DONE').length,
     sample_titles: members.slice(0, 3).map((task) => task.title),
     ...(index.has(graphId) ? { final_goal: index.get(graphId)!.final_goal } : {}),
   }));
+  for (const entry of project.graph_discovery_index ?? []) {
+    if (!rows.some((row) => row.graph_id === entry.graph_id)) {
+      rows.push({
+        graph_id: entry.graph_id,
+        task_count: 0,
+        done_count: 0,
+        sample_titles: [],
+        final_goal: entry.final_goal,
+      });
+    }
+  }
+  let result = rows.filter((row) => row.graph_id !== '__ungrouped__' || row.task_count > 0);
+  const hasNamedPartition = result.some((row) => row.graph_id !== '__ungrouped__' && row.graph_id !== FULL_GRAPH_PARTITION_ID);
+  const ungrouped = rows.find((row) => row.graph_id === '__ungrouped__');
+  if (!hasNamedPartition && ungrouped && ungrouped.task_count > 0) {
+    result = result.filter((row) => row.graph_id !== '__ungrouped__');
+    result.unshift({
+      graph_id: FULL_GRAPH_PARTITION_ID,
+      task_count: ungrouped.task_count,
+      done_count: ungrouped.done_count,
+      sample_titles: ungrouped.sample_titles,
+      final_goal: 'Entire project task graph (tasks without graph_id)',
+      legacy_full_graph: true,
+    });
+  } else {
+    result = result.filter((row) => row.graph_id !== '__ungrouped__');
+  }
+  return result.sort((left, right) => left.graph_id.localeCompare(right.graph_id));
+}
+
+export function isGapAuditPartitionSelectable(graphId: string): boolean {
+  return Boolean(graphId && graphId !== '__ungrouped__');
+}
+
+export function graphGapAuditPartitionLabel(row: TaskGraphPartitionSummary): string {
+  if (row.graph_id === FULL_GRAPH_PARTITION_ID || row.legacy_full_graph) {
+    return 'Full task graph';
+  }
+  return row.graph_id;
 }
 
 export function tasksInGraphScope(tasks: ProjectTask[], includeGraphIds: string[], excludeComplete = true): ProjectTask[] {
   const include = new Set(includeGraphIds.filter((id) => id && id !== '__ungrouped__'));
   if (include.size === 0) return tasks;
+  const includeFullGraph = include.has(FULL_GRAPH_PARTITION_ID);
   return tasks.filter((task) => {
-    if (!task.graph_id || !include.has(task.graph_id)) return false;
+    const graphId = task.graph_id?.trim();
+    const inScope = includeFullGraph
+      ? !graphId || include.has(graphId)
+      : Boolean(graphId && include.has(graphId));
+    if (!inScope) return false;
     if (!excludeComplete) return true;
     return task.status !== 'DONE';
   });

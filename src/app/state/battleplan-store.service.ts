@@ -34,6 +34,8 @@ import {
 } from '../core/graph-json-extract';
 import {
   battleplanTaskGraphsGitRelativePath,
+  graphGapAuditPartitionLabel,
+  isGapAuditPartitionSelectable,
   summarizeTaskGraphPartitions,
 } from '../core/task-graphs-document';
 import { computeMindmapPlacementPatch } from '../core/mindmap-drag-pipeline';
@@ -454,11 +456,15 @@ export class BattleplanStore {
 
   /** Default selection: partitions that still have non-DONE tasks. */
   refreshGraphGapAuditSelection(): void {
-    const rows = this.graphGapAuditPartitions().filter((row) => row.graph_id !== '__ungrouped__');
+    const rows = this.graphGapAuditPartitions().filter((row) => isGapAuditPartitionSelectable(row.graph_id));
     this.graphGapAuditSearchIds.set(rows.map((row) => row.graph_id));
     this.graphGapAuditAmendIds.set(
       rows.filter((row) => row.done_count < row.task_count).map((row) => row.graph_id),
     );
+  }
+
+  graphGapAuditPartitionLabel(row: ReturnType<typeof summarizeTaskGraphPartitions>[number]): string {
+    return graphGapAuditPartitionLabel(row);
   }
 
   isGraphGapAuditSearchSelected(graphId: string): boolean {
@@ -497,8 +503,8 @@ export class BattleplanStore {
     const projectId = this.projectId();
     const project = this.project();
     if (!task || !projectId || !project || !this.canShowGraphGapAudit(task)) return;
-    const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => id !== '__ungrouped__');
-    const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => id !== '__ungrouped__');
+    const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => isGapAuditPartitionSelectable(id));
+    const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => isGapAuditPartitionSelectable(id));
     if (searchGraphIds.length === 0) {
       this.error.set('Select at least one task graph to search for GAPs.');
       this.adoptGlobalErrorAsTaskPanel(task.task_id);
@@ -2131,6 +2137,10 @@ export class BattleplanStore {
     await this.run(async () => {
       const updated = await this.api.updateTask(task.project_id, task.task_id, patch);
       this.replaceTask(updated);
+      await this.reloadTasks();
+      if (this.canShowGraphGapAudit(updated)) {
+        this.refreshGraphGapAuditSelection();
+      }
       this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
       this.notice.set('Task saved.');
     });

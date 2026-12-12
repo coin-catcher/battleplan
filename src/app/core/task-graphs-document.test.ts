@@ -65,4 +65,33 @@ describe('task-graphs-document', () => {
     const summary = summarizeTaskGraphPartitions(project(), tasks);
     expect(summary.length).toBe(3);
   });
+
+  it('surfaces a full-graph partition when no task has graph_id', () => {
+    const tasks = [
+      task({ task_id: '1', status: 'TODO' }),
+      task({ task_id: '2', status: 'DONE' }),
+    ];
+    const summary = summarizeTaskGraphPartitions(project(), tasks);
+    expect(summary).toHaveLength(1);
+    expect(summary[0]?.graph_id).toBe('__full_graph__');
+    expect(summary[0]?.task_count).toBe(2);
+    const scoped = tasksInGraphScope(tasks, ['__full_graph__'], true);
+    expect(scoped.map((item) => item.task_id)).toEqual(['1']);
+  });
+
+  it('lists graph_discovery_index entries even when tasks lack graph_id', () => {
+    const tasks = [task({ task_id: '1' })];
+    const scopedProject = {
+      ...project(),
+      graph_discovery_index: [{
+        graph_id: 'partition-a',
+        root_task_id: '1',
+        final_goal: 'Goal A',
+        task_summary: 'summary',
+        completed_at: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+    const summary = summarizeTaskGraphPartitions(scopedProject, tasks);
+    expect(summary.some((row) => row.graph_id === 'partition-a')).toBe(true);
+  });
 });

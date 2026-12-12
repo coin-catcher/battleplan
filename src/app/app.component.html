@@ -798,13 +798,12 @@
                 @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
                   <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
                 }
-                @if (store.graphGapAuditPartitions().length === 0) {
-                  <p class="task-meta-hint">No task graph partitions yet — run <strong>Start Discovery</strong> so tasks get a <code>graph_id</code>.</p>
-                } @else {
-                  <p class="eyebrow">Search for GAPs</p>
-                  <ul class="graph-gap-audit-list">
-                    @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
-                      @if (row.graph_id !== '__ungrouped__') {
+                  @if (store.graphGapAuditPartitions().length === 0) {
+                    <p class="task-meta-hint">No task graph partitions yet — open a project with tasks, or run <strong>Start Discovery</strong> for named <code>graph_id</code> partitions.</p>
+                  } @else {
+                    <p class="eyebrow">Search for GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
                         <li>
                           <label class="graph-gap-audit-row">
                             <input
@@ -813,18 +812,19 @@
                               (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
                             />
                             <span class="graph-gap-audit-label">
-                              <code>{{ row.graph_id }}</code>
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
                               — {{ row.done_count }}/{{ row.task_count }} done
+                              @if (row.final_goal) {
+                                <span class="task-meta-hint"> · {{ row.final_goal }}</span>
+                              }
                             </span>
                           </label>
                         </li>
                       }
-                    }
-                  </ul>
-                  <p class="eyebrow">Amend to fix GAPs</p>
-                  <ul class="graph-gap-audit-list">
-                    @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
-                      @if (row.graph_id !== '__ungrouped__') {
+                    </ul>
+                    <p class="eyebrow">Amend to fix GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
                         <li>
                           <label class="graph-gap-audit-row">
                             <input
@@ -833,15 +833,14 @@
                               (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
                             />
                             <span class="graph-gap-audit-label">
-                              <code>{{ row.graph_id }}</code>
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
                               — writable
                             </span>
                           </label>
                         </li>
                       }
-                    }
-                  </ul>
-                }
+                    </ul>
+                  }
                 <div class="discovery-start-actions">
                   <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
                   <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
