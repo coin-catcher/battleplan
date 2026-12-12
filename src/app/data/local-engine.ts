@@ -36,6 +36,7 @@ import {
   wrapAgentRunPrompt,
 } from '../core/agent-branch';
 import { placeTaskOnMindmapForTask } from '../core/mindmap';
+import { taskStoredOutputActive } from '../core/task-stored-output';
 import {
   createAndMergePullRequest,
   createPullRequest,
@@ -1194,8 +1195,26 @@ export class LocalEngine {
         if (patch.output_type !== 'subproject' && task.output_type !== 'subproject') {
           const codeOutput = await this.repo.getCodeOutput(taskId);
           const researchOutput = await this.repo.getResearchOutput(taskId);
+          const codeActive = taskStoredOutputActive(codeOutput);
+          const researchActive = taskStoredOutputActive(researchOutput);
+          const nodeKindChanging = patch.node_kind !== undefined && patch.node_kind !== task.node_kind;
+          const nextOutput = patch.output_type;
           if (codeOutput && researchOutput) {
-            throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+            if (nodeKindChanging && (nextOutput === 'research' || nextOutput === 'code')) {
+              if (nextOutput === 'research') {
+                await this.repo.clearCodeOutput(taskId);
+                if (codeActive) changes.push('Cleared code output metadata after kind change.');
+              } else {
+                await this.repo.clearResearchOutput(taskId);
+                if (researchActive) changes.push('Cleared research output metadata after kind change.');
+              }
+            } else if (codeActive && researchActive) {
+              throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+            } else if (nextOutput === 'research') {
+              await this.repo.clearCodeOutput(taskId);
+            } else if (nextOutput === 'code') {
+              await this.repo.clearResearchOutput(taskId);
+            }
           }
         }
         if (patch.output_type === 'subproject' && !task.subproject_id) {

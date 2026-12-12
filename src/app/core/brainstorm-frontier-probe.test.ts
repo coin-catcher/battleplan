@@ -26,4 +26,15 @@ describe('brainstorm-frontier-probe', () => {
     expect(text).toContain('graph-a, graph-b, graph-done-1');
     expect(text).toMatch(/Amend.*graph-a, graph-b/i);
   });
+
+  it('documents legacy full-graph scope in scoped audit', () => {
+    const text = buildScopedTaskGraphGapAuditMarkdown({
+      gitTaskGraphsPath: 'battleplan/projects/p1/task_graphs.json',
+      sourceBranch: 'main',
+      searchGraphIds: ['__full_graph__'],
+      amendGraphIds: ['__full_graph__'],
+    });
+    expect(text).toContain('__full_graph__');
+    expect(text).toMatch(/without a graph_id partition/i);
+  });
 });

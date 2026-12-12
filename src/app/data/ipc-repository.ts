@@ -60,12 +60,20 @@ export class IpcRepository implements BattleplanRepository {
     return bridge().invoke('repo:saveCodeOutput', output);
   }
 
+  clearCodeOutput(taskId: string): Promise<void> {
+    return bridge().invoke('repo:clearCodeOutput', taskId);
+  }
+
   getResearchOutput(taskId: string): Promise<TaskResearchOutput | null> {
     return bridge().invoke('repo:getResearchOutput', taskId);
   }
 
   saveResearchOutput(output: TaskResearchOutput): Promise<void> {
     return bridge().invoke('repo:saveResearchOutput', output);
+  }
+
+  clearResearchOutput(taskId: string): Promise<void> {
+    return bridge().invoke('repo:clearResearchOutput', taskId);
   }
 
   listProjectMessages(projectId: string): Promise<ChatMessage[]> {

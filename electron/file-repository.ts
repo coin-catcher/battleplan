@@ -195,6 +195,13 @@ export class FileRepository implements BattleplanRepository {
     await this.writeTaskDocument(located.projectId, output.task_id, next);
   }
 
+  async clearCodeOutput(taskId: string): Promise<void> {
+    const located = await this.locateTask(taskId);
+    if (!located?.doc.code_output) return;
+    const next: TaskDocument = { ...located.doc, code_output: null };
+    await this.writeTaskDocument(located.projectId, taskId, next);
+  }
+
   async getResearchOutput(taskId: string): Promise<TaskResearchOutput | null> {
     const located = await this.locateTask(taskId);
     return located?.doc.research_output ?? null;
@@ -204,6 +211,13 @@ export class FileRepository implements BattleplanRepository {
     const located = await this.requireTask(output.task_id);
     const next: TaskDocument = { ...located.doc, research_output: output };
     await this.writeTaskDocument(located.projectId, output.task_id, next);
+  }
+
+  async clearResearchOutput(taskId: string): Promise<void> {
+    const located = await this.locateTask(taskId);
+    if (!located?.doc.research_output) return;
+    const next: TaskDocument = { ...located.doc, research_output: null };
+    await this.writeTaskDocument(located.projectId, taskId, next);
   }
 
   async writeGitMirrorFile(projectId: string, gitRelativePath: string, content: string): Promise<void> {

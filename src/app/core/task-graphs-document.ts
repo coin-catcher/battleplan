@@ -1,4 +1,5 @@
 import type { GraphDiscoveryIndexEntry } from './graph-discovery';
+import { normalChildIds, pickPrimaryParentId } from './dependencies';
 import type { LifecyclePhase, OutputType, Project, ProjectTask, TaskStatus } from './models';
 import type { TaskBrief } from './task-brief';
 import type { TaskGraphEdge } from './task-graph';
@@ -195,33 +196,191 @@ export function parseTaskGraphsDocument(raw: unknown): TaskGraphsDocument {
   };
 }
 
+/** Synthetic partition id when tasks have no per-partition graph_id (legacy graphs). */
+export const FULL_GRAPH_PARTITION_ID = '__full_graph__';
+
+/** Prefix for partitions inferred from a brainstorm child subtree (`child-root:{task_id}`). */
+export const CHILD_ROOT_GRAPH_PREFIX = 'child-root:';
+
+export function childRootGraphId(rootTaskId: string): string {
+  return `${CHILD_ROOT_GRAPH_PREFIX}${rootTaskId}`;
+}
+
+export function isChildRootGraphId(graphId: string): boolean {
+  return graphId.startsWith(CHILD_ROOT_GRAPH_PREFIX);
+}
+
+export function taskIdFromChildRootGraphId(graphId: string): string | null {
+  if (!isChildRootGraphId(graphId)) return null;
+  const id = graphId.slice(CHILD_ROOT_GRAPH_PREFIX.length).trim();
+  return id || null;
+}
+
+export type TaskGraphPartitionSummary = {
+  graph_id: string;
+  task_count: number;
+  done_count: number;
+  sample_titles: string[];
+  final_goal?: string;
+  legacy_full_graph?: boolean;
+  derived_from_child_root?: boolean;
+  root_task_id?: string;
+};
+
+/** All tasks in the normal parent→child subtree rooted at `rootTaskId` (includes root). */
+export function collectSubtreeTaskIds(rootTaskId: string, tasks: ProjectTask[]): Set<string> {
+  const byId = new Map(tasks.map((task) => [task.task_id, task]));
+  const visited = new Set<string>();
+  const queue = [rootTaskId];
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+    const current = byId.get(currentId);
+    if (!current) continue;
+    for (const childId of normalChildIds(current, byId)) {
+      if (!visited.has(childId)) queue.push(childId);
+    }
+  }
+  return visited;
+}
+
+function summarizePartitionsFromBrainstormChildren(
+  project: Project,
+  tasks: ProjectTask[],
+  brainstormRootTaskId: string,
+): TaskGraphPartitionSummary[] | null {
+  const directChildren = tasks
+    .filter((task) => pickPrimaryParentId(task.task_id, tasks) === brainstormRootTaskId)
+    .sort((left, right) => left.order - right.order || left.title.localeCompare(right.title));
+  if (directChildren.length === 0) return null;
+
+  const scopedIds = new Set<string>();
+  for (const child of directChildren) {
+    for (const id of collectSubtreeTaskIds(child.task_id, tasks)) scopedIds.add(id);
+  }
+  for (const taskId of scopedIds) {
+    const task = tasks.find((item) => item.task_id === taskId);
+    if (task?.graph_id?.trim()) return null;
+  }
+
+  const index = project.graph_discovery_index ?? [];
+  return directChildren.map((child) => {
+    const memberIds = collectSubtreeTaskIds(child.task_id, tasks);
+    const members = tasks.filter((task) => memberIds.has(task.task_id));
+    const indexEntry = index.find((entry) => entry.root_task_id === child.task_id);
+    return {
+      graph_id: childRootGraphId(child.task_id),
+      root_task_id: child.task_id,
+      derived_from_child_root: true,
+      task_count: members.length,
+      done_count: members.filter((task) => task.status === 'DONE').length,
+      sample_titles: members.slice(0, 3).map((task) => task.title),
+      final_goal: indexEntry?.final_goal ?? child.title,
+    };
+  });
+}
+
+export interface SummarizeTaskGraphPartitionsOptions {
+  /** When set, infer partitions from this brainstorm task’s direct children if they lack graph_id. */
+  brainstormRootTaskId?: string;
+}
+
 /** Summarize discovery partitions for scoped gap audits. */
 export function summarizeTaskGraphPartitions(
   project: Project,
   tasks: ProjectTask[],
-): Array<{ graph_id: string; task_count: number; done_count: number; sample_titles: string[]; final_goal?: string }> {
+  options?: SummarizeTaskGraphPartitionsOptions,
+): TaskGraphPartitionSummary[] {
+  const derived = options?.brainstormRootTaskId
+    ? summarizePartitionsFromBrainstormChildren(project, tasks, options.brainstormRootTaskId)
+    : null;
+  if (derived?.length) return derived;
   const byGraph = new Map<string, ProjectTask[]>();
   for (const task of tasks) {
-    const id = task.graph_id ?? '__ungrouped__';
+    const id = task.graph_id?.trim() || '__ungrouped__';
     const list = byGraph.get(id) ?? [];
     list.push(task);
     byGraph.set(id, list);
   }
   const index = new Map((project.graph_discovery_index ?? []).map((entry) => [entry.graph_id, entry]));
-  return [...byGraph.entries()].map(([graphId, members]) => ({
+  const rows: TaskGraphPartitionSummary[] = [...byGraph.entries()].map(([graphId, members]) => ({
     graph_id: graphId,
     task_count: members.length,
     done_count: members.filter((task) => task.status === 'DONE').length,
     sample_titles: members.slice(0, 3).map((task) => task.title),
     ...(index.has(graphId) ? { final_goal: index.get(graphId)!.final_goal } : {}),
   }));
+  for (const entry of project.graph_discovery_index ?? []) {
+    if (!rows.some((row) => row.graph_id === entry.graph_id)) {
+      rows.push({
+        graph_id: entry.graph_id,
+        task_count: 0,
+        done_count: 0,
+        sample_titles: [],
+        final_goal: entry.final_goal,
+      });
+    }
+  }
+  let result = rows.filter((row) => row.graph_id !== '__ungrouped__' || row.task_count > 0);
+  const hasNamedPartition = result.some((row) => row.graph_id !== '__ungrouped__' && row.graph_id !== FULL_GRAPH_PARTITION_ID);
+  const ungrouped = rows.find((row) => row.graph_id === '__ungrouped__');
+  if (!hasNamedPartition && ungrouped && ungrouped.task_count > 0) {
+    result = result.filter((row) => row.graph_id !== '__ungrouped__');
+    result.unshift({
+      graph_id: FULL_GRAPH_PARTITION_ID,
+      task_count: ungrouped.task_count,
+      done_count: ungrouped.done_count,
+      sample_titles: ungrouped.sample_titles,
+      final_goal: 'Entire project task graph (tasks without graph_id)',
+      legacy_full_graph: true,
+    });
+  } else {
+    result = result.filter((row) => row.graph_id !== '__ungrouped__');
+  }
+  return result.sort((left, right) => left.graph_id.localeCompare(right.graph_id));
+}
+
+export function isGapAuditPartitionSelectable(graphId: string): boolean {
+  return Boolean(graphId && graphId !== '__ungrouped__');
+}
+
+export function graphGapAuditPartitionLabel(row: TaskGraphPartitionSummary): string {
+  if (row.derived_from_child_root) {
+    return row.final_goal ?? row.sample_titles[0] ?? 'Task graph';
+  }
+  if (row.graph_id === FULL_GRAPH_PARTITION_ID || row.legacy_full_graph) {
+    return 'Full task graph';
+  }
+  return row.graph_id;
+}
+
+export function taskMatchesGraphScope(
+  task: ProjectTask,
+  includeGraphIds: string[],
+  subtreeByChildRoot: Map<string, Set<string>>,
+): boolean {
+  const include = new Set(includeGraphIds.filter((id) => id && id !== '__ungrouped__'));
+  if (include.size === 0) return true;
+  if (include.has(FULL_GRAPH_PARTITION_ID) && !task.graph_id?.trim()) return true;
+  const graphId = task.graph_id?.trim();
+  if (graphId && include.has(graphId)) return true;
+  for (const [childRootGraphId, memberIds] of subtreeByChildRoot) {
+    if (include.has(childRootGraphId) && memberIds.has(task.task_id)) return true;
+  }
+  return false;
 }
 
 export function tasksInGraphScope(tasks: ProjectTask[], includeGraphIds: string[], excludeComplete = true): ProjectTask[] {
   const include = new Set(includeGraphIds.filter((id) => id && id !== '__ungrouped__'));
   if (include.size === 0) return tasks;
+  const subtreeByChildRoot = new Map<string, Set<string>>();
+  for (const graphId of include) {
+    const rootId = taskIdFromChildRootGraphId(graphId);
+    if (rootId) subtreeByChildRoot.set(graphId, collectSubtreeTaskIds(rootId, tasks));
+  }
   return tasks.filter((task) => {
-    if (!task.graph_id || !include.has(task.graph_id)) return false;
+    if (!taskMatchesGraphScope(task, includeGraphIds, subtreeByChildRoot)) return false;
     if (!excludeComplete) return true;
     return task.status !== 'DONE';
   });

@@ -137,8 +137,10 @@ function registerRepositoryHandlers(): void {
     'repo:deleteTask': (taskId) => repo().deleteTask(taskId as string),
     'repo:getCodeOutput': (taskId) => repo().getCodeOutput(taskId as string),
     'repo:saveCodeOutput': (output) => repo().saveCodeOutput(output as TaskCodeOutput),
+    'repo:clearCodeOutput': (taskId) => repo().clearCodeOutput(taskId as string),
     'repo:getResearchOutput': (taskId) => repo().getResearchOutput(taskId as string),
     'repo:saveResearchOutput': (output) => repo().saveResearchOutput(output as TaskResearchOutput),
+    'repo:clearResearchOutput': (taskId) => repo().clearResearchOutput(taskId as string),
     'repo:writeGitMirrorFile': async (projectId, gitRelativePath, content) => {
       await repo().writeGitMirrorFile(projectId as string, gitRelativePath as string, content as string);
     },
