@@ -54,6 +54,7 @@ export interface BattleplanRepository {
 
   readTaskGraphsDocument(projectId: string): Promise<TaskGraphsDocument | null>;
   writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void>;
+  taskGraphsFileExists(projectId: string): Promise<boolean>;
   stageUpstreamInputsForTask(
     projectId: string,
     taskId: string,

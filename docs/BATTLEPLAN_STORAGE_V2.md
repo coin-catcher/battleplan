@@ -37,7 +37,9 @@ Git uses the same relative paths starting at `battleplan/projects/…` in the li
 | `project_config.json` | Yes — secrets, chat, Cursor links, orchestration UI | No |
 | `task_graphs.json` | Yes — under `projects/{id}/` | Yes — `battleplan/projects/{id}/task_graphs.json` |
 
-Cloud Cursor agents amend graphs by editing `task_graphs.json` on a branch (or returning `graph-delta` JSON). Battleplan **Export** / **Import task graphs** on discovery-root tasks syncs the mirror; **Apply graph delta** ingests structured proposals from brainstorm gap audits.
+Cloud Cursor agents amend graphs by editing `task_graphs.json` on the project **Source Branch** (or returning `graph-delta` JSON). Gap audit **Sync & push** and **Pull task graphs from Source Branch** use the GitHub Contents API when a token and repository URL are configured. Changing **Source Branch** reloads task graphs from that branch when `task_graphs_format_version` ≥ 1.
+
+**Format upgrade:** older projects with graph pins/edges inside `project_config.json` prompt once with **Upgrading to the new project format…**; OK writes split files and pushes `task_graphs.json` to Source Branch.
 
 ## Migration (v3)
 

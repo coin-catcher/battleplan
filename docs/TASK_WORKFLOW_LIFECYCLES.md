@@ -32,15 +32,18 @@ The agent reads/writes the git-syncable **task graphs** file (edges, coordinates
 ### UI walkthrough (brainstorm / discovery root task → Chat tab)
 
 1. Open the **brainstorm** (discovery root) task → **Chat**.
-2. Under **Task graph gap audit**, check the partitions to include (default: **Select open partitions** = graphs that still have non-DONE tasks). Leave completed graphs unchecked.
-3. Click **1. Sync task graphs for agent** — writes `battleplan/projects/{project_id}/task_graphs.json` to the local repo mirror.
-4. **Commit and push** that file on your app repo branch so the **cloud Cursor agent** can read the same path (Battleplan does not push git for you).
-5. Click **2. Run gap audit (Send)** — syncs graphs again, then sends the scoped audit prompt to this task’s agent chat.
-6. Review the agent reply (GAP list, `TASK_BRIEF_PATCH`, and/or fenced `graph-delta` / `task_graphs.json` JSON). Reply in chat if you want changes before applying.
-7. Apply updates locally:
+2. Under **Task graph gap audit**, use two lists:
+   - **Search for GAPs** — partitions to read and analyze (all open graphs by default).
+   - **Amend to fix GAPs** — partitions the agent may edit (writable only; amend automatically includes search).
+3. Click **1. Sync & push task graphs** — writes the local mirror and, when GitHub token + repo URL are set, commits/pushes `task_graphs.json` on the project **Source Branch**.
+4. Click **2. Run gap audit (Send)** — syncs again, then sends the scoped audit prompt (search vs amend graph ids + Source Branch) to this task’s agent chat.
+5. Review the agent reply (GAP list, `TASK_BRIEF_PATCH`, and/or fenced `graph-delta` / `task_graphs.json` JSON). Reply in chat if you want changes before applying.
+6. Apply updates locally:
    - **3. Apply gap audit from last reply** — merges `graph-delta` ops or inline `task_graphs.json` from the latest assistant message; **or**
-   - After the agent **commits** an updated `task_graphs.json`, pull in git, then **Reload task graphs from repo mirror**.
-8. The mindmap and task briefs refresh from the merged local configs.
+   - After the agent pushes on GitHub, click **Pull task graphs from Source Branch** (fetches `task_graphs.json` on Source Branch via the API).
+7. The mindmap and task briefs refresh from the merged local configs.
+
+**Legacy single-file projects:** the first time you open a project whose graph data still lives inside `project_config.json`, Battleplan shows **Upgrading to the new project format…** (OK only). OK splits `task_graphs.json`, marks the format version, and commits/pushes task graphs to the **Source Branch**.
 
 No manual code or `buildScopedTaskGraphGapAuditMarkdown(...)` in the terminal — the buttons call that logic for you.
 

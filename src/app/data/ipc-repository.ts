@@ -156,4 +156,8 @@ export class IpcRepository implements BattleplanRepository {
   ): Promise<void> {
     return bridge().invoke('repo:writeTaskGraphsDocument', projectId, document);
   }
+
+  taskGraphsFileExists(projectId: string): Promise<boolean> {
+    return bridge().invoke('repo:taskGraphsFileExists', projectId);
+  }
 }

@@ -844,26 +844,44 @@
                   @if (isDiscoveryRootTask(task)) {
                     <section class="task-graph-gap-audit" aria-labelledby="graph-gap-audit-heading">
                       <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit</h3>
-                      <p class="task-workflow-hint">Select partitions to re-scan for GAPs, sync graphs for the agent, run the audit, then apply the agent’s JSON from chat or reload after a git push.</p>
+                      <p class="task-workflow-hint">Search graphs for GAPs (read-only). Amend graphs may be edited by the agent. Task graphs load from and push to the project <strong>Source Branch</strong>.</p>
                       @if (store.graphGapAuditPartitions().length === 0) {
                         <p class="task-meta-hint">No task graph partitions found yet (tasks need a graph_id from Start Discovery).</p>
                       } @else {
+                        <p class="eyebrow">Search for GAPs</p>
                         <ul class="graph-gap-audit-list">
-                          @for (row of store.graphGapAuditPartitions(); track row.graph_id) {
+                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
                             @if (row.graph_id !== '__ungrouped__') {
                               <li>
                                 <label class="graph-gap-audit-row">
                                   <input
                                     type="checkbox"
-                                    [checked]="store.isGraphGapAuditSelected(row.graph_id)"
-                                    (change)="store.setGraphGapAuditSelected(row.graph_id, $any($event.target).checked)"
+                                    [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
+                                    (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
                                   />
                                   <span class="graph-gap-audit-label">
                                     <code>{{ row.graph_id }}</code>
                                     — {{ row.done_count }}/{{ row.task_count }} done
-                                    @if (row.final_goal) {
-                                      <span class="task-meta-hint"> · {{ row.final_goal }}</span>
-                                    }
+                                  </span>
+                                </label>
+                              </li>
+                            }
+                          }
+                        </ul>
+                        <p class="eyebrow">Amend to fix GAPs</p>
+                        <ul class="graph-gap-audit-list">
+                          @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
+                            @if (row.graph_id !== '__ungrouped__') {
+                              <li>
+                                <label class="graph-gap-audit-row">
+                                  <input
+                                    type="checkbox"
+                                    [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
+                                    (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
+                                  />
+                                  <span class="graph-gap-audit-label">
+                                    <code>{{ row.graph_id }}</code>
+                                    — writable
                                   </span>
                                 </label>
                               </li>
@@ -872,11 +890,11 @@
                         </ul>
                       }
                       <div class="discovery-start-actions">
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Select open partitions</button>
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync task graphs for agent</button>
-                        <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSelectedIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                        <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
                         <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
-                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importTaskGraphsFromGit()">Reload task graphs from repo mirror</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
                       </div>
                     </section>
                   }
@@ -1796,6 +1814,21 @@
         <button type="button" class="ghost" (click)="unsavedChoice('no')">No</button>
         <button type="button" class="primary" (click)="unsavedChoice('yes')">Yes</button>
         <button type="button" class="accent" (click)="unsavedChoice('yes-always')">Yes, Always</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (store.taskGraphsFormatUpgradeProjectId()) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-labelledby="task-graph-format-upgrade-title">
+      <header class="panel-head">
+        <h2 id="task-graph-format-upgrade-title">Upgrading to the new project format…</h2>
+        <p>{{ taskGraphsFormatUpgradeBody }}</p>
+        <p class="task-meta-hint">Requires a GitHub token and repository URL on this project. task_graphs.json will be committed and pushed to the Source Branch.</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmTaskGraphsFormatUpgrade()">OK</button>
       </div>
     </section>
   </div>

@@ -117,29 +117,31 @@ const SCOPED_GRAPH_AUDIT_EXTRA = `## Scoped task graphs (this session)
 
 Read and update the git-syncable graph document at the path below. It contains \`task_graph_edges\`, mindmap coordinates, and per-node briefs—**not** API keys or chat history (those stay in local \`project_config.json\`).
 
-- **Task graphs file (commit to repo):** \`GIT_TASK_GRAPHS_PATH\`
-- **In scope \`graph_id\` values:** SCOPE_GRAPH_IDS
-- **Out of scope (do not modify tasks in these graphs):** EXCLUDE_GRAPH_IDS
-- **Skip graphs that are fully DONE:** yes — do not reopen completed partitions unless the human explicitly listed them in scope.
+- **Source branch (read/write for task graphs):** SOURCE_BRANCH
+- **Task graphs file (commit to repo on Source Branch):** \`GIT_TASK_GRAPHS_PATH\`
+- **Search for GAPs (read-only):** SEARCH_GRAPH_IDS
+- **Amend tasks/briefs/edges (writable):** AMEND_GRAPH_IDS
+
+You may read tasks in **search** graphs for context, but **only** mutate nodes whose \`graph_id\` is listed under **amend**. Do not patch, add, or rewire graphs outside the amend list.
 
 When proposing changes, emit:
-1. Updated \`task_graphs.json\` (full file or a JSON patch the human can merge), **and**
-2. A \`graph-delta\` proposal JSON (\`ops\`: \`patch_node\`, \`add_node\`, \`add_edge\`) for Battleplan import.
+1. Updated \`task_graphs.json\` scoped to **amend** graphs only (full file or JSON patch), **and**
+2. A \`graph-delta\` proposal JSON (\`ops\`: \`patch_node\`, \`add_node\`, \`add_edge\`) touching **amend** graphs only.
 
-Only amend briefs / add tasks / add edges for **in-scope** graphs. Reference \`graph_id\` on every new or patched node.`;
+Reference \`graph_id\` on every new or patched node.`;
 
 export function buildScopedTaskGraphGapAuditMarkdown(options: {
   gitTaskGraphsPath: string;
-  includeGraphIds: string[];
-  excludeGraphIds?: string[];
+  sourceBranch: string;
+  searchGraphIds: string[];
+  amendGraphIds: string[];
 }): string {
-  const include = options.includeGraphIds.filter(Boolean);
-  const exclude = options.excludeGraphIds?.filter(Boolean) ?? [];
-  const scope = include.length ? include.join(', ') : '(human must list graph_id values in chat)';
-  const excluded = exclude.length ? exclude.join(', ') : '(none)';
+  const search = options.searchGraphIds.filter((id) => id && id !== '__ungrouped__');
+  const amend = options.amendGraphIds.filter((id) => id && id !== '__ungrouped__');
   const extra = SCOPED_GRAPH_AUDIT_EXTRA
+    .replace('SOURCE_BRANCH', options.sourceBranch.trim() || 'develop')
     .replace('GIT_TASK_GRAPHS_PATH', options.gitTaskGraphsPath)
-    .replace('SCOPE_GRAPH_IDS', scope)
-    .replace('EXCLUDE_GRAPH_IDS', excluded);
+    .replace('SEARCH_GRAPH_IDS', search.length ? search.join(', ') : '(none — human must list in chat)')
+    .replace('AMEND_GRAPH_IDS', amend.length ? amend.join(', ') : '(none — human must list in chat)');
   return [BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN, extra].join('\n\n');
 }

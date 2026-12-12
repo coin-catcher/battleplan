@@ -72,6 +72,8 @@ export interface Project {
   agent_library_version?: number;
   /** Graph-of-Agents schema generation (brief, connectors, graph-delta). */
   graph_of_agents_version?: number;
+  /** Set when task graph data lives in task_graphs.json (split from project_config). */
+  task_graphs_format_version?: number;
   /** Default Hermes connector for subprojects in this project. */
   default_hermes_connector_id?: string;
   /** Local Mnemosyne store path (hybrid memory v1). */

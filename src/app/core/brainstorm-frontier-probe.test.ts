@@ -18,11 +18,12 @@ describe('brainstorm-frontier-probe', () => {
   it('builds scoped gap audit with git task graphs path', () => {
     const text = buildScopedTaskGraphGapAuditMarkdown({
       gitTaskGraphsPath: 'battleplan/projects/p1/task_graphs.json',
-      includeGraphIds: ['graph-a', 'graph-b'],
-      excludeGraphIds: ['graph-done-1'],
+      sourceBranch: 'develop',
+      searchGraphIds: ['graph-a', 'graph-b', 'graph-done-1'],
+      amendGraphIds: ['graph-a', 'graph-b'],
     });
     expect(text).toContain('battleplan/projects/p1/task_graphs.json');
-    expect(text).toContain('graph-a, graph-b');
-    expect(text).toContain('graph-done-1');
+    expect(text).toContain('graph-a, graph-b, graph-done-1');
+    expect(text).toMatch(/Amend.*graph-a, graph-b/i);
   });
 });

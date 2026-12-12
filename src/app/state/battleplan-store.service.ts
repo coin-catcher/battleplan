@@ -209,8 +209,9 @@ export class BattleplanStore {
   readonly openTabs = signal<string[]>([]);
   readonly taskPanelErrors = signal<Record<string, TaskPanelErrorState>>({});
   readonly generateTasksSession = signal<GenerateTasksSessionState | null>(null);
-  /** graph_id values included in the next UI-driven gap audit. */
-  readonly graphGapAuditSelectedIds = signal<string[]>([]);
+  readonly graphGapAuditSearchIds = signal<string[]>([]);
+  readonly graphGapAuditAmendIds = signal<string[]>([]);
+  readonly taskGraphsFormatUpgradeProjectId = signal<string | null>(null);
   readonly discoveryCompleteSummary = signal<DiscoveryCompleteSummary | null>(null);
 
   dismissDiscoveryCompleteSummary(): void {
@@ -386,17 +387,47 @@ export class BattleplanStore {
       await this.api.syncTaskGraphsToGitMirror(projectId);
       await this.reloadTasks();
     });
-    this.notice.set('Task graphs synced to the local repo mirror. Commit and push battleplan/projects/…/task_graphs.json so the cloud agent can read it.');
+    const branch = this.project()?.starting_ref?.trim() || 'develop';
+    this.notice.set(`Task graphs synced locally and pushed to Source Branch "${branch}" when GitHub credentials are configured.`);
   }
 
-  async importTaskGraphsFromGit(): Promise<void> {
+  async pullTaskGraphsFromSourceBranch(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     await this.run(async () => {
-      await this.api.importTaskGraphsFromGitMirror(projectId);
+      await this.api.pullTaskGraphsFromSourceBranch(projectId);
       await this.reloadTasks();
     });
-    if (!this.error()) this.notice.set('Task graphs reloaded from the repo mirror into this project.');
+    if (!this.error()) {
+      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      this.notice.set(`Task graphs loaded from Source Branch "${branch}".`);
+    }
+  }
+
+  async importTaskGraphsFromGit(): Promise<void> {
+    await this.pullTaskGraphsFromSourceBranch();
+  }
+
+  async checkTaskGraphsFormatUpgrade(projectId: string): Promise<void> {
+    const needs = await this.api.projectNeedsTaskGraphsFormatUpgrade(projectId);
+    this.taskGraphsFormatUpgradeProjectId.set(needs ? projectId : null);
+  }
+
+  async confirmTaskGraphsFormatUpgrade(): Promise<void> {
+    const projectId = this.taskGraphsFormatUpgradeProjectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const updated = await this.api.confirmTaskGraphsFormatUpgrade(projectId);
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
+      await this.reloadTasks();
+    });
+    if (!this.error()) {
+      this.taskGraphsFormatUpgradeProjectId.set(null);
+      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      this.notice.set(`Project format upgraded. task_graphs.json was committed and pushed to Source Branch "${branch}".`);
+    }
   }
 
   graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
@@ -407,21 +438,42 @@ export class BattleplanStore {
 
   /** Default selection: partitions that still have non-DONE tasks. */
   refreshGraphGapAuditSelection(): void {
-    const selected = this.graphGapAuditPartitions()
-      .filter((row) => row.graph_id !== '__ungrouped__' && row.done_count < row.task_count)
-      .map((row) => row.graph_id);
-    this.graphGapAuditSelectedIds.set(selected);
+    const rows = this.graphGapAuditPartitions().filter((row) => row.graph_id !== '__ungrouped__');
+    this.graphGapAuditSearchIds.set(rows.map((row) => row.graph_id));
+    this.graphGapAuditAmendIds.set(
+      rows.filter((row) => row.done_count < row.task_count).map((row) => row.graph_id),
+    );
   }
 
-  isGraphGapAuditSelected(graphId: string): boolean {
-    return this.graphGapAuditSelectedIds().includes(graphId);
+  isGraphGapAuditSearchSelected(graphId: string): boolean {
+    return this.graphGapAuditSearchIds().includes(graphId);
   }
 
-  setGraphGapAuditSelected(graphId: string, selected: boolean): void {
-    const current = new Set(this.graphGapAuditSelectedIds());
-    if (selected) current.add(graphId);
-    else current.delete(graphId);
-    this.graphGapAuditSelectedIds.set([...current]);
+  isGraphGapAuditAmendSelected(graphId: string): boolean {
+    return this.graphGapAuditAmendIds().includes(graphId);
+  }
+
+  setGraphGapAuditSearchSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) search.add(graphId);
+    else {
+      search.delete(graphId);
+      amend.delete(graphId);
+    }
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
+  }
+
+  setGraphGapAuditAmendSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) {
+      amend.add(graphId);
+      search.add(graphId);
+    } else amend.delete(graphId);
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
   }
 
   async runScopedGraphGapAudit(): Promise<void> {
@@ -429,26 +481,32 @@ export class BattleplanStore {
     const projectId = this.projectId();
     const project = this.project();
     if (!task || !projectId || !project || !isDiscoveryRootTask(task)) return;
-    const includeGraphIds = this.graphGapAuditSelectedIds().filter((id) => id !== '__ungrouped__');
-    if (includeGraphIds.length === 0) {
-      this.error.set('Select at least one task graph partition to audit.');
+    const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => id !== '__ungrouped__');
+    const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => id !== '__ungrouped__');
+    if (searchGraphIds.length === 0) {
+      this.error.set('Select at least one task graph to search for GAPs.');
       this.adoptGlobalErrorAsTaskPanel(task.task_id);
       return;
     }
-    const allIds = this.graphGapAuditPartitions()
-      .map((row) => row.graph_id)
-      .filter((id) => id !== '__ungrouped__');
-    const excludeGraphIds = allIds.filter((id) => !includeGraphIds.includes(id));
+    if (amendGraphIds.length === 0) {
+      this.error.set('Select at least one task graph that may be amended.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
     await this.syncTaskGraphsToGit();
     if (this.error()) return;
+    const sourceBranch = project.starting_ref?.trim() || 'develop';
     const prompt = buildScopedTaskGraphGapAuditMarkdown({
       gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
-      includeGraphIds,
-      excludeGraphIds,
+      sourceBranch,
+      searchGraphIds,
+      amendGraphIds,
     });
     const humanNote = [
-      'Human context: run a scoped gap audit and propose brief/graph fixes for the selected partitions only.',
-      `Selected graph_id values: ${includeGraphIds.join(', ')}`,
+      'Human context: run a scoped gap audit. Search graphs for context; amend only the writable list.',
+      `Search graph_id: ${searchGraphIds.join(', ')}`,
+      `Amend graph_id: ${amendGraphIds.join(', ')}`,
+      `Source branch: ${sourceBranch}`,
     ].join(' ');
     await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
     if (!this.error()) {
@@ -736,6 +794,7 @@ export class BattleplanStore {
         this.applyConversation(await this.api.listProjectMessages(projectId));
         await this.refreshPendingChanges();
         this.syncDoingBackgroundWatches();
+        await this.checkTaskGraphsFormatUpgrade(projectId);
       });
       this.openTabs.update((tabs) => tabs.includes(projectId) ? tabs : [...tabs, projectId]);
       this.continueProjectWatch(projectId);

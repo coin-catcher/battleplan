@@ -118,6 +118,18 @@ export class BattleplanApi {
     return this.engine.importTaskGraphsFromGitMirror(projectId);
   }
 
+  pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.pullTaskGraphsFromSourceBranch(projectId);
+  }
+
+  projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
+    return this.engine.projectNeedsTaskGraphsFormatUpgrade(projectId);
+  }
+
+  confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    return this.engine.confirmTaskGraphsFormatUpgrade(projectId);
+  }
+
   syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
     return this.engine.syncTaskGraphsToGitMirror(projectId);
   }

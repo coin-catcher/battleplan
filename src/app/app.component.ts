@@ -117,6 +117,7 @@ import {
   isBrainstormRootTask,
   isBrainstormingAbandoned,
 } from './core/brainstorm-session';
+import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
 
 @Component({
   selector: 'app-root',
@@ -131,6 +132,7 @@ export class AppComponent implements OnInit {
   readonly preferences = inject(AppPreferences);
   readonly portability = inject(ProjectPortability);
   readonly desktop = isElectronApp();
+  readonly taskGraphsFormatUpgradeBody = TASK_GRAPHS_FORMAT_UPGRADE_BODY;
   readonly themes = THEMES;
   readonly mindmapThemes = MINDMAP_THEMES;
   private readonly zone = inject(NgZone);
@@ -933,6 +935,10 @@ export class AppComponent implements OnInit {
     }
     this.pendingNavigation = navigate;
     this.unsavedPromptOpen.set(true);
+  }
+
+  confirmTaskGraphsFormatUpgrade(): void {
+    void this.store.confirmTaskGraphsFormatUpgrade();
   }
 
   unsavedChoice(choice: 'no' | 'yes' | 'yes-always'): void {

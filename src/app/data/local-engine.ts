@@ -146,6 +146,15 @@ import {
   parseTaskGraphsDocument,
   type TaskGraphsDocument,
 } from '../core/task-graphs-document';
+import {
+  projectNeedsTaskGraphsFormatUpgrade as needsTaskGraphsFormatUpgrade,
+  TASK_GRAPHS_FORMAT_VERSION,
+} from '../core/task-graphs-migrate';
+import {
+  pullTaskGraphsUtf8FromSourceBranch,
+  pushTaskGraphsDocumentToSourceBranch,
+  resolveProjectSourceBranch,
+} from '../core/task-graphs-github';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
   appendOrchestrationTransition,
@@ -424,6 +433,7 @@ export class LocalEngine {
       if (next !== (project.repo_url ?? '')) changes.push(`Repository: ${next || 'cleared'}`);
       project.repo_url = next || undefined;
     }
+    const previousStartingRef = project.starting_ref?.trim();
     if (patch.starting_ref !== undefined) {
       const next = patch.starting_ref.trim();
       if (next !== (project.starting_ref ?? '')) changes.push(`Base branch: ${next || 'main'}`);
@@ -519,6 +529,20 @@ export class LocalEngine {
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const startingRefChanged = patch.starting_ref !== undefined
+      && (project.starting_ref?.trim() || '') !== (previousStartingRef || '');
+    if (
+      startingRefChanged
+      && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION
+      && project.github_pat?.trim()
+      && project.repo_url?.trim()
+    ) {
+      try {
+        await this.pullTaskGraphsFromSourceBranch(projectId);
+      } catch {
+        // Source branch may not have task_graphs.json yet; do not fail project settings save.
+      }
+    }
     if (changes.length > 0) {
       await this.repo.saveMessage({
         message_id: this.newId(),
@@ -720,39 +744,67 @@ export class LocalEngine {
     return synced;
   }
 
-  /** Merge task_graphs.json from the local git mirror into project + tasks. */
+  async projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
+    const project = await this.requireProject(projectId);
+    const fileExists = await this.repo.taskGraphsFileExists(projectId);
+    return needsTaskGraphsFormatUpgrade(project, { taskGraphsFileExists: fileExists });
+  }
+
+  /** Split legacy project_config, write task_graphs.json, commit and push to Source Branch. */
+  async confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    const project = await this.requireProject(projectId);
+    if (!project.github_pat?.trim() || !project.repo_url?.trim()) {
+      throw new Error('Add a repository URL and GitHub token on the project before upgrading the format.');
+    }
+    const tasks = await this.listTasks(projectId);
+    const doc = buildTaskGraphsDocument(project, tasks);
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    project.task_graphs_format_version = TASK_GRAPHS_FORMAT_VERSION;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await pushTaskGraphsDocumentToSourceBranch(project, json);
+    return project;
+  }
+
+  /** Pull task_graphs.json from GitHub Source Branch and merge into this project. */
+  async pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const raw = await pullTaskGraphsUtf8FromSourceBranch(project);
+    const branch = resolveProjectSourceBranch(project);
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    if (!raw?.trim()) {
+      throw new Error(`No task_graphs.json on Source Branch "${branch}" at ${gitPath}.`);
+    }
+    await this.repo.writeGitMirrorFile(projectId, gitPath, raw);
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
+  }
+
+  /** Merge task_graphs.json from Source Branch (GitHub) or local mirror fallback. */
   async importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      return this.pullTaskGraphsFromSourceBranch(projectId);
+    }
     const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
     const raw = await this.repo.readGitMirrorFile(projectId, gitPath);
     if (!raw?.trim()) {
-      throw new Error(`No task graphs file at ${gitPath}. Sync to git or run Export task graphs first.`);
+      throw new Error(`No task graphs file at ${gitPath}. Sync task graphs first.`);
     }
-    let doc: ReturnType<typeof parseTaskGraphsDocument>;
-    try {
-      doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
-    } catch (error) {
-      throw new Error(error instanceof Error ? error.message : 'Could not parse task_graphs.json.');
-    }
-    if (doc.project_id !== projectId) {
-      throw new Error(`task_graphs.json project_id (${doc.project_id}) does not match this project.`);
-    }
-    const project = await this.requireProject(projectId);
-    const tasks = await this.repo.listTasks(projectId);
-    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
-    applied.project.updated_at = this.now();
-    await this.repo.saveProject(applied.project);
-    for (const task of applied.tasks) {
-      task.updated_at = this.now();
-      await this.repo.saveTask(task);
-    }
-    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(applied.project, applied.tasks));
-    return applied.tasks;
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
   }
 
   async syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     const tasks = await this.listTasks(projectId);
-    await this.repo.writeTaskGraphsDocument(projectId, buildTaskGraphsDocument(project, tasks));
+    const doc = buildTaskGraphsDocument(project, tasks);
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      await pushTaskGraphsDocumentToSourceBranch(project, json);
+    }
   }
 
   async applyTaskGraphsDocument(projectId: string, doc: TaskGraphsDocument): Promise<ProjectTask[]> {

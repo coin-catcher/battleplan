@@ -205,6 +205,11 @@ export class IdbRepository implements BattleplanRepository {
     return record?.task_graphs_document ?? null;
   }
 
+  async taskGraphsFileExists(projectId: string): Promise<boolean> {
+    const record = await this.get<ProjectStoreRecord>('projects', projectId);
+    return Boolean(record?.task_graphs_document);
+  }
+
   async writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void> {
     const existing = await this.get<ProjectStoreRecord>('projects', projectId);
     if (!existing) throw new Error(`Project ${projectId} was not found.`);

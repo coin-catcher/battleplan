@@ -159,6 +159,7 @@ function registerRepositoryHandlers(): void {
       );
       return { ok: true };
     },
+    'repo:taskGraphsFileExists': (projectId) => repo().taskGraphsFileExists(projectId as string),
     'repo:listProjectMessages': (projectId) => repo().listProjectMessages(projectId as string),
     'repo:listTaskMessages': (taskId) => repo().listTaskMessages(taskId as string),
     'repo:saveMessage': (message) => repo().saveMessage(message as ChatMessage),

@@ -113,6 +113,11 @@ export class FileRepository implements BattleplanRepository {
     await this.writeGitMirrorFile(projectId, gitPath, JSON.stringify(document, null, 2));
   }
 
+  async taskGraphsFileExists(projectId: string): Promise<boolean> {
+    const stored = await readJsonFile<TaskGraphsDocument>(this.taskGraphsConfigPath(projectId));
+    return Boolean(stored);
+  }
+
   async listProjects(): Promise<Project[]> {
     const entries = await this.safeReadDir(this.rootDir);
     const projects: Project[] = [];
