@@ -296,6 +296,65 @@ describe('LocalEngine', () => {
     expect(updated.dar).toBe('Revised rules');
   });
 
+  it('allows code → research kind correction when only research output exists', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Brainstorm root' });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    const updated = await engine.updateTask('p1', task.task_id, {
+      output_type: 'research',
+      node_kind: 'brainstorm',
+      lifecycle_phase: 'discover',
+    });
+    expect(updated.output_type).toBe('research');
+    expect(updated.node_kind).toBe('brainstorm');
+  });
+
+  it('rejects output_type change when both code and research outputs exist', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Mixed' });
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'PR',
+      pr_link: 'https://example.com/pr',
+    });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    await expect(engine.updateTask('p1', task.task_id, { output_type: 'research' })).rejects.toThrow(/Split mixed outputs/);
+  });
+
   it('defaults research task DAR and no default for code tasks', async () => {
     const repo = new MemoryRepository();
     let tick = 0;

@@ -89,7 +89,11 @@ import {
   newDiscoveryGraphId,
   type GraphDiscoveryIndexEntry,
 } from '../core/graph-discovery';
-import { canRunGenerateTasks, isDiscoveryRootTask } from '../core/task-generate-eligibility';
+import {
+  canRunGenerateTasks,
+  canShowTaskGraphGapAudit,
+  isDiscoveryRootTask,
+} from '../core/task-generate-eligibility';
 import { parseGeneratedTasksFromSources } from '../core/parse-tasks';
 import {
   assertGeneratedTasksReady,
@@ -436,6 +440,18 @@ export class BattleplanStore {
     return summarizeTaskGraphPartitions(project, this.tasks());
   }
 
+  /** Gap audit host task (discovery / brainstorm root, including mis-typed code roots). */
+  canShowGraphGapAudit(task: ProjectTask | null | undefined): boolean {
+    if (!task) return false;
+    if (canShowTaskGraphGapAudit(task)) return true;
+    if (this.graphGapAuditPartitions().length === 0) return false;
+    const brainstorm = this.tasks().find((item) => item.node_kind === 'brainstorm');
+    if (brainstorm) return brainstorm.task_id === task.task_id;
+    const hostedDiscovery = this.hasActiveDiscoverySession(task.task_id)
+      || this.messages().some((message) => message.scope === 'task' && message.task_id === task.task_id);
+    return hostedDiscovery && task.output_type !== 'subproject' && task.output_type !== 'execute';
+  }
+
   /** Default selection: partitions that still have non-DONE tasks. */
   refreshGraphGapAuditSelection(): void {
     const rows = this.graphGapAuditPartitions().filter((row) => row.graph_id !== '__ungrouped__');
@@ -480,7 +496,7 @@ export class BattleplanStore {
     const task = this.selectedTask();
     const projectId = this.projectId();
     const project = this.project();
-    if (!task || !projectId || !project || !isDiscoveryRootTask(task)) return;
+    if (!task || !projectId || !project || !this.canShowGraphGapAudit(task)) return;
     const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => id !== '__ungrouped__');
     const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => id !== '__ungrouped__');
     if (searchGraphIds.length === 0) {

@@ -1,31 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { canRunGenerateTasks } from './task-generate-eligibility';
 import type { ProjectTask } from './models';
+import { canShowTaskGraphGapAudit } from './task-generate-eligibility';
 
-function task(partial: Partial<ProjectTask>): ProjectTask {
-  return {
-    task_id: 't',
-    project_id: 'p',
-    title: 'T',
-    prompt: '',
-    dependencies: [],
-    status: 'TODO',
-    output_type: 'research',
-    order: 0,
-    created_at: '',
-    updated_at: '',
-    ...partial,
-  };
-}
+const base = (): ProjectTask => ({
+  task_id: 't1',
+  project_id: 'p1',
+  title: 'Root',
+  prompt: '',
+  dependencies: [],
+  status: 'TODO',
+  output_type: 'code',
+  order: 0,
+  created_at: '',
+  updated_at: '',
+});
 
-describe('canRunGenerateTasks', () => {
-  it('allows brainstorm and plain research', () => {
-    expect(canRunGenerateTasks(task({ node_kind: 'brainstorm', output_type: 'research' }))).toBe(true);
-    expect(canRunGenerateTasks(task({ output_type: 'research' }))).toBe(true);
+describe('canShowTaskGraphGapAudit', () => {
+  it('shows for brainstorm node even when output_type is code', () => {
+    expect(canShowTaskGraphGapAudit({ ...base(), node_kind: 'brainstorm' })).toBe(true);
   });
 
-  it('blocks code and subproject', () => {
-    expect(canRunGenerateTasks(task({ output_type: 'code' }))).toBe(false);
-    expect(canRunGenerateTasks(task({ output_type: 'subproject' }))).toBe(false);
+  it('hides for execute tasks', () => {
+    expect(canShowTaskGraphGapAudit({ ...base(), output_type: 'execute' })).toBe(false);
   });
 });

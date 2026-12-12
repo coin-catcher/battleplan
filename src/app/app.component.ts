@@ -522,6 +522,9 @@ export class AppComponent implements OnInit {
         repoUrl: project?.repo_url,
         lifecyclePhase: task.lifecycle_phase,
       };
+      if (this.store.canShowGraphGapAudit(task)) {
+        this.store.refreshGraphGapAuditSelection();
+      }
       this.taskBriefForm = mergeTaskBriefWithDefaults(
         task.brief,
         applyTaskBriefDefaults(briefInput, {
@@ -767,7 +770,7 @@ export class AppComponent implements OnInit {
   }
 
   saveCurrent(): void {
-    void this.persistEditorChanges();
+    void this.persistEditorChangesWithFeedback();
   }
 
   editorIsDirty(): boolean {
@@ -924,13 +927,34 @@ export class AppComponent implements OnInit {
     return !this.store.error();
   }
 
+  private async persistEditorChangesWithFeedback(): Promise<boolean> {
+    const selection = this.store.selection();
+    const ok = await this.persistEditorChanges();
+    if (ok) {
+      if (!this.store.notice()) {
+        if (selection.kind === 'task') this.store.notice.set('Task saved.');
+        else if (selection.kind === 'project' || selection.kind === 'subproject') {
+          this.store.notice.set('Project saved.');
+        } else if (selection.kind === 'agent' || selection.kind === 'agent-create') {
+          this.store.notice.set('Agent saved.');
+        } else {
+          this.store.notice.set('Saved.');
+        }
+      }
+      return true;
+    }
+    const reason = this.store.error() ?? 'Unknown error.';
+    this.store.notice.set(`Save failed: ${reason}`);
+    return false;
+  }
+
   private async guardUnsavedChanges(navigate: () => Promise<void>): Promise<void> {
     if (!this.editorIsDirty()) {
       await navigate();
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChanges()) await navigate();
+      if (await this.persistEditorChangesWithFeedback()) await navigate();
       return;
     }
     this.pendingNavigation = navigate;
@@ -958,7 +982,7 @@ export class AppComponent implements OnInit {
       this.autoSaveEnabled.set(true);
       await this.preferences.saveAutoSave(true);
     }
-    const saved = await this.persistEditorChanges();
+    const saved = await this.persistEditorChangesWithFeedback();
     if (!saved) {
       return;
     }
@@ -1564,6 +1588,10 @@ export class AppComponent implements OnInit {
 
   isDiscoveryRootTask(task: ProjectTask): boolean {
     return taskIsDiscoveryRoot(task);
+  }
+
+  canShowGraphGapAudit(task: ProjectTask): boolean {
+    return this.store.canShowGraphGapAudit(task);
   }
 
   /** Discovery interview: user may Send after the agent’s first reply. */
