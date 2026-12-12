@@ -25,7 +25,7 @@ Battleplan persists an orchestration run on each `Project` as `graph_orchestrati
 
 - `run_id`, optional `root_task_id`, optional `descendants_only`, `status`, `paused_task_ids`, `active_task_ids`, `last_agent_runs`, and `transitions`.
 
-Agent polling stays in **AgentService** (`AgentCommunicationsService`, `ensureTaskWatch` / `syncTaskWatches`); orchestration does not call `registerPendingReply` or poll Cursor directly.
+Agent polling stays in **AgentService** (`AgentCommunicationsService`, `ensureTaskWatch` / `syncTaskWatches`); orchestration does not call `registerPendingReply` or poll Cursor directly. Cursor `get_agent_run` calls are queued globally (spacing + dedupe) and background poll intervals increase when many tasks are in flight, to stay under API rate limits.
 
 ## Related modules
 
