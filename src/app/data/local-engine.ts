@@ -217,6 +217,8 @@ const TEXT_ARTIFACT = /\.(md|markdown|txt|json|csv|ya?ml|html|log|xml|tsv|rst)$/
 const IMAGE_ARTIFACT = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MAX_TEXT_BYTES = 200_000;
 const MAX_TEXT_CHARS = 100_000;
+const IMPORT_FINISHED_RUNS_MIN_MS = 30_000;
+const importFinishedRunsLastAt = new Map<string, number>();
 
 function rootProjectStatus(project: Project): TaskStatus {
   return project.status ?? 'TODO';
@@ -1596,7 +1598,8 @@ export class LocalEngine {
     latestAgentRun?: AgentRunTextSource;
   }> {
     const task = await this.requireTaskById(taskId);
-    if (options?.syncAgent !== false) {
+    const needsLiveAgentSync = task.status === 'DOING' || task.status === 'REVIEW';
+    if (options?.syncAgent !== false && needsLiveAgentSync) {
       if (task.cursor_agent_id) {
         await this.importFinishedRuns(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
         await this.syncArtifacts(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
@@ -1611,7 +1614,7 @@ export class LocalEngine {
       messages = await this.repo.listTaskMessages(taskId);
     }
     let latestAgentRun: AgentRunTextSource | undefined;
-    if (updated.cursor_agent_id && updated.latest_run_id) {
+    if (needsLiveAgentSync && updated.cursor_agent_id && updated.latest_run_id) {
       try {
         const live = await this.cursor.getRun(updated.cursor_agent_id, updated.latest_run_id);
         latestAgentRun = {
@@ -2302,6 +2305,12 @@ export class LocalEngine {
     const existing = target.scope === 'project'
       ? await this.repo.listProjectMessages(target.projectId)
       : await this.repo.listTaskMessages(target.taskId);
+    const pendingRun = existing.some((message) => message.role === 'user'
+      && message.run_id
+      && !existing.some((item) => item.role === 'assistant' && item.run_id === message.run_id));
+    const lastImport = importFinishedRunsLastAt.get(agentId) ?? 0;
+    if (!pendingRun && Date.now() - lastImport < IMPORT_FINISHED_RUNS_MIN_MS) return;
+    importFinishedRunsLastAt.set(agentId, Date.now());
     const runs = await this.cursor.listRuns(agentId);
     for (const summary of [...runs].reverse()) {
       const run = await this.resolveTerminalRun(agentId, summary);

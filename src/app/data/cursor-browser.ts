@@ -1,3 +1,5 @@
+import { scheduleCursorGetRun } from '../core/cursor-get-run-scheduler';
+
 export interface CursorAgent {
   id: string;
   name: string;
@@ -153,10 +155,11 @@ export class BrowserCursor implements CursorClient {
   }
 
   async getRun(agentId: string, runId: string): Promise<CursorRun> {
-    return mapRun(await this.request(
+    const key = `${agentId}:${runId}`;
+    return scheduleCursorGetRun(key, async () => mapRun(await this.request(
       'GET',
       `/v1/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(runId)}`,
-    ));
+    )));
   }
 
   async streamRunText(agentId: string, runId: string): Promise<string | undefined> {

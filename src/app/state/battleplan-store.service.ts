@@ -2910,11 +2910,12 @@ export class BattleplanStore {
 
   private ensureOrchestrationWatches(project: Project): void {
     this.syncDoingBackgroundWatches();
-    for (const row of project.graph_orchestration?.last_agent_runs ?? []) {
-      this.agentComms.ensureTaskWatch(row.task_id);
-    }
+    const tasks = this.tasks();
     for (const taskId of project.graph_orchestration?.active_task_ids ?? []) {
-      this.agentComms.ensureTaskWatch(taskId);
+      const task = tasks.find((item) => item.task_id === taskId);
+      if (task && (task.status === 'DOING' || task.status === 'REVIEW')) {
+        this.agentComms.ensureTaskWatch(taskId);
+      }
     }
   }
 
