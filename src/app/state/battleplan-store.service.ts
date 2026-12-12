@@ -439,7 +439,11 @@ export class BattleplanStore {
   graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
     const project = this.project();
     if (!project) return [];
-    return summarizeTaskGraphPartitions(project, this.tasks());
+    const host = this.selectedTask();
+    const brainstormRootTaskId = host && this.canShowGraphGapAudit(host)
+      ? host.task_id
+      : undefined;
+    return summarizeTaskGraphPartitions(project, this.tasks(), { brainstormRootTaskId });
   }
 
   /** Gap audit host task (discovery / brainstorm root, including mis-typed code roots). */

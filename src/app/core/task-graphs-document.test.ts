@@ -3,6 +3,7 @@ import type { Project, ProjectTask } from './models';
 import {
   applyTaskGraphsDocument,
   buildTaskGraphsDocument,
+  childRootGraphId,
   stripGraphFieldsFromProject,
   summarizeTaskGraphPartitions,
   tasksInGraphScope,
@@ -77,6 +78,20 @@ describe('task-graphs-document', () => {
     expect(summary[0]?.task_count).toBe(2);
     const scoped = tasksInGraphScope(tasks, ['__full_graph__'], true);
     expect(scoped.map((item) => item.task_id)).toEqual(['1']);
+  });
+
+  it('derives gap partitions from direct children of the brainstorm task when graph_id is absent', () => {
+    const root = task({ task_id: 'root', node_kind: 'brainstorm', dependencies: ['a', 'b'], order: 0 });
+    const partitionA = task({ task_id: 'a', title: 'Partition A', dependencies: ['a1'], order: 1 });
+    const aChild = task({ task_id: 'a1', title: 'A child', order: 2 });
+    const partitionB = task({ task_id: 'b', title: 'Partition B', order: 3 });
+    const tasks = [root, partitionA, aChild, partitionB];
+    const summary = summarizeTaskGraphPartitions(project(), tasks, { brainstormRootTaskId: 'root' });
+    expect(summary).toHaveLength(2);
+    expect(summary.every((row) => row.derived_from_child_root)).toBe(true);
+    expect(summary.find((row) => row.root_task_id === 'a')?.task_count).toBe(2);
+    const scoped = tasksInGraphScope(tasks, [childRootGraphId('a')], false);
+    expect(scoped.map((item) => item.task_id).sort()).toEqual(['a', 'a1']);
   });
 
   it('lists graph_discovery_index entries even when tasks lack graph_id', () => {

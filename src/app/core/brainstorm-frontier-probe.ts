@@ -145,6 +145,12 @@ export function buildScopedTaskGraphGapAuditMarkdown(options: {
       const base = '__full_graph__ = all tasks in task_graphs.json without a graph_id partition';
       return rest.length ? `${base}; also: ${rest.join(', ')}` : base;
     }
+    if (ids.some((id) => id.startsWith('child-root:'))) {
+      const childRoots = ids.filter((id) => id.startsWith('child-root:'));
+      const rest = ids.filter((id) => !id.startsWith('child-root:'));
+      const base = `${childRoots.join(', ')} = each direct child subtree of the brainstorm task (legacy graphs without graph_id)`;
+      return rest.length ? `${base}; also: ${rest.join(', ')}` : base;
+    }
     return ids.join(', ');
   };
   const extra = SCOPED_GRAPH_AUDIT_EXTRA

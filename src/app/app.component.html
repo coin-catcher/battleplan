@@ -799,7 +799,7 @@
                   <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
                 }
                   @if (store.graphGapAuditPartitions().length === 0) {
-                    <p class="task-meta-hint">No task graph partitions yet — open a project with tasks, or run <strong>Start Discovery</strong> for named <code>graph_id</code> partitions.</p>
+                    <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
                   } @else {
                     <p class="eyebrow">Search for GAPs</p>
                     <ul class="graph-gap-audit-list">
