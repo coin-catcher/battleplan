@@ -103,7 +103,11 @@ export class IdbRepository implements BattleplanRepository {
   async saveProject(project: Project): Promise<void> {
     const existing = await this.get<ProjectStoreRecord>('projects', project.project_id);
     const tasks = await this.rawListTasks(project.project_id);
-    const task_graphs_document = buildTaskGraphsDocument(project, tasks);
+    const task_graphs_document = buildTaskGraphsDocument(
+      project,
+      tasks,
+      { existingGit: existing?.task_graphs_document?.git },
+    );
     const next: ProjectStoreRecord = {
       ...(existing ?? project),
       ...stripGraphFieldsFromProject(project),
@@ -166,7 +170,7 @@ export class IdbRepository implements BattleplanRepository {
     const tasks = await this.rawListTasks(task.project_id);
     await this.writeTaskGraphsDocument(
       task.project_id,
-      buildTaskGraphsDocument(project, tasks),
+      buildTaskGraphsDocument(project, tasks, { existingGit: record.task_graphs_document?.git }),
     );
   }
 

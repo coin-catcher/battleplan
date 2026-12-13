@@ -12,6 +12,12 @@ import type {
   TaskStatus,
 } from './core/models';
 import { TASK_STATUSES } from './core/models';
+import {
+  currentWorkingBranchProject,
+  currentWorkingBranchTask,
+  sourceBranch,
+  targetBranch,
+} from './core/git-branch-policy';
 import { releaseSourceBranch, releaseTargetBranch } from './core/pending-changes';
 import {
   displayReleasePostMergePrompt,
@@ -238,7 +244,9 @@ export class AppComponent implements OnInit {
   repoUrl = '';
   startingRef = 'main';
   projectRepo = '';
-  projectBranch = 'main';
+  projectBranch = 'develop';
+  projectTargetBranch = 'main';
+  projectWorkingBranch = '';
   projectGithubPat = '';
   projectDar = '';
   releasePostMergePrompt = '';
@@ -432,7 +440,11 @@ export class AppComponent implements OnInit {
       this.titleSignature = signature;
       this.title = project?.title ?? '';
       this.projectRepo = project?.repo_url ?? '';
-      this.projectBranch = project?.starting_ref || 'main';
+      if (project) {
+        this.projectBranch = sourceBranch(project);
+        this.projectTargetBranch = targetBranch(project);
+        this.projectWorkingBranch = currentWorkingBranchProject(project);
+      }
       this.projectGithubPat = project?.github_pat ?? '';
       this.projectDar = project?.dar ?? '';
       if (selection.kind === 'project' && project) {
@@ -574,14 +586,18 @@ export class AppComponent implements OnInit {
       if (task.output_type === 'code') {
         const out = this.store.codeOutput(task.task_id);
         this.codeRepo = out?.repo?.trim() || defaultRepo;
-        this.codeBranch = out?.branch?.trim() ?? '';
+        this.codeBranch = task.brief?.git?.working_branch?.trim()
+          || out?.branch?.trim()
+          || currentWorkingBranchTask(task, project!);
         this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
         this.codeMessage = out?.pr_message ?? '';
         this.codeLink = out?.pr_link ?? '';
       } else if (task.output_type === 'research') {
         const out = this.store.researchOutput(task.task_id);
         this.researchRepo = out?.repo?.trim() || defaultRepo;
-        this.researchBranch = out?.branch?.trim() ?? '';
+        this.researchBranch = task.brief?.git?.working_branch?.trim()
+          || out?.branch?.trim()
+          || currentWorkingBranchTask(task, project!);
         this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
         this.researchMessage = out?.pr_message ?? '';
         this.researchLink = out?.pr_link ?? '';
@@ -688,9 +704,12 @@ export class AppComponent implements OnInit {
       const signature = `${selection.kind}:${task.task_id}:${output?.pr_link ?? ''}:${output?.branch ?? ''}:${output && 'path' in output ? output.path : ''}`;
       if (signature === this.outputSignature) return;
       this.outputSignature = signature;
+      const project = this.store.project();
       if (selection.kind === 'code') {
         this.codeRepo = output?.repo ?? '';
-        this.codeBranch = output?.branch ?? '';
+        this.codeBranch = task.brief?.git?.working_branch?.trim()
+          || output?.branch?.trim()
+          || (project ? currentWorkingBranchTask(task, project) : '');
         this.codeMergeBase = output?.merge_base_ref?.trim() ?? '';
         this.codeMessage = output?.pr_message ?? '';
         this.codeLink = output?.pr_link ?? '';
@@ -698,7 +717,9 @@ export class AppComponent implements OnInit {
       }
       const research = this.store.researchOutput(task.task_id);
       this.researchRepo = research?.repo ?? '';
-      this.researchBranch = research?.branch ?? '';
+      this.researchBranch = task.brief?.git?.working_branch?.trim()
+        || research?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
       this.researchMergeBase = research?.merge_base_ref?.trim() ?? '';
       this.researchMessage = research?.pr_message ?? '';
       this.researchLink = research?.pr_link ?? '';
@@ -916,7 +937,9 @@ export class AppComponent implements OnInit {
       await this.store.saveProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
+        release_target_ref: this.projectTargetBranch.trim() || 'main',
+        project_working_branch: this.projectWorkingBranch.trim() || undefined,
         github_pat: this.projectGithubPat.trim(),
         dar: this.projectDar,
         default_research_agent_id: this.defaultResearchAgentId,
@@ -928,7 +951,7 @@ export class AppComponent implements OnInit {
       await this.store.saveEditorProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
         github_pat: this.projectGithubPat.trim(),
         dar: this.projectDar,
         initial_prompt: this.subprojectInitialPrompt,
@@ -1599,7 +1622,9 @@ export class AppComponent implements OnInit {
     void this.store.saveProject({
       title: this.title.trim(),
       repo_url: this.projectRepo.trim(),
-      starting_ref: this.projectBranch.trim() || 'main',
+      release_source_ref: this.projectBranch.trim() || 'develop',
+      release_target_ref: this.projectTargetBranch.trim() || 'main',
+      project_working_branch: this.projectWorkingBranch.trim() || undefined,
       github_pat: this.projectGithubPat.trim(),
       dar: this.projectDar,
       mindmap_theme: this.mindmapTheme,
@@ -1613,7 +1638,7 @@ export class AppComponent implements OnInit {
     void this.store.saveEditorProject({
       title: this.title.trim(),
       repo_url: this.projectRepo.trim(),
-      starting_ref: this.projectBranch.trim() || 'main',
+      release_source_ref: this.projectBranch.trim() || 'develop',
       github_pat: this.projectGithubPat.trim(),
       dar: this.projectDar,
       initial_prompt: this.subprojectInitialPrompt,
@@ -1735,7 +1760,7 @@ export class AppComponent implements OnInit {
       await this.store.saveEditorProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
         github_pat: this.projectGithubPat.trim(),
         dar: this.projectDar,
         initial_prompt: this.subprojectInitialPrompt,
@@ -1756,15 +1781,15 @@ export class AppComponent implements OnInit {
     if (!task) return false;
     if (task.output_type === 'code') {
       const out = this.store.codeOutput(task.task_id);
+      const configuredBranch = this.store.selectedTask()?.brief?.git?.working_branch?.trim() ?? '';
       return this.codeRepo.trim() !== (out?.repo ?? '').trim()
-        || this.codeBranch.trim() !== (out?.branch ?? '').trim()
-        || this.codeMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
+        || this.codeBranch.trim() !== (configuredBranch || out?.branch || '').trim();
     }
     if (task.output_type === 'research') {
       const out = this.store.researchOutput(task.task_id);
+      const configuredBranch = this.store.selectedTask()?.brief?.git?.working_branch?.trim() ?? '';
       return this.researchRepo.trim() !== (out?.repo ?? '').trim()
-        || this.researchBranch.trim() !== (out?.branch ?? '').trim()
-        || this.researchMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
+        || this.researchBranch.trim() !== (configuredBranch || out?.branch || '').trim();
     }
     return false;
   }
@@ -1772,11 +1797,27 @@ export class AppComponent implements OnInit {
   async saveTaskMergeOutput(): Promise<void> {
     const task = this.store.selectedTask();
     if (!task) return;
+    const branch = task.output_type === 'code' ? this.codeBranch.trim() : this.researchBranch.trim();
+    const briefWithGit: TaskBrief = {
+      ...this.taskBriefForm,
+      git: branch ? { working_branch: branch } : this.taskBriefForm.git,
+    };
+    await this.store.saveTask(buildTaskEditorSavePatch(task, {
+      title: this.taskTitle,
+      initial_prompt: this.taskInitialPrompt,
+      editor_kind: this.taskEditorKind,
+      dependencies: this.dependencies,
+      sibling_dependencies: this.siblingDependencies,
+      research_agent_id: this.taskResearchAgentId,
+      code_agent_id: this.taskCodeAgentId,
+      repo_path: this.taskRepoPath,
+      brief: briefWithGit,
+      execute_config: this.taskExecuteConfigPatch(),
+    }));
     if (task.output_type === 'code') {
       await this.store.saveCodeOutput({
         repo: this.codeRepo.trim(),
-        branch: this.codeBranch.trim(),
-        merge_base_ref: this.codeMergeBase.trim() || undefined,
+        branch,
         pr_message: this.codeMessage,
         pr_link: this.codeLink,
       });
@@ -1785,13 +1826,17 @@ export class AppComponent implements OnInit {
     if (task.output_type === 'research') {
       await this.store.saveResearchOutput({
         repo: this.researchRepo.trim(),
-        branch: this.researchBranch.trim(),
-        merge_base_ref: this.researchMergeBase.trim() || undefined,
+        branch,
         pr_message: this.researchMessage,
         pr_link: this.researchLink,
         path: this.researchPath.trim() || `research/${task.project_id}/${task.task_id}/`,
       });
     }
+  }
+
+  taskApproveMergeBaseLabel(): string {
+    const project = this.store.project();
+    return project ? sourceBranch(project) : 'develop';
   }
 
   approveTask(): void {

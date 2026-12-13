@@ -963,7 +963,7 @@ describe('LocalEngine', () => {
     vi.unstubAllGlobals();
   });
 
-  it('approves project release via cursor branch when stored release branch is stale', async () => {
+  it('approves project release using configured project working branch', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
     client.listRuns = async () => [{
@@ -985,7 +985,8 @@ describe('LocalEngine', () => {
       cursor_chat_link: 'https://cursor.com/agents/agent-1',
       cursor_agent_id: 'agent-1',
       status: 'REVIEW',
-      release_version_branch: 'release/1.0.80',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
       github_pat: 'ghp_test',
       repo_url: 'https://github.com/coin-catcher/custom',
       starting_ref: 'develop',
@@ -994,14 +995,6 @@ describe('LocalEngine', () => {
     });
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const target = String(url);
-      if (target.includes('/compare/') && target.includes('release/1.0.80')) {
-        return new Response(JSON.stringify({
-          ahead_by: 0,
-          behind_by: 4,
-          status: 'behind',
-          commits: [],
-        }), { status: 200 });
-      }
       if (target.includes('/compare/') && target.includes('cursor/mindmap-task-interactions-3ef6')) {
         return new Response(JSON.stringify({
           ahead_by: 1,
@@ -1026,7 +1019,7 @@ describe('LocalEngine', () => {
     vi.stubGlobal('fetch', fetchMock);
     const updated = await engine.approveProjectRelease('p1');
     expect(updated.status).toBe('DONE');
-    expect(updated.release_version_branch).toBeUndefined();
+    expect(updated.release_version_branch).toBe('cursor/mindmap-task-interactions-3ef6');
     vi.unstubAllGlobals();
   });
 

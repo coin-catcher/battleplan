@@ -1,3 +1,4 @@
+import { sourceBranch as resolveSourceBranch, targetBranch as resolveTargetBranch } from './git-branch-policy';
 import type { PendingChange, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from './models';
 
 export const DEFAULT_MAIN_BRANCH = 'main';
@@ -27,16 +28,14 @@ export interface CompareCommit {
   html_url?: string;
 }
 
+/** @deprecated Use {@link resolveSourceBranch} from git-branch-policy. */
 export function releaseSourceBranch(project: Project): string {
-  const explicit = project.release_source_ref?.trim();
-  if (explicit) return explicit;
-  const starting = project.starting_ref?.trim();
-  if (starting && starting !== DEFAULT_MAIN_BRANCH) return starting;
-  return DEFAULT_DEVELOP_BRANCH;
+  return resolveSourceBranch(project);
 }
 
+/** @deprecated Use {@link resolveTargetBranch} from git-branch-policy. */
 export function releaseTargetBranch(project: Project): string {
-  return project.release_target_ref?.trim() || DEFAULT_MAIN_BRANCH;
+  return resolveTargetBranch(project);
 }
 
 export function pendingSummary(output: TaskCodeOutput | TaskResearchOutput, pull?: GithubPullRequest): string {

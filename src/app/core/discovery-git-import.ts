@@ -6,7 +6,7 @@ import { projectRepoSlug } from './pending-changes';
 import { assertBattleplanGitMirrorPath, normalizeGitMirrorRelativePath, repoFolderFromDraftPaths } from './git-mirror-path';
 import { normalizeTaskBrief, TASK_BRIEF_FIELDS, type TaskBrief, type TaskBriefField } from './task-brief';
 
-const DEFAULT_DEVELOP_BRANCH = 'develop';
+import { agentSyncBaseBranch } from './git-branch-policy';
 
 type GithubContentsEntry = {
   path?: string;
@@ -200,7 +200,7 @@ export async function resolveDiscoveryAgentBranch(input: {
   replyText?: string;
   branchHint?: string;
 }): Promise<string> {
-  const base = input.project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+  const base = agentSyncBaseBranch(input.project);
   const names = new Set<string>();
   const hint = input.branchHint?.trim();
   if (hint) names.add(hint);
