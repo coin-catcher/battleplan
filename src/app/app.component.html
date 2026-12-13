@@ -619,8 +619,16 @@
                   <input [(ngModel)]="projectRepo" name="projectRepo" placeholder="https://github.com/org/repo" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>Base branch</span>
+                  <span>Source branch</span>
                   <input [(ngModel)]="projectBranch" name="projectBranch" placeholder="develop" (blur)="onEditorFieldBlur()" />
+                </label>
+                <label class="field">
+                  <span>Target branch</span>
+                  <input [(ngModel)]="projectTargetBranch" name="projectTargetBranch" placeholder="main" (blur)="onEditorFieldBlur()" />
+                </label>
+                <label class="field">
+                  <span>Project working branch</span>
+                  <input [(ngModel)]="projectWorkingBranch" name="projectWorkingBranch" placeholder="cursor/…" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
                   <span>GitHub personal access token</span>
@@ -664,13 +672,10 @@
                 </label>
               </div>
               <p class="pending">
-                Task agents branch from this base. After Release Changes, Battleplan may send the message above to the
-                project agent (clear the field and save to skip). When a follow-up branch is created, use Approve and merge
-                to merge it into the base branch using the token above.
+                Task agents sync from the Source branch and commit on each task’s working branch (in Task Details).
+                Release Changes merges Source into Target. After Release Changes, Battleplan may message the project agent
+                to bump semver on the project working branch; Approve and merge merges that branch into Source.
               </p>
-              @if (project.release_version_branch) {
-                <p class="pending">Version branch: <code>{{ project.release_version_branch }}</code></p>
-              }
               <details class="editor-disclosure">
                 <summary>Data and Rules</summary>
                 <label class="field">
@@ -1066,8 +1071,8 @@
                     <header>
                       <h3>Git merge</h3>
                       <p class="eyebrow">
-                        Approve compares your agent branch against the merge base below, opens a pull request on the
-                        repository URL, and merges into that base branch.
+                        Approve opens a pull request from the working branch into the project Source branch
+                        (<code>{{ taskApproveMergeBaseLabel() }}</code>).
                       </p>
                     </header>
                     @if (task.output_type === 'code') {
@@ -1081,16 +1086,7 @@
                         />
                       </label>
                       <label class="field">
-                        <span>Merge base branch</span>
-                        <input
-                          [(ngModel)]="codeMergeBase"
-                          name="taskMergeCodeBase-{{ task.task_id }}"
-                          [attr.placeholder]="'Project default: ' + projectBranch"
-                          (blur)="onTaskMergeFieldBlur()"
-                        />
-                      </label>
-                      <label class="field">
-                        <span>Agent branch</span>
+                        <span>Working branch</span>
                         <input
                           [(ngModel)]="codeBranch"
                           name="taskMergeCodeBranch-{{ task.task_id }}"
@@ -1109,16 +1105,7 @@
                         />
                       </label>
                       <label class="field">
-                        <span>Merge base branch</span>
-                        <input
-                          [(ngModel)]="researchMergeBase"
-                          name="taskMergeResearchBase-{{ task.task_id }}"
-                          [attr.placeholder]="'Project default: ' + projectBranch"
-                          (blur)="onTaskMergeFieldBlur()"
-                        />
-                      </label>
-                      <label class="field">
-                        <span>Agent branch</span>
+                        <span>Working branch</span>
                         <input
                           [(ngModel)]="researchBranch"
                           name="taskMergeResearchBranch-{{ task.task_id }}"
@@ -1303,7 +1290,7 @@
                   <input [(ngModel)]="projectRepo" name="subprojectRepo" placeholder="https://github.com/org/repo" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>Base branch</span>
+                  <span>Source branch (from root project)</span>
                   <input [(ngModel)]="projectBranch" name="subprojectBranch" placeholder="develop" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">

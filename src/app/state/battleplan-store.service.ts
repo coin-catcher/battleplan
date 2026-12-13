@@ -1192,7 +1192,11 @@ export class BattleplanStore {
   async saveProject(patch: {
     title: string;
     repo_url: string;
-    starting_ref: string;
+    release_source_ref?: string;
+    release_target_ref?: string;
+    project_working_branch?: string;
+    /** @deprecated use release_source_ref */
+    starting_ref?: string;
     github_pat: string;
     dar: string;
     initial_prompt?: string;
@@ -1214,7 +1218,9 @@ export class BattleplanStore {
   async saveEditorProject(patch: {
     title: string;
     repo_url: string;
-    starting_ref: string;
+    release_source_ref?: string;
+    /** @deprecated use release_source_ref */
+    starting_ref?: string;
     github_pat: string;
     dar: string;
     initial_prompt?: string;

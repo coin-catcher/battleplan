@@ -1,0 +1,205 @@
+import { emptyTaskBrief } from './task-brief';
+import type { Project, ProjectTask, TaskCodeOutput } from './models';
+import { DEFAULT_DEVELOP_BRANCH, DEFAULT_MAIN_BRANCH } from './pending-changes';
+import type { TaskGraphsProjectGit } from './task-graphs-document';
+
+/** Runtime view of project git policy (git-synced via task_graphs.json when available). */
+export type ProjectGitPolicyView = {
+  repository_url?: string;
+  source_branch?: string;
+  target_branch?: string;
+  project_working_branch?: string;
+};
+
+export function projectGitFromDocument(git?: TaskGraphsProjectGit | null): ProjectGitPolicyView {
+  if (!git) return {};
+  return {
+    repository_url: git.repository_url?.trim() || undefined,
+    source_branch: git.source_branch?.trim() || undefined,
+    target_branch: git.target_branch?.trim() || undefined,
+    project_working_branch: git.project_working_branch?.trim() || undefined,
+  };
+}
+
+export function mergeProjectGitPolicy(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): ProjectGitPolicyView {
+  const fromDoc = projectGitFromDocument(docGit);
+  const repoUrl = fromDoc.repository_url ?? (project.repo_url?.trim() || undefined);
+  const source = fromDoc.source_branch
+    ?? (project.release_source_ref?.trim()
+      || legacySourceFromStartingRef(project.starting_ref)
+      || undefined);
+  const target = fromDoc.target_branch ?? (project.release_target_ref?.trim() || undefined);
+  const working = fromDoc.project_working_branch ?? (project.release_version_branch?.trim() || undefined);
+  return {
+    repository_url: repoUrl,
+    source_branch: source,
+    target_branch: target,
+    project_working_branch: working,
+  };
+}
+
+function legacySourceFromStartingRef(startingRef?: string): string | undefined {
+  const ref = startingRef?.trim();
+  if (!ref || ref === DEFAULT_MAIN_BRANCH) return undefined;
+  return ref;
+}
+
+/** Project `source_branch`: release source, pending compare, agent sync base, task approve PR base. */
+export function sourceBranch(project: Project, docGit?: TaskGraphsProjectGit | null): string {
+  const policy = mergeProjectGitPolicy(project, docGit);
+  return policy.source_branch || DEFAULT_DEVELOP_BRANCH;
+}
+
+/** Project `target_branch`: Release Changes merge destination. */
+export function targetBranch(project: Project, docGit?: TaskGraphsProjectGit | null): string {
+  const policy = mergeProjectGitPolicy(project, docGit);
+  return policy.target_branch || DEFAULT_MAIN_BRANCH;
+}
+
+/** Git-synced repository URL (PAT stays local). */
+export function repositoryUrl(project: Project, docGit?: TaskGraphsProjectGit | null): string {
+  const policy = mergeProjectGitPolicy(project, docGit);
+  return policy.repository_url ?? project.repo_url?.trim() ?? '';
+}
+
+export function agentSyncBaseBranch(project: Project, docGit?: TaskGraphsProjectGit | null): string {
+  return sourceBranch(project, docGit);
+}
+
+export type DefaultWorkingBranchContext =
+  | { kind: 'project'; project: Project }
+  | { kind: 'task'; task: ProjectTask; project: Project };
+
+export function slugifyBranchSegment(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'work';
+}
+
+export function defaultWorkingBranchName(ctx: DefaultWorkingBranchContext): string {
+  if (ctx.kind === 'task') {
+    const slug = ctx.task.discovery_task_slug?.trim()
+      || slugifyBranchSegment(ctx.task.title);
+    const suffix = ctx.task.task_id.slice(0, 8);
+    return `cursor/${slug}-${suffix}`;
+  }
+  const slug = slugifyBranchSegment(ctx.project.title);
+  const suffix = ctx.project.project_id.slice(0, 8);
+  return `cursor/${slug}-${suffix}`;
+}
+
+/** Root project Cursor agent `current_working_branch`. */
+export function currentWorkingBranchProject(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): string {
+  const policy = mergeProjectGitPolicy(project, docGit);
+  const stored = policy.project_working_branch?.trim();
+  if (stored) return stored;
+  return defaultWorkingBranchName({ kind: 'project', project });
+}
+
+/** Task node `current_working_branch`. */
+export function currentWorkingBranchTask(
+  task: ProjectTask,
+  project: Project,
+  options?: { codeOutput?: Pick<TaskCodeOutput, 'branch'> | null; docGit?: TaskGraphsProjectGit | null },
+): string {
+  const fromBrief = task.brief?.git?.working_branch?.trim();
+  if (fromBrief) return fromBrief;
+  const fromOutput = options?.codeOutput?.branch?.trim();
+  if (fromOutput) return fromOutput;
+  return defaultWorkingBranchName({ kind: 'task', task, project });
+}
+
+/** Subproject: canonical branch lives on parent task brief. */
+export function currentWorkingBranchSubproject(
+  subproject: Project,
+  parentTask?: ProjectTask | null,
+  docGit?: TaskGraphsProjectGit | null,
+): string {
+  const fromParent = parentTask?.brief?.git?.working_branch?.trim();
+  if (fromParent) return fromParent;
+  const policy = mergeProjectGitPolicy(subproject, docGit);
+  if (policy.project_working_branch?.trim()) return policy.project_working_branch.trim();
+  return defaultWorkingBranchName({ kind: 'project', project: subproject });
+}
+
+export function buildTaskGraphsGitFromProject(project: Project, existing?: TaskGraphsProjectGit): TaskGraphsProjectGit {
+  const base = { ...(existing ?? {}) };
+  const repo = repositoryUrl(project, existing);
+  if (repo) base.repository_url = repo;
+  base.source_branch = sourceBranch(project, existing);
+  base.target_branch = targetBranch(project, existing);
+  const working = mergeProjectGitPolicy(project, existing).project_working_branch;
+  if (working) base.project_working_branch = working;
+  return base;
+}
+
+export function hydrateProjectGitFields(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): Project {
+  if (!docGit) return project;
+  const policy = projectGitFromDocument(docGit);
+  const next: Project = { ...project };
+  if (policy.repository_url) next.repo_url = policy.repository_url;
+  if (policy.source_branch) next.release_source_ref = policy.source_branch;
+  if (policy.target_branch) next.release_target_ref = policy.target_branch;
+  if (policy.project_working_branch) next.release_version_branch = policy.project_working_branch;
+  if (policy.source_branch) next.starting_ref = policy.source_branch;
+  return next;
+}
+
+export function ensureTaskBriefWorkingBranch(task: ProjectTask, project: Project): ProjectTask {
+  const existing = task.brief?.git?.working_branch?.trim();
+  if (existing) return task;
+  const working = defaultWorkingBranchName({ kind: 'task', task, project });
+  const brief = task.brief ?? emptyTaskBrief();
+  return {
+    ...task,
+    brief: {
+      ...brief,
+      git: { working_branch: working },
+    },
+  };
+}
+
+export function ensureProjectWorkingBranchField(project: Project): Project {
+  if (mergeProjectGitPolicy(project).project_working_branch?.trim()) return project;
+  const working = defaultWorkingBranchName({ kind: 'project', project });
+  return { ...project, release_version_branch: working };
+}
+
+export function gitPolicyMarkdownBlock(
+  project: Project,
+  options?: {
+    docGit?: TaskGraphsProjectGit | null;
+    workingBranch?: string;
+    role?: 'project' | 'task';
+  },
+): string {
+  const source = sourceBranch(project, options?.docGit);
+  const target = targetBranch(project, options?.docGit);
+  const repo = repositoryUrl(project, options?.docGit);
+  const working = options?.workingBranch
+    ?? (options?.role === 'task' ? undefined : currentWorkingBranchProject(project, options?.docGit));
+  const lines = [
+    '## Git policy (Battleplan)',
+    repo ? `- Repository: \`${repo}\`` : '- Repository: (not configured)',
+    `- Source branch: \`${source}\``,
+    `- Target branch: \`${target}\``,
+    `- Sync before work: merge latest \`${source}\` into your working branch if behind.`,
+  ];
+  if (working) {
+    lines.push(`- Working branch for this node: \`${working}\` (commit and push here only).`);
+  }
+  lines.push('- Battleplan opens and merges pull requests; do not use GitHub PR tools from the agent.');
+  return lines.join('\n');
+}

@@ -36,12 +36,19 @@ export interface Project {
   cursor_agent_id?: string;
   latest_run_id?: string;
   repo_url?: string;
+  /** @deprecated Use git-branch-policy `sourceBranch`; mirrored from task_graphs.json when upgraded. */
   starting_ref?: string;
   /** GitHub PAT for programmatic PR create/merge (stored locally in project_config.json). */
   github_pat?: string;
-  /** Source branch for Pending Changes and Release Changes (GitHub compare target…source). */
+  /**
+   * Legacy storage of `source_branch`. Prefer task_graphs.json `git.source_branch`;
+   * read via git-branch-policy `sourceBranch`.
+   */
   release_source_ref?: string;
-  /** Branch Release Changes merges into (defaults to main). */
+  /**
+   * Legacy storage of `target_branch`. Prefer task_graphs.json `git.target_branch`;
+   * read via git-branch-policy `targetBranch`.
+   */
   release_target_ref?: string;
   /**
    * Message sent to the project Cursor agent after Release Changes.
@@ -56,7 +63,10 @@ export interface Project {
   mindmap_placement_version?: number;
   /** Mindmap status for the root project node (nested subprojects use their task node). */
   status?: TaskStatus;
-  /** Version-bump branch created by the project agent after Release Changes. */
+  /**
+   * Legacy storage of root project `current_working_branch`.
+   * Prefer task_graphs.json `git.project_working_branch`; read via git-branch-policy.
+   */
   release_version_branch?: string;
   pending_action?: 'merge';
   /** When set, this project is nested under another project or task. */
