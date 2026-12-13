@@ -102,6 +102,13 @@ describe('globalAgentSessionPolicyLines', () => {
     expect(text).toContain('visual inspection');
     expect(text.toLowerCase()).toContain('image');
   });
+
+  it('requires build, tests, and coverage before commit', () => {
+    const text = globalAgentSessionPolicyLines().join('\n');
+    expect(text).toContain('build:electron');
+    expect(text).toContain('test:coverage');
+    expect(text).toContain('npm run verify');
+  });
 });
 
 describe('wrapAgentRunPrompt', () => {
