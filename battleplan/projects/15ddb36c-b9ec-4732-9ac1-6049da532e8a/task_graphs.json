@@ -1,15 +1,7 @@
 {
   "version": 2,
   "project_id": "15ddb36c-b9ec-4732-9ac1-6049da532e8a",
-<<<<<<< HEAD
-<<<<<<< HEAD
-  "updated_at": "2026-12-13T16:50:16.296Z",
-=======
-  "updated_at": "2026-12-13T16:50:30.190Z",
->>>>>>> 8d68be7 (Battleplan: update battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/task_graphs.json)
-=======
   "updated_at": "2026-12-13T17:09:13.399Z",
->>>>>>> origin/develop
   "git": {
     "repository_url": "https://github.com/coin-catcher/battleplan",
     "source_branch": "cursor/mindmap-task-interactions-3ef6",

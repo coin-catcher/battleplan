@@ -12,6 +12,8 @@ import {
   ensureTaskBriefWorkingBranch,
   hydrateProjectGitFields,
 } from './git-branch-policy';
+import type { BattleplanPromptValues } from './battleplan-prompt-config';
+import { buildTaskGraphsPromptsBlock, applyTaskGraphsPromptsToProject } from './battleplan-prompt-config';
 import { battleplanProjectTaskGraphsPath } from './battleplan-storage';
 
 export const TASK_GRAPHS_LOCAL_FILE = 'task_graphs.json';
@@ -34,6 +36,8 @@ export interface TaskGraphsDocument {
   project_id: string;
   updated_at: string;
   git?: TaskGraphsProjectGit;
+  /** Process and session prompts (no secrets). */
+  prompts?: BattleplanPromptValues;
   mindmap: {
     project_map_x?: number;
     project_map_y?: number;
@@ -85,11 +89,13 @@ export function buildTaskGraphsDocument(
   const version = project.task_graphs_format_version && project.task_graphs_format_version >= TASK_GRAPHS_GIT_POLICY_VERSION
     ? TASK_GRAPHS_GIT_POLICY_VERSION
     : TASK_GRAPHS_DOCUMENT_VERSION;
+  const prompts = buildTaskGraphsPromptsBlock(project);
   return {
     version,
     project_id: project.project_id,
     updated_at: timestamp,
     git: buildTaskGraphsGitFromProject(project, options?.existingGit),
+    prompts: Object.keys(prompts).length > 0 ? prompts : undefined,
     mindmap: {
       project_map_x: project.map_x,
       project_map_y: project.map_y,
@@ -199,8 +205,9 @@ export function migrateTaskGraphsDocumentGitPolicy(
 export function hydrateProjectFromTaskGraphs(project: Project, doc: TaskGraphsDocument | null): Project {
   if (!doc || doc.project_id !== project.project_id) return project;
   const withGit = hydrateProjectGitFields(project, doc.git);
+  const withPrompts = applyTaskGraphsPromptsToProject(withGit, doc.prompts);
   return {
-    ...withGit,
+    ...withPrompts,
     map_x: doc.mindmap.project_map_x ?? project.map_x,
     map_y: doc.mindmap.project_map_y ?? project.map_y,
     mindmap_theme: (doc.mindmap.mindmap_theme as Project['mindmap_theme']) ?? project.mindmap_theme,
@@ -278,11 +285,18 @@ export function parseTaskGraphsDocument(raw: unknown): TaskGraphsDocument {
     const empty = !git.repository_url && !git.source_branch && !git.target_branch && !git.project_working_branch;
     if (empty) git = undefined;
   }
+  const promptsRaw = record['prompts'];
+  let prompts: BattleplanPromptValues | undefined;
+  if (promptsRaw && typeof promptsRaw === 'object' && !Array.isArray(promptsRaw)) {
+    prompts = { ...(promptsRaw as BattleplanPromptValues) };
+    if (Object.keys(prompts).length === 0) prompts = undefined;
+  }
   return {
     version: typeof record['version'] === 'number' ? record['version'] : TASK_GRAPHS_DOCUMENT_VERSION,
     project_id: projectId,
     updated_at: typeof record['updated_at'] === 'string' ? record['updated_at'] : new Date().toISOString(),
     git,
+    prompts,
     mindmap: typeof record['mindmap'] === 'object' && record['mindmap'] !== null
       ? record['mindmap'] as TaskGraphsDocument['mindmap']
       : {},

@@ -1234,6 +1234,7 @@ export class BattleplanStore {
     default_code_agent_id?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     release_post_merge_prompt?: string;
+    prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
   }): Promise<void> {
     const project = this.project();
     if (!project) return;
