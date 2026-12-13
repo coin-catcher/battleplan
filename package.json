@@ -1,6 +1,6 @@
 {
   "name": "battleplan",
-  "version": "1.0.82",
+  "version": "1.0.83",
   "description": "Strategy, tactics, design, and agent orchestration management dashboard for Cursor Cloud Agents.",
   "author": {
     "name": "coin-catcher",
@@ -20,6 +20,7 @@
     "test": "npm run test:local",
     "test:local": "vitest run --reporter=verbose",
     "test:coverage": "vitest run --coverage --reporter=verbose",
+    "verify": "npm run build:electron && npm run test:local && npm run test:coverage",
     "test:mindmap-e2e": "vitest run e2e/mindmap-drag.test.ts --reporter=verbose",
     "test:angular-e2e": "vitest run --config vitest.angular-e2e.config.ts --reporter=verbose",
     "test:playwright": "playwright test",

@@ -1,5 +1,18 @@
 import type { CursorGitBranch, CursorRun } from '../data/cursor-browser';
+import { CODE_TASK_BUILD_COMMAND } from './code-task-dod';
 import { measureBranchAhead } from './github-client';
+
+export const REPOSITORY_VERIFY_COMMAND = 'npm run verify';
+
+/** Run before any commit/push that changes the battleplan repository. */
+export function repositoryChangeVerificationPolicyLines(): string[] {
+  return [
+    'Repository verification (required before commit and push):',
+    `- After any change to application source or config, run \`${REPOSITORY_VERIFY_COMMAND}\` (or \`${CODE_TASK_BUILD_COMMAND}\`, \`npm run test:local\`, and \`npm run test:coverage\` separately).`,
+    '- Do not commit or push if build or tests fail; fix failures first.',
+    '- In your final reply, state whether verification passed (build, unit tests, coverage).',
+  ];
+}
 
 export function branchNamesFromRun(run: CursorRun | undefined): string[] {
   const names: string[] = [];
@@ -74,6 +87,8 @@ export async function pickTaskAgentBranch(input: {
 /** Session-wide instructions prepended to every Cursor agent run launched from Battleplan. */
 export function globalAgentSessionPolicyLines(): string[] {
   return [
+  ...repositoryChangeVerificationPolicyLines(),
+    '',
     'Artifacts and images (required):',
     'When the user asks you to create or update images, diagrams, mockups, icons, or other visual assets, show the results in your chat reply for visual inspection (inline images or markdown image links). Do not only write files to disk or describe visuals in prose — the user must be able to see them in the response.',
   ];
