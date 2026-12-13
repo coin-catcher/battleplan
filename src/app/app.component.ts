@@ -299,6 +299,7 @@ export class AppComponent implements OnInit {
         artifacts,
         projectId: task.subproject_id,
         taskStatus: task.status,
+        latestAgentRun: this.store.chatLatestAgentRun(),
       });
     }
     if (selection.kind === 'task') {
@@ -309,6 +310,7 @@ export class AppComponent implements OnInit {
         artifacts,
         taskId: task.task_id,
         taskStatus: task.status,
+        latestAgentRun: this.store.chatLatestAgentRun(),
       });
     }
     if (selection.kind === 'project') {
@@ -317,6 +319,7 @@ export class AppComponent implements OnInit {
       return resolveAgentInteractionPrompt({
         messages,
         artifacts,
+        latestAgentRun: this.store.chatLatestAgentRun(),
         projectId: project.project_id,
         taskStatus: project.status ?? 'REVIEW',
       });
@@ -1879,6 +1882,10 @@ export class AppComponent implements OnInit {
 
   chatSendDisabled(): boolean {
     return this.chatActionsLocked() || this.store.chatAgentSyncing();
+  }
+
+  planBuildDisabled(): boolean {
+    return this.chatActionsLocked();
   }
 
   taskPanelEditorActive(): boolean {

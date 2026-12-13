@@ -21,6 +21,7 @@ export interface CursorRun {
   status: string;
   result?: string;
   git?: { branches: CursorGitBranch[] };
+  mode?: 'agent' | 'plan';
 }
 
 export interface CursorArtifact {
@@ -126,12 +127,15 @@ function mapRun(value: unknown): CursorRun {
       prUrl: typeof branch['prUrl'] === 'string' ? branch['prUrl'] : undefined,
     };
   }) : undefined;
+  const modeRaw = typeof record['mode'] === 'string' ? record['mode'].trim().toLowerCase() : '';
+  const mode = modeRaw === 'plan' ? 'plan' as const : modeRaw === 'agent' ? 'agent' as const : undefined;
   return {
     id: String(record['id'] ?? ''),
     agentId: String(record['agentId'] ?? ''),
     status: String(record['status'] ?? '').trim().toUpperCase(),
     result: runResultFromRecord(record),
     git: branches ? { branches } : undefined,
+    mode,
   };
 }
 
