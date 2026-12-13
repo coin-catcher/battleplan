@@ -209,14 +209,17 @@ export async function resolveDiscoveryAgentBranch(input: {
   const cursorBranch = input.replyText?.match(/\b(cursor\/[\w./-]+)/i)?.[1];
   if (cursorBranch) names.add(cursorBranch);
 
+  const agentIds = new Set<string>();
   const source = input.sourceTask;
-  if (source?.cursor_agent_id) {
+  if (source?.cursor_agent_id?.trim()) agentIds.add(source.cursor_agent_id.trim());
+  if (input.project.cursor_agent_id?.trim()) agentIds.add(input.project.cursor_agent_id.trim());
+  for (const agentId of agentIds) {
     try {
-      const runs = await input.cursor.listRuns(source.cursor_agent_id);
+      const runs = await input.cursor.listRuns(agentId);
       for (const summary of runs) {
         if (summary.status !== 'FINISHED' && summary.status !== 'STOPPED') continue;
         try {
-          const run = await input.cursor.getRun(source.cursor_agent_id, summary.id);
+          const run = await input.cursor.getRun(agentId, summary.id);
           for (const name of branchNamesFromRun(run)) names.add(name);
         } catch {
           continue;

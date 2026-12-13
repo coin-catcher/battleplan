@@ -11,6 +11,8 @@ describe('release post-merge prompt', () => {
   it('uses the default when unset', () => {
     expect(displayReleasePostMergePrompt({})).toBe(VERSION_BUMP_AGENT_MESSAGE);
     expect(resolveReleasePostMergeAgentPrompt({}).dispatch).toBe(true);
+    expect(VERSION_BUMP_AGENT_MESSAGE).toContain('same agent working branch');
+    expect(VERSION_BUMP_AGENT_MESSAGE).not.toContain('create a new branch off the develop branch');
   });
 
   it('skips the agent when disabled', () => {

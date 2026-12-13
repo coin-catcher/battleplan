@@ -2,10 +2,10 @@ import type { Project } from './models';
 
 /** Default message sent to the project Cursor agent after Release Changes. */
 export const VERSION_BUMP_AGENT_MESSAGE = [
-  '- create a new branch off the develop branch',
+  '- merge the latest develop branch into this agent working branch if you are behind',
   '- increment the semver version in the package.json (and package-lock.json)',
-  '- commit this change to the new branch',
-  '- respond with the new branch name',
+  '- commit and push this change to the same agent working branch only',
+  '- respond with the agent working branch name',
 ].join('\n');
 
 /** Value shown in the project editor when the field is unset (legacy projects). */
