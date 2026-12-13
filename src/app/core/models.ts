@@ -225,6 +225,8 @@ export interface ChatMessage {
   run_id?: string;
   intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump';
   cursor_agent_id?: string;
+  /** Cursor Cloud Agent run mode used for this user message's run. */
+  cursor_run_mode?: 'agent' | 'plan';
 }
 
 export interface ChatArtifact {
@@ -245,6 +247,7 @@ export interface ConversationPage {
   messages: ChatMessage[];
   artifacts: ChatArtifact[];
   project?: Project;
+  latestAgentRun?: import('./agent-run-response').AgentRunTextSource;
 }
 
 export interface TaskDraft {

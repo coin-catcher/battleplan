@@ -4,6 +4,7 @@ import {
   parseGrillingQuestions,
   resolveAgentInteractionPrompt,
   extractBuildSpecMarkdown,
+  extractCursorPlanMarkdown,
 } from './agent-interaction-prompt';
 import type { ChatMessage } from './models';
 
@@ -44,6 +45,63 @@ describe('resolveAgentInteractionPrompt', () => {
     expect(prompt?.kind).toBe('build_spec');
   });
 
+  it('detects Cursor plan markdown without build spec header', () => {
+    const messages: ChatMessage[] = [{
+      message_id: 'm1',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: 't1',
+      role: 'assistant',
+      content: '# Plan\n\n## Overview\n\nImplement feature X.\n\nReady to build when you approve the plan.',
+      created_at: '',
+    }];
+    const prompt = resolveAgentInteractionPrompt({
+      messages,
+      taskId: 't1',
+      taskStatus: 'DONE',
+    });
+    expect(prompt?.kind).toBe('build_spec');
+    expect(prompt?.title).toBe('Plan');
+    expect(prompt?.buildSpecMarkdown).toContain('# Plan');
+  });
+
+  it('detects plan finished run with plan mode metadata', () => {
+    const messages: ChatMessage[] = [
+      {
+        message_id: 'u1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'user',
+        content: 'Design the feature',
+        run_id: 'run-1',
+        created_at: '2026-01-01T00:00:00.000Z',
+        cursor_run_mode: 'plan',
+      },
+      {
+        message_id: 'm1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'assistant',
+        content: 'Here is the approach for the feature.',
+        run_id: 'run-1',
+        created_at: '2026-01-01T00:00:01.000Z',
+      },
+    ];
+    const prompt = resolveAgentInteractionPrompt({
+      messages,
+      taskId: 't1',
+      taskStatus: 'DOING',
+      latestAgentRun: {
+        status: 'FINISHED',
+        result: 'Here is the approach for the feature.',
+        mode: 'plan',
+      },
+    });
+    expect(prompt?.kind).toBe('build_spec');
+  });
+
   it('detects grilling without structured blocks', () => {
     const messages: ChatMessage[] = [{
       message_id: 'm1',
@@ -60,11 +118,35 @@ describe('resolveAgentInteractionPrompt', () => {
     });
     expect(prompt?.kind).toBe('grilling');
   });
+
+  it('prefers plan panel over grilling when plan header is present', () => {
+    const messages: ChatMessage[] = [{
+      message_id: 'm1',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: 't1',
+      role: 'assistant',
+      content: '# Plan\n\nWhich option? A or B? Ready to build when approved.',
+      created_at: '',
+    }];
+    const prompt = resolveAgentInteractionPrompt({
+      messages,
+      taskId: 't1',
+      taskStatus: 'REVIEW',
+    });
+    expect(prompt?.kind).toBe('build_spec');
+  });
 });
 
 describe('extractBuildSpecMarkdown', () => {
   it('finds build spec header', () => {
     expect(extractBuildSpecMarkdown('# Build spec\n\nDetails'))?.toContain('Build spec');
+  });
+});
+
+describe('extractCursorPlanMarkdown', () => {
+  it('finds plan header', () => {
+    expect(extractCursorPlanMarkdown('# Implementation plan\n\nSteps'))?.toContain('Implementation plan');
   });
 });
 

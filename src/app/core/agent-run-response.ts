@@ -45,6 +45,7 @@ export interface AgentRunTextSource {
   result?: string;
   status?: string;
   git?: { branches?: unknown[] };
+  mode?: 'agent' | 'plan';
 }
 
 const TERMINAL_AGENT_RUN_STATUSES = new Set([
