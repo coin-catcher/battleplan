@@ -28,6 +28,16 @@ Caller-supplied `autoCreatePr` / `prUrl` on `CreateAgentInput` are **ignored** s
 
 Follow-up runs (`POST …/runs`) reuse the agent record; they do not pass `autoCreatePR`. Prompt text on every run repeats the no-PR policy, **Git policy** (from project/task DAR), and **global session policy**.
 
+## Repository verification (before commit)
+
+Every session includes **repository change verification** (`repositoryChangeVerificationPolicyLines` in `agent-branch.ts`):
+
+- Run `npm run verify` (or `npm run build:electron`, `npm run test:local`, and `npm run test:coverage`) after changing application source or config.
+- Do not commit or push until verification passes.
+- Code tasks also embed the mandatory definition of done in `code-task-dod.ts` (tests, build, coverage > 80%).
+
+See [AGENTS.md](../AGENTS.md) for Cloud Agent and contributor rules on this repository.
+
 ## One working branch per agent
 
 1. **Execute** creates one Cursor agent with the settings above.

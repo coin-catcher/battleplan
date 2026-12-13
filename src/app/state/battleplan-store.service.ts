@@ -550,7 +550,7 @@ export class BattleplanStore {
       'Human context: run a scoped gap audit. Search graphs for context; amend only the writable list.',
       `Search graph_id: ${searchGraphIds.join(', ')}`,
       `Amend graph_id: ${amendGraphIds.join(', ')}`,
-      `Source branch: ${sourceBranch}`,
+      `Source branch: ${srcBranch}`,
     ].join(' ');
     await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
     if (!this.error()) {
