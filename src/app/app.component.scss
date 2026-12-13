@@ -244,3 +244,59 @@
 @media (max-width: 900px) {
   .config { grid-template-columns: 1fr; }
 }
+
+.agent-interaction-panel {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-alt, var(--panel));
+}
+
+.agent-interaction-head h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.agent-interaction-spec {
+  max-height: min(42vh, 420px);
+  overflow: auto;
+}
+
+.agent-interaction-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-interaction-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.grilling-questions {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.grilling-question {
+  margin-bottom: 12px;
+}
+
+.grilling-question-title {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.grilling-recommended {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.grilling-recommended span {
+  font-weight: 600;
+  color: inherit;
+}

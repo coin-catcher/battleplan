@@ -706,10 +706,43 @@
                   </article>
                 }
               }
-              @if (store.pendingReply()) {
+              @if (store.chatAgentWaitMode() === 'busy') {
+                <p class="pending">Cursor Busy...waiting</p>
+              } @else if (store.pendingReply()) {
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>
+            @if (agentInteractionPrompt(); as prompt) {
+              <section class="agent-interaction-panel" aria-label="Agent input required">
+                <header class="agent-interaction-head">
+                  <h3>{{ prompt.title }}</h3>
+                </header>
+                @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                  <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="approveAgentBuild()">Approve build</button>
+                  </div>
+                } @else if (prompt.questions.length > 0) {
+                  <ol class="grilling-questions">
+                    @for (q of prompt.questions; track q.id) {
+                      <li class="grilling-question">
+                        <p class="grilling-question-title">{{ q.title }}</p>
+                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                        @if (q.recommendedAnswer) {
+                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                        }
+                      </li>
+                    }
+                  </ol>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                  </div>
+                } @else {
+                  <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                  <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                }
+              </section>
+            }
             <div class="composer">
               <label class="sr-only" for="project-chat">Message</label>
               <textarea id="project-chat" rows="3" [(ngModel)]="chatDraft" name="chatDraft" placeholder="Continue the battleplan conversation."></textarea>
@@ -1022,11 +1055,44 @@
                         </article>
                       }
                     }
-                    @if (store.pendingReply()) {
+                    @if (store.chatAgentWaitMode() === 'busy') {
+                      <p class="pending">Cursor Busy...waiting</p>
+                    } @else if (store.pendingReply()) {
                       <p class="pending">Waiting for Cursor…</p>
                     }
                   </div>
                 </div>
+                @if (agentInteractionPrompt(); as prompt) {
+                  <section class="agent-interaction-panel" aria-label="Agent input required">
+                    <header class="agent-interaction-head">
+                      <h3>{{ prompt.title }}</h3>
+                    </header>
+                    @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                      <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                      <div class="agent-interaction-actions">
+                        <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="approveAgentBuild()">Approve build</button>
+                      </div>
+                    } @else if (prompt.questions.length > 0) {
+                      <ol class="grilling-questions">
+                        @for (q of prompt.questions; track q.id) {
+                          <li class="grilling-question">
+                            <p class="grilling-question-title">{{ q.title }}</p>
+                            <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                            @if (q.recommendedAnswer) {
+                              <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                            }
+                          </li>
+                        }
+                      </ol>
+                      <div class="agent-interaction-actions">
+                        <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                      </div>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                      <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                    }
+                  </section>
+                }
                 @if (brainstormChatComposerVisible(task)) {
                   <div class="composer task-chat-composer">
                     <label class="sr-only" for="task-chat">Message</label>
@@ -1341,10 +1407,43 @@
                   </article>
                 }
               }
-              @if (store.pendingReply()) {
+              @if (store.chatAgentWaitMode() === 'busy') {
+                <p class="pending">Cursor Busy...waiting</p>
+              } @else if (store.pendingReply()) {
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>
+            @if (agentInteractionPrompt(); as prompt) {
+              <section class="agent-interaction-panel" aria-label="Agent input required">
+                <header class="agent-interaction-head">
+                  <h3>{{ prompt.title }}</h3>
+                </header>
+                @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                  <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="approveAgentBuild()">Approve build</button>
+                  </div>
+                } @else if (prompt.questions.length > 0) {
+                  <ol class="grilling-questions">
+                    @for (q of prompt.questions; track q.id) {
+                      <li class="grilling-question">
+                        <p class="grilling-question-title">{{ q.title }}</p>
+                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                        @if (q.recommendedAnswer) {
+                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                        }
+                      </li>
+                    }
+                  </ol>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                  </div>
+                } @else {
+                  <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                  <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                }
+              </section>
+            }
             <div class="composer">
               <label class="sr-only" for="subproject-chat">Message</label>
               <textarea id="subproject-chat" rows="3" [(ngModel)]="chatDraft" name="subprojectChat" placeholder="Continue this subproject chat." [disabled]="!subprojectAgentStarted()"></textarea>

@@ -79,6 +79,7 @@ import { buildInputDocumentsSection, collectUpstreamTaskIds } from '../core/inpu
 import type { N8nWorkflowDefinition } from '../core/n8n-workflow';
 import type { CursorClient, CursorRun } from './cursor-browser';
 import { normalizeRepoUrl } from './cursor-browser';
+import { CursorAgentBusyError, isCursorAgentBusyError } from './cursor-agent-busy';
 import type { BattleplanRepository } from './repository';
 import { collectProjectDarSections, collectTaskDarSections, joinDarSections } from '../core/dar';
 import {
@@ -305,7 +306,20 @@ function completeBriefForTask(task: ProjectTask, project: Project, existing?: Ta
   return brief;
 }
 
+type QueuedCursorRun = {
+  scope: 'task' | 'project';
+  projectId: string;
+  taskId?: string;
+  userMessageId: string;
+  promptText: string;
+  mode: 'agent' | 'plan';
+  apiKey?: string;
+  delivery?: 'steer';
+};
+
 export class LocalEngine {
+  private readonly queuedCursorRuns = new Map<string, QueuedCursorRun[]>();
+
   constructor(
     private readonly repo: BattleplanRepository,
     private readonly cursor: CursorClient,
@@ -313,6 +327,10 @@ export class LocalEngine {
     private readonly newId: () => string = () => crypto.randomUUID(),
     private readonly cursorApiKey: () => string = () => '',
   ) {}
+
+  agentHasQueuedCursorRuns(agentId: string): boolean {
+    return (this.queuedCursorRuns.get(agentId)?.length ?? 0) > 0;
+  }
 
   listProjects(): Promise<Project[]> {
     return this.repo.listProjects();
@@ -1443,6 +1461,14 @@ export class LocalEngine {
   async listProjectMessages(projectId: string, options?: { syncAgent?: boolean }): Promise<ConversationPage> {
     const project = await this.requireProject(projectId);
     if (options?.syncAgent !== false && project.cursor_agent_id) {
+      await this.flushQueuedCursorRuns(project.cursor_agent_id);
+      if (project.latest_run_id) {
+        await this.importActiveRunTranscript(
+          project.cursor_agent_id,
+          project.latest_run_id,
+          { scope: 'project', projectId },
+        );
+      }
       await this.importFinishedRuns(project.cursor_agent_id, { scope: 'project', projectId });
       await this.syncArtifacts(project.cursor_agent_id, { scope: 'project', projectId });
     }
@@ -1499,7 +1525,11 @@ export class LocalEngine {
     });
   }
 
-  async sendProjectMessage(projectId: string, message: string): Promise<ChatMessage> {
+  async sendProjectMessage(
+    projectId: string,
+    message: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
     const project = await this.requireProject(projectId);
     const content = message.trim();
     if (!content) throw new Error('message is required.');
@@ -1507,7 +1537,7 @@ export class LocalEngine {
       throw new Error('Execute the subproject with its Initial Prompt before sending chat messages.');
     }
     await this.markProjectDoingOnAgentChat(project);
-    return this.dispatchProject(projectId, content, 'chat');
+    return this.dispatchProject(projectId, content, 'chat', content, options);
   }
 
   generateTasks(projectId: string): Promise<ChatMessage> {
@@ -1663,6 +1693,14 @@ export class LocalEngine {
     const needsLiveAgentSync = task.status === 'DOING' || task.status === 'REVIEW';
     if (options?.syncAgent !== false && needsLiveAgentSync) {
       if (task.cursor_agent_id) {
+        await this.flushQueuedCursorRuns(task.cursor_agent_id);
+        if (task.latest_run_id) {
+          await this.importActiveRunTranscript(
+            task.cursor_agent_id,
+            task.latest_run_id,
+            { scope: 'task', projectId: task.project_id, taskId },
+          );
+        }
         await this.importFinishedRuns(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
         await this.syncArtifacts(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
       }
@@ -1970,7 +2008,11 @@ export class LocalEngine {
     });
   }
 
-  async sendTaskMessage(taskId: string, text: string): Promise<ChatMessage> {
+  async sendTaskMessage(
+    taskId: string,
+    text: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
     const feedback = text.trim();
     if (!feedback) throw new Error('message is required.');
@@ -2012,14 +2054,17 @@ export class LocalEngine {
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const base = launch.startingRef?.trim() || agentSyncBaseBranch(project);
     const agentBranch = await this.taskWorkingBranch(active, project);
+    const agentId = active.cursor_agent_id!;
+    const promptText = wrapAgentRunPrompt(feedbackPrompt(active, feedback, project), {
+      baseBranch: base,
+      agentBranch,
+    });
     try {
-      const run = await this.cursor.createRun(active.cursor_agent_id!, {
-        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback, project), {
-          baseBranch: base,
-          agentBranch,
-        }),
+      const run = await this.cursor.createRun(agentId, {
+        text: promptText,
         mode: 'agent',
         apiKey: launch.apiKey,
+        delivery: options?.delivery,
       });
       if (codeAgent) await this.bumpAgentUsage(active.project_id, codeAgent.agent_id);
       active.latest_run_id = run.id;
@@ -2035,6 +2080,27 @@ export class LocalEngine {
         intent: 'feedback',
       });
     } catch (error) {
+      if (isCursorAgentBusyError(error)) {
+        const queued = await this.record({
+          scope: 'task',
+          project_id: active.project_id,
+          task_id: taskId,
+          role: 'user',
+          content: feedback,
+          intent: 'feedback',
+        });
+        this.enqueueCursorRun(agentId, {
+          scope: 'task',
+          projectId: active.project_id,
+          taskId,
+          userMessageId: queued.message_id,
+          promptText,
+          mode: 'agent',
+          apiKey: launch.apiKey,
+          delivery: options?.delivery,
+        });
+        throw new CursorAgentBusyError(agentId, error.message, queued);
+      }
       if (active.status === 'DOING') {
         applyTaskStatusTransition(active, 'REVIEW', 'manual');
         active.updated_at = this.now();
@@ -2340,6 +2406,7 @@ export class LocalEngine {
     text: string,
     intent: ChatMessage['intent'],
     transcriptContent = text.trim(),
+    runOptions?: { delivery?: 'steer' },
   ): Promise<ChatMessage> {
     let project = ensureProjectWorkingBranchField(await this.requireProject(projectId));
     const content = text.trim();
@@ -2352,7 +2419,35 @@ export class LocalEngine {
     const runText = content.includes('Git workflow (required):')
       ? content
       : wrapAgentRunPrompt(content, { baseBranch: base, agentBranch: working });
-    const run = await this.cursor.createRun(project.cursor_agent_id, { text: runText, mode: 'plan' });
+    const agentId = project.cursor_agent_id;
+    let run: CursorRun;
+    try {
+      run = await this.cursor.createRun(agentId, {
+        text: runText,
+        mode: 'plan',
+        delivery: runOptions?.delivery,
+      });
+    } catch (error) {
+      if (isCursorAgentBusyError(error)) {
+        const queued = await this.record({
+          scope: 'project',
+          project_id: projectId,
+          role: 'user',
+          content: transcriptContent,
+          intent,
+        });
+        this.enqueueCursorRun(agentId, {
+          scope: 'project',
+          projectId,
+          userMessageId: queued.message_id,
+          promptText: runText,
+          mode: 'plan',
+          delivery: runOptions?.delivery,
+        });
+        throw new CursorAgentBusyError(agentId, error.message, queued);
+      }
+      throw error;
+    }
     project.latest_run_id = run.id;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -2366,6 +2461,108 @@ export class LocalEngine {
     });
     await this.markSubprojectTaskDoing(project, run.id);
     return message;
+  }
+
+  private enqueueCursorRun(agentId: string, item: QueuedCursorRun): void {
+    const queue = this.queuedCursorRuns.get(agentId) ?? [];
+    queue.push(item);
+    this.queuedCursorRuns.set(agentId, queue);
+  }
+
+  async flushQueuedCursorRuns(agentId: string): Promise<void> {
+    const queue = this.queuedCursorRuns.get(agentId);
+    if (!queue?.length) return;
+    while (queue.length > 0) {
+      if (await this.cursorAgentHasActiveRun(agentId)) return;
+      const item = queue[0];
+      try {
+        const run = await this.cursor.createRun(agentId, {
+          text: item.promptText,
+          mode: item.mode,
+          apiKey: item.apiKey,
+          delivery: item.delivery,
+        });
+        queue.shift();
+        await this.applyQueuedRunDelivery(item, run);
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) return;
+        throw error;
+      }
+    }
+    if (queue.length === 0) this.queuedCursorRuns.delete(agentId);
+  }
+
+  private async cursorAgentHasActiveRun(agentId: string): Promise<boolean> {
+    const runs = await this.cursor.listRuns(agentId);
+    return runs.some((run) => !TERMINAL_RUN.has(run.status) && !isTerminalAgentRunStatus(run.status));
+  }
+
+  private async applyQueuedRunDelivery(item: QueuedCursorRun, run: CursorRun): Promise<void> {
+    const messages = item.scope === 'project'
+      ? await this.repo.listProjectMessages(item.projectId)
+      : await this.repo.listTaskMessages(item.taskId!);
+    const user = messages.find((message) => message.message_id === item.userMessageId);
+    if (user) {
+      await this.repo.saveMessage({ ...user, run_id: run.id });
+    }
+    if (item.scope === 'task' && item.taskId) {
+      const task = await this.repo.getTask(item.taskId);
+      if (task) {
+        task.latest_run_id = run.id;
+        task.updated_at = this.now();
+        await this.repo.saveTask(task);
+      }
+    } else {
+      const project = await this.repo.getProject(item.projectId);
+      if (project) {
+        project.latest_run_id = run.id;
+        project.updated_at = this.now();
+        await this.repo.saveProject(project);
+        await this.markSubprojectTaskDoing(project, run.id);
+      }
+    }
+  }
+
+  /** Import partial assistant text for RUNNING / WAITING runs via getRun + stream (Cursor v1 API). */
+  private async importActiveRunTranscript(
+    agentId: string,
+    runId: string,
+    target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
+  ): Promise<void> {
+    let run: CursorRun;
+    try {
+      run = await this.cursor.getRun(agentId, runId);
+    } catch {
+      return;
+    }
+    if (TERMINAL_RUN.has(run.status)) return;
+    const existing = target.scope === 'project'
+      ? await this.repo.listProjectMessages(target.projectId)
+      : await this.repo.listTaskMessages(target.taskId);
+    const user = existing.find((message) => message.run_id === runId && message.role === 'user');
+    const assistant = existing.find((message) => message.run_id === runId && message.role === 'assistant');
+    let content = run.result?.trim() ?? '';
+    if (!content) {
+      content = (await this.cursor.streamRunText(agentId, runId))?.trim() ?? '';
+    }
+    if (!content || !isSubstantiveAgentResponse(content, run)) return;
+    if (!assistant) {
+      const saved = await this.record({
+        scope: target.scope,
+        project_id: target.projectId,
+        task_id: target.scope === 'task' ? target.taskId : undefined,
+        role: 'assistant',
+        content,
+        run_id: runId,
+        intent: user?.intent ?? 'chat',
+      });
+      existing.push(saved);
+      return;
+    }
+    if (assistant.content !== content && shouldReplaceAssistantText(assistant.content, content)) {
+      const saved = { ...assistant, content };
+      await this.repo.saveMessage(saved);
+    }
   }
 
   private async importFinishedRuns(
@@ -3637,7 +3834,11 @@ function feedbackPrompt(task: ProjectTask, feedback: string, project?: Project |
 function shouldReplaceAssistantText(previous: string, next: string): boolean {
   if (previous === next) return false;
   if (previous === ASSISTANT_PLACEHOLDER) return true;
-  return !previous.trim() && Boolean(next.trim());
+  if (!previous.trim()) return Boolean(next.trim());
+  const prev = previous.trim();
+  const nxt = next.trim();
+  if (nxt.startsWith(prev)) return true;
+  return nxt.length > prev.length;
 }
 
 function artifactKind(path: string, sizeBytes: number): ChatArtifact['content_type'] {

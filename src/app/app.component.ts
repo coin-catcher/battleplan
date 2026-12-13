@@ -124,6 +124,7 @@ import {
   isBrainstormingAbandoned,
 } from './core/brainstorm-session';
 import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
+import { resolveAgentInteractionPrompt } from './core/agent-interaction-prompt';
 
 @Component({
   selector: 'app-root',
@@ -283,6 +284,43 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return [];
     return buildKanbanBoard(this.store.tasks(), project, this.store.agents(), this.kanbanScopeId());
+  });
+
+  readonly agentInteractionPrompt = computed(() => {
+    const selection = this.store.selection();
+    const messages = this.store.messages();
+    const artifacts = this.store.artifacts();
+    if (selection.kind === 'subproject') {
+      const task = this.store.selectedTask();
+      if (!task?.subproject_id) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        projectId: task.subproject_id,
+        taskStatus: task.status,
+      });
+    }
+    if (selection.kind === 'task') {
+      const task = this.store.selectedTask();
+      if (!task) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        taskId: task.task_id,
+        taskStatus: task.status,
+      });
+    }
+    if (selection.kind === 'project') {
+      const project = this.store.project();
+      if (!project) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        projectId: project.project_id,
+        taskStatus: project.status ?? 'REVIEW',
+      });
+    }
+    return null;
   });
   subprojectInitialPrompt = '';
   outputType: OutputType = 'code';
@@ -1811,6 +1849,16 @@ export class AppComponent implements OnInit {
 
   approveProjectRelease(): void {
     void this.store.approveProjectRelease();
+  }
+
+  approveAgentBuild(): void {
+    void this.store.approveAgentBuildSpec();
+  }
+
+  acceptGrillingRecommendations(): void {
+    const prompt = this.agentInteractionPrompt();
+    if (!prompt || prompt.kind !== 'grilling') return;
+    void this.store.acceptAgentGrillingRecommendations(prompt.questions);
   }
 
   projectRootStatus(project: { status?: TaskStatus }): TaskStatus {
