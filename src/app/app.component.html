@@ -747,9 +747,7 @@
                   </article>
                 }
               }
-              @if (store.chatAgentWaitMode() === 'busy') {
-                <p class="pending">Cursor Busy...waiting</p>
-              } @else if (store.pendingReply()) {
+              @if (store.pendingReply()) {
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>
@@ -1131,9 +1129,7 @@
                         </article>
                       }
                     }
-                    @if (store.chatAgentWaitMode() === 'busy') {
-                      <p class="pending">Cursor Busy...waiting</p>
-                    } @else if (store.pendingReply()) {
+                    @if (store.pendingReply()) {
                       <p class="pending">Waiting for Cursor…</p>
                     }
                   </div>
@@ -1483,9 +1479,7 @@
                   </article>
                 }
               }
-              @if (store.chatAgentWaitMode() === 'busy') {
-                <p class="pending">Cursor Busy...waiting</p>
-              } @else if (store.pendingReply()) {
+              @if (store.pendingReply()) {
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>

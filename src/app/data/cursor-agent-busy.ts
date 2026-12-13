@@ -1,6 +1,9 @@
 import type { ChatMessage } from '../core/models';
 
-/** Thrown when Cursor returns 409 agent_busy (another run is active). */
+/**
+ * Thrown when Cursor returns 409 agent_busy and a steer retry also failed.
+ * LocalEngine normally retries the same prompt with delivery `steer` first.
+ */
 export class CursorAgentBusyError extends Error {
   readonly agentId: string;
   readonly queuedUserMessage?: ChatMessage;
