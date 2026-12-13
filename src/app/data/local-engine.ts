@@ -2188,7 +2188,13 @@ export class LocalEngine {
         intent: 'chat',
       });
     }
-    const agentPrompt = wrapAgentRunPrompt(postMerge.transcript, { baseBranch: source });
+    const resolvedAgentBranch = await resolveDiscoveryAgentBranch({
+      project,
+      cursor: this.cursor,
+      branchHint: project.release_version_branch,
+    });
+    const agentBranch = resolvedAgentBranch.startsWith('cursor/') ? resolvedAgentBranch : undefined;
+    const agentPrompt = wrapAgentRunPrompt(postMerge.transcript, { baseBranch: source, agentBranch });
     if (rootProjectStatus(project) !== 'DOING') {
       applyProjectStatusTransition(project, 'DOING', 'manual');
     }
@@ -2207,6 +2213,90 @@ export class LocalEngine {
     return this.executeReleaseProjectChanges(projectId);
   }
 
+  private async collectProjectReleaseVersionBranchCandidates(
+    project: Project,
+    extra?: { run?: CursorRun; assistantText?: string },
+  ): Promise<string[]> {
+    const candidates = new Set<string>();
+    const stored = project.release_version_branch?.trim();
+    if (stored) candidates.add(stored);
+    if (extra?.assistantText) {
+      const parsed = parseReleaseVersionBranch(extra.assistantText);
+      if (parsed) candidates.add(parsed);
+    }
+    for (const name of branchNamesFromRun(extra?.run)) candidates.add(name);
+    const messages = await this.repo.listProjectMessages(project.project_id);
+    for (const user of [...messages].reverse()) {
+      if (user.role !== 'user' || user.intent !== 'release_version_bump') continue;
+      const assistant = messages.find((message) => message.role === 'assistant' && message.run_id === user.run_id);
+      if (!assistant) continue;
+      const parsed = parseReleaseVersionBranch(assistant.content);
+      if (parsed) candidates.add(parsed);
+    }
+    if (project.cursor_agent_id) {
+      try {
+        const runs = await this.cursor.listRuns(project.cursor_agent_id);
+        for (const summary of runs) {
+          if (!TERMINAL_RUN.has(summary.status)) continue;
+          const run = await this.resolveTerminalRun(project.cursor_agent_id, summary);
+          for (const name of branchNamesFromRun(run)) candidates.add(name);
+          if (project.cursor_agent_id) {
+            const reply = await this.assistantText(project.cursor_agent_id, run);
+            const parsed = parseReleaseVersionBranch(reply);
+            if (parsed) candidates.add(parsed);
+          }
+        }
+      } catch {
+        // ignore Cursor API errors
+      }
+    }
+    return [...candidates];
+  }
+
+  private async resolveProjectReleaseMergeBranch(
+    project: Project,
+    base: string,
+    owner: string,
+    repo: string,
+    token: string,
+    extra?: { run?: CursorRun; assistantText?: string },
+  ): Promise<string> {
+    const candidates = await this.collectProjectReleaseVersionBranchCandidates(project, extra);
+    const cursorPreferred = candidates.find((name) => name.startsWith('cursor/'));
+    const stored = project.release_version_branch?.trim();
+    const preferred = cursorPreferred ?? stored ?? candidates.find((name) => name.startsWith('release/'));
+
+    if (stored) {
+      const measured = await measureBranchAhead(owner, repo, base, stored, token);
+      if (measured.aheadBy > 0) return stored;
+    }
+
+    const picked = await pickTaskAgentBranch({
+      branchNames: candidates,
+      preferred,
+      owner,
+      repo,
+      base,
+      token,
+    });
+    if (!picked?.branch) {
+      throw new Error('No version branch is recorded for this project. Wait for the agent response.');
+    }
+    if (picked.aheadBy <= 0) {
+      const measured = await measureBranchAhead(owner, repo, base, picked.branch, token);
+      throw new Error(formatBranchAheadError({
+        headLabel: picked.branch,
+        base,
+        owner,
+        repo,
+        aheadBy: measured.aheadBy,
+        behindBy: measured.behindBy,
+        status: measured.status,
+      }));
+    }
+    return picked.branch;
+  }
+
   async approveProjectRelease(projectId: string): Promise<Project> {
     const project = await this.requireProject(projectId);
     if (project.parent_task_id || project.parent_project_id) {
@@ -2218,27 +2308,7 @@ export class LocalEngine {
     const token = requireProjectGithubPat(project);
     const { owner, repo } = repoSlugFromProject(project);
     const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    let head = project.release_version_branch?.trim();
-    if (!head && project.cursor_agent_id) {
-      const runs = await this.cursor.listRuns(project.cursor_agent_id);
-      for (const summary of runs) {
-        if (!TERMINAL_RUN.has(summary.status)) continue;
-        const run = await this.resolveTerminalRun(project.cursor_agent_id, summary);
-        const picked = await pickTaskAgentBranch({
-          branchNames: branchNamesFromRun(run),
-          preferred: head,
-          owner,
-          repo,
-          base,
-          token,
-        });
-        if (picked?.branch && picked.aheadBy > 0) {
-          head = picked.branch;
-          break;
-        }
-      }
-    }
-    if (!head) throw new Error('No version branch is recorded for this project. Wait for the agent response.');
+    const head = await this.resolveProjectReleaseMergeBranch(project, base, owner, repo, token);
     const pull = await createPullRequest({
       owner,
       repo,
@@ -2363,22 +2433,27 @@ export class LocalEngine {
       const token = project.github_pat?.trim();
       const slug = projectRepoSlug(project);
       const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-      const branchNames = branchNamesFromRun(run);
-      let branch = parseReleaseVersionBranch(await this.assistantText(project.cursor_agent_id!, run));
+      const reply = await this.assistantText(project.cursor_agent_id!, run);
       if (token && slug) {
-        const picked = await pickTaskAgentBranch({
-          branchNames: branch ? [branch, ...branchNames] : branchNames,
-          preferred: branch ?? project.release_version_branch,
-          owner: slug.owner,
-          repo: slug.repo,
-          base,
-          token,
-        });
-        if (picked?.branch) branch = picked.branch;
-      } else if (!branch && branchNames.length > 0) {
-        branch = branchNames[branchNames.length - 1];
+        try {
+          project.release_version_branch = await this.resolveProjectReleaseMergeBranch(
+            project,
+            base,
+            slug.owner,
+            slug.repo,
+            token,
+            { run, assistantText: reply },
+          );
+        } catch {
+          const parsed = parseReleaseVersionBranch(reply);
+          if (parsed) project.release_version_branch = parsed;
+        }
+      } else {
+        const branchNames = branchNamesFromRun(run);
+        const parsed = parseReleaseVersionBranch(reply);
+        const branch = parsed ?? branchNames.at(-1);
+        if (branch) project.release_version_branch = branch;
       }
-      if (branch) project.release_version_branch = branch;
     }
     applyProjectStatusTransition(project, 'REVIEW', 'agent_finished');
     project.updated_at = this.now();

@@ -963,6 +963,73 @@ describe('LocalEngine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('approves project release via cursor branch when stored release branch is stale', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.listRuns = async () => [{
+      id: 'run-version',
+      agentId: 'agent-1',
+      status: 'FINISHED',
+    }];
+    client.getRun = async () => ({
+      id: 'run-version',
+      agentId: 'agent-1',
+      status: 'FINISHED',
+      git: { branches: [{ branch: 'cursor/mindmap-task-interactions-3ef6' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'release/1.0.80',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'develop',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/compare/') && target.includes('release/1.0.80')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          behind_by: 4,
+          status: 'behind',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (target.includes('/compare/') && target.includes('cursor/mindmap-task-interactions-3ef6')) {
+        return new Response(JSON.stringify({
+          ahead_by: 1,
+          behind_by: 0,
+          status: 'ahead',
+          commits: [{ sha: 'abc', commit: { message: 'bump' } }],
+        }), { status: 200 });
+      }
+      if (target.includes('/pulls') && init?.method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string };
+        expect(body.head).toBe('cursor/mindmap-task-interactions-3ef6');
+        return new Response(JSON.stringify({ number: 99, html_url: 'https://github.com/pr/99' }), { status: 201 });
+      }
+      if (target.includes('/merge')) {
+        return new Response(JSON.stringify({ merged: true }), { status: 200 });
+      }
+      if (target.includes('/pulls?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const updated = await engine.approveProjectRelease('p1');
+    expect(updated.status).toBe('DONE');
+    expect(updated.release_version_branch).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it('moves a DOING root project to REVIEW after a normal agent run', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
