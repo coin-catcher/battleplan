@@ -8,6 +8,8 @@ import {
   newGraphOrchestrationRun,
   isOrchestrationDispatchCandidate,
   orchestrationDispatchBatch,
+  orchestrationExecutableTasks,
+  orchestrationTaskBriefAllowsDispatch,
   orchestrationRunAcceptsControl,
   orchestrationScopeTaskIds,
   planExecutionWaves,
@@ -90,15 +92,26 @@ describe('graph-orchestration', () => {
     expect(orchestrationDispatchBatch([doing, ready], [], run)).toEqual([]);
   });
 
-  it('prioritizes the play root task when it is ready to start', () => {
-    const root = task({ task_id: 'root', title: 'Root', initial_prompt: 'go', order: 99 });
-    const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go', order: 0 });
-    const edges: TaskGraphEdge[] = [
-      { edge_id: 't', from_task_id: 'root', to_task_id: 'child', kind: 'tree' },
-    ];
-    const run = newGraphOrchestrationRun('root', 'run-1', '2020-01-01T00:00:00.000Z');
-    const batch = orchestrationDispatchBatch([root, child], edges, run);
-    expect(batch.map((item) => item.task_id)).toEqual(['root']);
+  it('chooses the next task by order then title among executable tasks', () => {
+    const first = task({ task_id: 'first', title: 'Zebra', initial_prompt: 'go', order: 1 });
+    const second = task({ task_id: 'second', title: 'Alpha', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([first, second], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['first']);
+  });
+
+  it('skips tasks with incomplete saved briefs', () => {
+    const incomplete = task({
+      task_id: 'bad',
+      title: 'Bad',
+      initial_prompt: 'go',
+      order: 0,
+      brief: { goal: 'only goal filled', scope: '', context: '', acceptance: '', verify: '', timebox: '', forbidden: '', report: '', standing: '' },
+    });
+    const ready = task({ task_id: 'ok', title: 'Ok', initial_prompt: 'go', order: 1 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationTaskBriefAllowsDispatch(incomplete)).toBe(false);
+    expect(orchestrationExecutableTasks([incomplete, ready], [], run).map((t) => t.task_id)).toEqual(['ok']);
   });
 
   it('finds terminal nodes in scope', () => {

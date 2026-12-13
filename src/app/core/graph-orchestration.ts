@@ -4,6 +4,7 @@ import type { ProjectTask } from './models';
 import type { TaskGraphEdge } from './task-graph';
 import { edgeBlocksExecution, incomingEdges, outgoingEdges, prerequisitesMet } from './task-graph';
 import { isDispatchableNodeKind } from './task-node-kind';
+import { validateTaskBrief } from './task-brief';
 
 export const GRAPH_ORCHESTRATION_STATUSES = [
   'idle',
@@ -115,6 +116,22 @@ export function prerequisitesMetForOrchestration(
   return true;
 }
 
+/** Plan dependencies (task_graph_edges, synced with task brief / links) block dispatch when unsatisfied. */
+export function orchestrationPlanDependenciesMet(
+  task: ProjectTask,
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+  run: GraphOrchestrationRunState,
+): boolean {
+  return prerequisitesMetForOrchestration(task, tasks, edges, run);
+}
+
+/** Saved brief with missing required fields cannot be auto-dispatched (matches execute gating). */
+export function orchestrationTaskBriefAllowsDispatch(task: ProjectTask): boolean {
+  if (!task.brief) return true;
+  return validateTaskBrief(task.brief).length === 0;
+}
+
 export function isOrchestrationDispatchCandidate(
   task: ProjectTask,
   tasks: ProjectTask[],
@@ -125,31 +142,19 @@ export function isOrchestrationDispatchCandidate(
   if (task.status !== 'TODO') return false;
   if (task.output_type === 'subproject') return false;
   if (!isDispatchableNodeKind(task.node_kind)) return false;
-  if (!prerequisitesMetForOrchestration(task, tasks, edges, run)) return false;
+  if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) return false;
+  if (!orchestrationTaskBriefAllowsDispatch(task)) return false;
   return true;
 }
 
-function orchestrationDispatchOrder(a: ProjectTask, b: ProjectTask): number {
+export function compareOrchestrationDispatchOrder(a: ProjectTask, b: ProjectTask): number {
   return (a.order ?? 0) - (b.order ?? 0)
     || a.title.localeCompare(b.title)
     || a.task_id.localeCompare(b.task_id);
 }
 
-/** One Cursor agent interaction per orchestration step (play root first when applicable). */
-function pickSingleOrchestrationDispatch(
-  candidates: ProjectTask[],
-  run: GraphOrchestrationRunState,
-): ProjectTask[] {
-  if (candidates.length === 0) return [];
-  if (run.root_task_id && !run.descendants_only) {
-    const root = candidates.find((task) => task.task_id === run.root_task_id);
-    if (root) return [root];
-  }
-  const sorted = [...candidates].sort(orchestrationDispatchOrder);
-  return [sorted[0]!];
-}
-
-export function orchestrationDispatchBatch(
+/** Scoped tasks that can execute now (dependencies satisfied, not paused, serial sibling rules). */
+export function orchestrationExecutableTasks(
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
@@ -161,8 +166,19 @@ export function orchestrationDispatchBatch(
     (task) => isOrchestrationDispatchCandidate(task, tasks, edges, run)
       && !run.paused_task_ids.includes(task.task_id),
   );
-  const batch = independentBatch(ready, tasks);
-  return pickSingleOrchestrationDispatch(batch, run);
+  return independentBatch(ready, tasks);
+}
+
+/** One Cursor agent interaction per advance: lowest `order`, then title. */
+export function orchestrationDispatchBatch(
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+  run: GraphOrchestrationRunState,
+): ProjectTask[] {
+  const executable = orchestrationExecutableTasks(tasks, edges, run);
+  if (executable.length === 0) return [];
+  const sorted = [...executable].sort(compareOrchestrationDispatchOrder);
+  return [sorted[0]!];
 }
 
 export function terminalTaskIds(
