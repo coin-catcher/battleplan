@@ -939,6 +939,22 @@
                           }
                         </select>
                       </label>
+                      @if (task.cursor_agent_id || taskCursorChatLink.trim()) {
+                        <label class="field task-meta-field task-cursor-link-field">
+                          <span>Cursor agent URL</span>
+                          <input
+                            [(ngModel)]="taskCursorChatLink"
+                            [name]="'taskCursorChatLink-' + task.task_id"
+                            type="url"
+                            spellcheck="false"
+                            placeholder="https://cursor.com/agents/…"
+                            (focus)="onTaskFieldFocus()"
+                            (blur)="onEditorFieldBlur()"
+                          />
+                        </label>
+                      } @else {
+                        <p class="task-meta-hint task-cursor-link-hint">Execute task to create a Cursor agent.</p>
+                      }
                     }
                     @if (task.output_type === 'subproject') {
                       <span class="task-meta-hint">Subproject (no agent)</span>

@@ -2172,6 +2172,7 @@ export class BattleplanStore {
     sibling_dependencies: string[];
     research_agent_id?: string;
     code_agent_id?: string;
+    cursor_chat_link?: string;
     brief?: import('../core/task-brief').TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<void> {

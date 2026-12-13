@@ -255,6 +255,7 @@ export class AppComponent implements OnInit {
   mindmapTheme: MindmapThemeId = 'dark';
   taskResearchAgentId = '';
   taskCodeAgentId = '';
+  taskCursorChatLink = '';
   chatDraft = '';
   taskTitle = '';
   taskInitialPrompt = '';
@@ -561,6 +562,7 @@ export class AppComponent implements OnInit {
       this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
       this.taskResearchAgentId = task.research_agent_id ?? '';
       this.taskCodeAgentId = task.code_agent_id ?? '';
+      this.taskCursorChatLink = taskCursorChatLinkForTask(task);
       const project = this.store.project();
       const briefInput = {
         title: task.title,
@@ -970,6 +972,7 @@ export class AppComponent implements OnInit {
         repo_path: this.taskRepoPath,
         brief: this.taskBriefForm,
         execute_config: this.taskExecuteConfigPatch(),
+        cursor_chat_link: this.taskCursorChatLink,
       }));
       if (!this.store.error()) {
         this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
@@ -2763,6 +2766,7 @@ export class AppComponent implements OnInit {
       repo_path: this.taskRepoPath,
       brief: this.taskBriefForm,
       execute_config: this.taskExecuteConfigPatch(),
+      cursor_chat_link: this.taskCursorChatLink,
     }));
     if (!this.store.error()) {
       this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
@@ -3020,6 +3024,14 @@ export class AppComponent implements OnInit {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
     return target.isContentEditable;
   }
+}
+
+function taskCursorChatLinkForTask(task: ProjectTask): string {
+  const link = task.cursor_chat_link?.trim();
+  if (link) return link;
+  const agentId = task.cursor_agent_id?.trim();
+  if (agentId) return `https://cursor.com/agents/${agentId}`;
+  return '';
 }
 
 function clampZoom(value: number): number {
