@@ -407,6 +407,10 @@ export class BattleplanApi {
   saveProjectUiState(projectId: string, state: ProjectWorkspaceUiState): Promise<void> {
     return this.repository.saveProjectUiState(projectId, state);
   }
+
+  agentHasQueuedCursorRuns(agentId: string): boolean {
+    return this.engine.agentHasQueuedCursorRuns(agentId);
+  }
 }
 
 export type AgentEditorSaveInput = {

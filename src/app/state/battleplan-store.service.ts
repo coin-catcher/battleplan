@@ -112,9 +112,10 @@ import {
 import type { MindmapViewState, ProjectWorkspaceUiState } from '../core/project-ui-state';
 import type { MindmapLinkRef } from '../core/link-relocation';
 import { mindmapViewFromProjectUiState, projectWorkspaceUiFromMindmap } from '../core/project-ui-state';
-import { agentTurnMayCompleteWorkflow } from '../core/agent-run-completion';
+import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from '../core/agent-run-completion';
 import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/agent-run-response';
 import { AgentCommunicationsService } from './agent-communications.service';
+import { isCursorAgentBusyError } from '../data/cursor-agent-busy';
 import {
   isOrchestrationRunActive,
   orchestrationRunLabel,
@@ -200,7 +201,9 @@ export class BattleplanStore {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly busy = signal(false);
-  readonly pendingReply = signal(false);
+  /** Cursor chat wait UI: idle | waiting on agent | queued behind agent_busy. */
+  readonly chatAgentWaitMode = signal<'idle' | 'waiting' | 'busy'>('idle');
+  readonly pendingReply = computed(() => this.chatAgentWaitMode() !== 'idle');
   readonly editorLoading = signal(false);
   readonly chatAgentSyncing = signal(false);
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
@@ -650,11 +653,9 @@ export class BattleplanStore {
     return this.agents().find((agent) => agent.agent_id === selection.agentId) ?? null;
   });
 
-  private foregroundWatchGeneration = 0;
   private editorLoadGeneration = 0;
   private panelRefreshGeneration = 0;
   private orchestrationRefreshGeneration = 0;
-  private foregroundWatchTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly tabSnapshots = new Map<string, ProjectTabSnapshot>();
   private readonly taskChatCache = new Map<string, { messages: ChatMessage[]; artifacts: ChatArtifact[]; task: ProjectTask }>();
   async loadProjects(): Promise<ProjectTabRestore | null> {
@@ -1330,15 +1331,32 @@ export class BattleplanStore {
     const projectId = this.projectId();
     if (!projectId) return;
     let runId: string | undefined;
+    let cursorQueued = false;
+    this.chatAgentWaitMode.set('waiting');
     await this.run(async () => {
-      const sent = await this.api.sendProjectMessage(projectId, message);
-      runId = sent.run_id;
-      this.rememberMessage(sent);
-      await this.reloadProjects();
+      try {
+        const sent = await this.api.sendProjectMessage(projectId, message);
+        runId = sent.run_id;
+        this.rememberMessage(sent);
+        await this.reloadProjects();
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) {
+          if (error.queuedUserMessage) this.rememberMessage(error.queuedUserMessage);
+          cursorQueued = true;
+          return;
+        }
+        throw error;
+      }
     });
+    if (cursorQueued) {
+      this.chatAgentWaitMode.set('busy');
+      this.agentComms.ensureProjectWatch(projectId);
+      return;
+    }
     if (runId && !this.error()) {
-      await this.syncProjectUserRun(projectId, runId);
-      void this.watchProject(projectId, runId);
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
     }
   }
 
@@ -2194,9 +2212,9 @@ export class BattleplanStore {
       return;
     }
     if (runId) {
-      await this.syncTaskUserRun(taskId, runId);
-      void this.watchTask(taskId, runId).finally(() => this.syncDoingBackgroundWatches());
+      this.chatAgentWaitMode.set('waiting');
       this.agentComms.ensureTaskWatch(taskId);
+      this.syncDoingBackgroundWatches();
     }
   }
 
@@ -2322,8 +2340,8 @@ export class BattleplanStore {
       this.applyConversation(await this.api.listProjectMessages(editor.project_id));
     });
     if (runId && !this.error()) {
-      await this.syncProjectUserRun(projectId, runId);
-      void this.watchProject(projectId, runId);
+      this.chatAgentWaitMode.set('waiting');
+      this.agentComms.ensureProjectWatch(projectId);
       const task = this.selectedTask();
       if (task?.output_type === 'subproject') this.agentComms.ensureTaskWatch(task.task_id);
     }
@@ -2362,12 +2380,23 @@ export class BattleplanStore {
     this.clearTaskPanelError(taskId);
     this.patchTaskStatus(taskId, 'DOING');
     this.agentComms.registerPendingReply(taskId);
+    this.chatAgentWaitMode.set('waiting');
     let runId: string | undefined;
     let watchProjectId: string | undefined;
+    let cursorQueued = false;
     await this.run(async () => {
-      const sent = await this.api.sendTaskMessage(taskId, message);
-      runId = sent.run_id;
-      this.rememberMessage(sent);
+      try {
+        const sent = await this.api.sendTaskMessage(taskId, message);
+        runId = sent.run_id;
+        this.rememberMessage(sent);
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) {
+          if (error.queuedUserMessage) this.rememberMessage(error.queuedUserMessage);
+          cursorQueued = true;
+          return;
+        }
+        throw error;
+      }
       if (task.output_type === 'subproject' && task.subproject_id) {
         watchProjectId = task.subproject_id;
         await this.reloadTasks();
@@ -2376,33 +2405,36 @@ export class BattleplanStore {
         this.applyTaskConversation(await this.api.listTaskMessages(taskId, { syncAgent: false }));
       }
     });
+    if (cursorQueued) {
+      this.chatAgentWaitMode.set('busy');
+      this.agentComms.ensureTaskWatch(taskId);
+      if (watchProjectId) this.agentComms.ensureProjectWatch(watchProjectId);
+      this.syncDoingBackgroundWatches();
+      return;
+    }
     if (this.error()) {
       this.adoptGlobalErrorAsTaskPanel(taskId);
       this.patchTaskStatus(taskId, 'REVIEW');
+      this.chatAgentWaitMode.set('idle');
       this.syncDoingBackgroundWatches();
       return;
     }
     if (runId) {
       if (watchProjectId) {
-        await this.syncProjectUserRun(watchProjectId, runId);
-        void this.watchProject(watchProjectId, runId);
+        this.agentComms.ensureProjectWatch(watchProjectId);
         this.agentComms.ensureTaskWatch(taskId);
       } else {
-        await this.syncTaskUserRun(taskId, runId);
         if (this.generateTasksSessionFor(taskId)) {
-          await this.watchTask(taskId, runId);
+          await this.waitForTaskAgentTurn(taskId, runId);
           await this.run(async () => {
             this.applyTaskConversation(await this.api.listTaskMessages(taskId));
           });
           await this.tryImportDiscoveryJson(task.project_id, taskId, runId);
-        } else {
-          void this.watchTask(taskId, runId).finally(() => this.syncDoingBackgroundWatches());
         }
         this.agentComms.ensureTaskWatch(taskId);
       }
     } else {
-      // Synchronous agent replies (e.g. library research) finish in the same request.
-      this.syncDoingBackgroundWatches();
+      this.chatAgentWaitMode.set('idle');
     }
     this.syncDoingBackgroundWatches();
   }
@@ -2509,57 +2541,21 @@ export class BattleplanStore {
   }
 
   private continueProjectWatch(projectId: string): void {
-    const runId = unansweredRun(this.messages());
-    if (runId) void this.watchProject(projectId, runId);
+    this.agentComms.ensureProjectWatch(projectId);
+    const agentId = this.projects().find((item) => item.project_id === projectId)?.cursor_agent_id;
+    if (agentId && this.api.agentHasQueuedCursorRuns(agentId)) {
+      this.chatAgentWaitMode.set('busy');
+    } else if (unansweredRun(this.messages())) {
+      this.chatAgentWaitMode.set('waiting');
+    }
   }
 
   private continueTaskWatch(taskId: string): void {
-    const runId = unansweredRunForTask(this.messages(), taskId);
-    if (runId) void this.watchTask(taskId, runId);
-  }
-
-  private syncProjectUserRun(projectId: string, runId: string): Promise<void> {
-    return this.pollSync(async () => {
-      if (!this.watchingProjectChat(projectId)) return true;
-      const page = await this.api.listProjectMessages(projectId);
-      if (!this.watchingProjectChat(projectId)) return true;
-      this.applyConversation(page);
-      return hasUserRun(page.messages, runId);
-    });
-  }
-
-  private syncTaskUserRun(taskId: string, runId: string): Promise<void> {
-    return this.pollSync(async () => {
-      const selection = this.selection();
-      if (!this.watchingTaskChat(taskId, selection)) return true;
-      const result = await this.api.listTaskMessages(taskId);
-      const current = this.selection();
-      if (!this.watchingTaskChat(taskId, current)) return true;
-      this.applyTaskConversation(result);
-      return hasUserRun(result.messages, runId);
-    });
-  }
-
-  private pollSync(load: () => Promise<boolean>): Promise<void> {
-    return new Promise((resolve) => {
-      const tick = (attempt: number) => {
-        void (async () => {
-          let done = false;
-          try {
-            done = await load();
-          } catch {
-            resolve();
-            return;
-          }
-          if (done || attempt + 1 >= POLL_ATTEMPTS) {
-            resolve();
-            return;
-          }
-          setTimeout(() => tick(attempt + 1), POLL_INTERVAL_MS);
-        })();
-      };
-      tick(0);
-    });
+    this.agentComms.ensureTaskWatch(taskId);
+    const task = this.tasks().find((item) => item.task_id === taskId);
+    if (task) {
+      this.syncChatAgentWaitForTask(task, this.messages());
+    }
   }
 
   private subprojectCursorAgentId(subprojectId: string): string | undefined {
@@ -2696,10 +2692,8 @@ export class BattleplanStore {
       return;
     }
     if (runId) {
-      if (this.watchingProjectChat(projectId)) {
-        await this.syncProjectUserRun(projectId, runId);
-        void this.watchProject(projectId, runId);
-      }
+      this.chatAgentWaitMode.set('waiting');
+      this.agentComms.ensureProjectWatch(projectId);
     }
     this.syncDoingBackgroundWatches();
   }
@@ -2735,14 +2729,10 @@ export class BattleplanStore {
     });
   }
 
-  private watchProject(projectId: string, runId: string): Promise<void> {
-    return this.poll(async (generation) => {
-      if (!this.stillWatching(generation) || !this.watchingProjectChat(projectId)) return true;
-      const page = await this.api.listProjectMessages(projectId);
-      if (!this.stillWatching(generation) || !this.watchingProjectChat(projectId)) return true;
-      this.applyConversation(page);
-      return hasAssistant(page.messages, runId);
-    });
+  private watchProject(projectId: string, _runId: string): Promise<void> {
+    this.agentComms.ensureProjectWatch(projectId);
+    this.chatAgentWaitMode.set('waiting');
+    return Promise.resolve();
   }
 
   private watchingTaskChat(taskId: string, selection: Selection): boolean {
@@ -2760,73 +2750,14 @@ export class BattleplanStore {
     return false;
   }
 
-  private watchTask(taskId: string, runId: string): Promise<void> {
-    return this.poll(async (generation) => {
-      const selection = this.selection();
-      if (!this.stillWatching(generation) || !this.watchingTaskChat(taskId, selection)) return true;
-      const result = await this.api.listTaskMessages(taskId);
-      const current = this.selection();
-      if (!this.stillWatching(generation) || !this.watchingTaskChat(taskId, current)) return true;
-      this.applyTaskConversation(result);
-      await this.refreshOutput(result.task);
-      return hasAssistant(result.messages, runId, result.latestAgentRun);
-    });
-  }
-
-  private poll(load: (generation: number) => Promise<boolean>): Promise<void> {
-    this.stopWatch();
-    const generation = ++this.foregroundWatchGeneration;
-    this.pendingReply.set(true);
-    return new Promise((resolve) => {
-      const finish = (done: boolean, timedOut: boolean) => {
-        if (generation !== this.foregroundWatchGeneration) {
-          resolve();
-          return;
-        }
-        this.pendingReply.set(false);
-        if (timedOut && !done) this.notice.set('Still waiting for Cursor. Reopen the chat to check again.');
-        resolve();
-      };
-      const tick = (attempt: number) => {
-        void (async () => {
-          if (!this.stillWatching(generation)) {
-            resolve();
-            return;
-          }
-          let done = false;
-          try {
-            done = await load(generation);
-          } catch (error) {
-            if (!this.stillWatching(generation)) {
-              resolve();
-              return;
-            }
-            this.error.set(error instanceof Error ? error.message : 'Request failed.');
-          }
-          if (!this.stillWatching(generation)) {
-            resolve();
-            return;
-          }
-          if (done || attempt + 1 >= POLL_ATTEMPTS) {
-            finish(done, !done);
-            return;
-          }
-          this.foregroundWatchTimer = setTimeout(() => tick(attempt + 1), POLL_INTERVAL_MS);
-        })();
-      };
-      tick(0);
-    });
-  }
-
-  private stillWatching(generation: number): boolean {
-    return generation === this.foregroundWatchGeneration;
+  private watchTask(taskId: string, _runId: string): Promise<void> {
+    this.agentComms.ensureTaskWatch(taskId);
+    this.chatAgentWaitMode.set('waiting');
+    return Promise.resolve();
   }
 
   private stopWatch(): void {
-    this.foregroundWatchGeneration += 1;
-    if (this.foregroundWatchTimer) clearTimeout(this.foregroundWatchTimer);
-    this.foregroundWatchTimer = undefined;
-    this.pendingReply.set(false);
+    this.chatAgentWaitMode.set('idle');
   }
 
   private applyConversation(page: ConversationPage): void {
@@ -2871,7 +2802,42 @@ export class BattleplanStore {
     if (this.watchingTaskChat(taskId, this.selection())) {
       this.messages.set(result.messages);
       this.artifacts.set(result.artifacts ?? []);
+      this.syncChatAgentWaitForTask(result.task, result.messages, result.latestAgentRun);
     }
+  }
+
+  private syncChatAgentWaitForTask(
+    task: ProjectTask,
+    messages: ChatMessage[],
+    latestAgentRun?: AgentRunTextSource,
+  ): void {
+    const agentId = task.cursor_agent_id;
+    if (agentId && this.api.agentHasQueuedCursorRuns(agentId)) {
+      this.chatAgentWaitMode.set('busy');
+      return;
+    }
+    if (task.latest_run_id && taskTurnAwaitingCompletion(messages, task.task_id, task.latest_run_id, latestAgentRun)) {
+      this.chatAgentWaitMode.set('waiting');
+      return;
+    }
+    this.chatAgentWaitMode.set('idle');
+  }
+
+  private waitForTaskAgentTurn(taskId: string, runId: string): Promise<void> {
+    this.agentComms.ensureTaskWatch(taskId);
+    return new Promise((resolve) => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        unsub();
+        resolve();
+      };
+      const unsub = this.agentComms.observeTask(taskId, (update) => {
+        if (hasAssistant(update.messages, runId, update.latestAgentRun)) done();
+      });
+      setTimeout(done, POLL_ATTEMPTS * POLL_INTERVAL_MS);
+    });
   }
 
   private rememberMessage(message: ChatMessage): void {

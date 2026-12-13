@@ -132,14 +132,6 @@ export function isWorkflowTerminalAgentReply(content: string, run?: AgentRunText
   const result = run?.result?.trim() ?? '';
   const body = (result || content).trim();
 
-<<<<<<< HEAD
-=======
-  const runStatus = (run?.status ?? '').trim().toUpperCase();
-  if (isTerminalAgentRunStatus(runStatus)) {
-    return true;
-  }
-
->>>>>>> origin/develop
   if (looksLikeInterimAcknowledgment(body)) return false;
   if (looksLikeGrillingAwaitingHuman(body)) return false;
 

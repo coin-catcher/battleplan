@@ -1,4 +1,5 @@
 import { scheduleCursorGetRun } from '../core/cursor-get-run-scheduler';
+import { CursorAgentBusyError, isCursorAgentBusyMessage } from './cursor-agent-busy';
 
 export interface CursorAgent {
   id: string;
@@ -82,6 +83,11 @@ function mapAgent(value: unknown): CursorAgent {
     url: String(record['url'] ?? ''),
     latestRunId: typeof record['latestRunId'] === 'string' ? record['latestRunId'] : undefined,
   };
+}
+
+function extractAgentIdFromPath(path: string): string | undefined {
+  const match = path.match(/\/v1\/agents\/([^/]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 }
 
 function mapRun(value: unknown): CursorRun {
@@ -260,6 +266,10 @@ export class BrowserCursor implements CursorClient {
       const message = typeof record['message'] === 'string' && record['message']
         ? record['message']
         : text || response.statusText;
+      if (response.status === 409 || isCursorAgentBusyMessage(message)) {
+        const agentId = extractAgentIdFromPath(path);
+        throw new CursorAgentBusyError(agentId ?? 'unknown', message);
+      }
       throw new Error(`Cursor API error: ${message}`);
     }
     return parsed as T;

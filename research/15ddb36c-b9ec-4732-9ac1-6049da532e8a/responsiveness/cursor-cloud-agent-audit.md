@@ -74,8 +74,8 @@ Public Cloud Agents API (beta):
 | P0 | Import active run transcript on sync (`importActiveRunTranscript`) | **Implemented** |
 | P0 | Tighten `isWorkflowTerminalAgentReply` (no FINISHED blanket; grilling guard) | **Implemented** |
 | P1 | Grow assistant text in cache (`shouldReplaceAssistantText`) | **Implemented** |
-| P1 | Handle **409 agent_busy** + optional `delivery: "steer"` on follow-up sends | **Not implemented** |
-| P2 | Consolidate foreground watch into AgentService; drop global-only `pendingReply` | **Not implemented** |
+| P1 | Handle **409 agent_busy** — queue user message, show **Cursor Busy...waiting** | **Implemented** |
+| P2 | Consolidate foreground watch into AgentService; `chatAgentWaitMode` | **Implemented** |
 | P2 | Subscribe to agent-level SSE for coordinator multi-turn | **Not implemented** |
 | P3 | Provider matrix doc (Cursor shipped, others via same AgentService API) | Research pending |
 
