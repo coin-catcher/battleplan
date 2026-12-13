@@ -67,7 +67,9 @@ export class BattleplanApi {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    project_working_branch?: string;
     release_post_merge_prompt?: string;
+    prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
   }): Promise<Project> {
@@ -229,6 +231,10 @@ export class BattleplanApi {
     return this.engine.listProjectMessages(projectId, options);
   }
 
+  getProjectContext(projectId: string): Promise<import('../core/project-context').ProjectContextBundle> {
+    return this.engine.getProjectContext(projectId);
+  }
+
   listPendingChanges(projectId: string): Promise<PendingChange[]> {
     return this.engine.listPendingChanges(projectId);
   }
@@ -243,6 +249,14 @@ export class BattleplanApi {
 
   savePendingChanges(projectId: string, changes: PendingChange[]): Promise<void> {
     return this.engine.savePendingChanges(projectId, changes);
+  }
+
+  recomputePendingChanges(projectId: string, context?: {
+    tasks: ProjectTask[];
+    codeOutputs: Record<string, TaskCodeOutput | null>;
+    researchOutputs: Record<string, TaskResearchOutput | null>;
+  }): Promise<PendingChange[]> {
+    return this.engine.recomputePendingChanges(projectId, context);
   }
 
   syncPendingChanges(projectId: string, input: {

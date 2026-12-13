@@ -8,6 +8,8 @@ import {
   newGraphOrchestrationRun,
   isOrchestrationDispatchCandidate,
   orchestrationDispatchBatch,
+  orchestrationExecutableTasks,
+  orchestrationTaskBriefAllowsDispatch,
   orchestrationRunAcceptsControl,
   orchestrationScopeTaskIds,
   planExecutionWaves,
@@ -65,6 +67,14 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationDispatchCandidate(a, [a], [], run)).toBe(true);
   });
 
+  it('dispatches at most one ready task per advance (serial Cursor interaction)', () => {
+    const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go', order: 1 });
+    const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([a, b], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
   it('dispatches ready parallel tasks respecting pause list', () => {
     const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go' });
     const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
@@ -73,6 +83,42 @@ describe('graph-orchestration', () => {
     run.paused_task_ids = ['b'];
     const batch = orchestrationDispatchBatch([a, b], edges, run);
     expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
+  it('does not dispatch while a scoped task is in flight with the agent', () => {
+    const doing = task({ task_id: 'a', title: 'A', status: 'DOING', cursor_agent_id: 'agent-1' });
+    const ready = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationDispatchBatch([doing, ready], [], run)).toEqual([]);
+  });
+
+  it('chooses the next task by order then title among executable tasks', () => {
+    const first = task({ task_id: 'first', title: 'Zebra', initial_prompt: 'go', order: 1 });
+    const second = task({ task_id: 'second', title: 'Alpha', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([first, second], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['first']);
+  });
+
+  it('allows TODO tasks without a Cursor agent when they have an execute prompt', () => {
+    const fresh = task({ task_id: 'fresh', title: 'Fresh', initial_prompt: 'Start', order: 0 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(isOrchestrationDispatchCandidate(fresh, [fresh], [], run)).toBe(true);
+    expect(fresh.cursor_agent_id).toBeUndefined();
+  });
+
+  it('skips tasks with incomplete saved briefs', () => {
+    const incomplete = task({
+      task_id: 'bad',
+      title: 'Bad',
+      initial_prompt: 'go',
+      order: 0,
+      brief: { goal: 'only goal filled', scope: '', context: '', acceptance: '', verify: '', timebox: '', forbidden: '', report: '', standing: '' },
+    });
+    const ready = task({ task_id: 'ok', title: 'Ok', initial_prompt: 'go', order: 1 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationTaskBriefAllowsDispatch(incomplete)).toBe(false);
+    expect(orchestrationExecutableTasks([incomplete, ready], [], run).map((t) => t.task_id)).toEqual(['ok']);
   });
 
   it('finds terminal nodes in scope', () => {

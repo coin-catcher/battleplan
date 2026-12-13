@@ -713,6 +713,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   margin: 0;
   font-size: 0.95rem;
 }
+.pending-changes-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 .pending-changes-filters {
   display: flex;
   align-items: flex-end;
@@ -1230,6 +1236,71 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .task-panel-error p {
   margin: 0;
   flex: 1 1 12rem;
+}
+
+.project-page-header {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -22px;
+  padding: 8px 22px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.project-page-tabs {
+  margin: 0;
+}
+
+.project-settings-panel {
+  flex: none;
+  display: grid;
+  gap: 12px;
+  padding: 12px 0 0;
+  max-height: min(45vh, 420px);
+  overflow: auto;
+}
+
+.project-prompts-panel .field {
+  margin-bottom: 4px;
+}
+
+.project-placeholder-panel {
+  padding: 16px 0;
+}
+
+.project-chat-chrome {
+  display: grid;
+  grid-template-columns: 1fr minmax(8rem, 11rem);
+  gap: 12px;
+  flex: none;
+}
+
+.task-analyze-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field-bg);
+  font-size: 0.9rem;
+}
+
+.task-analyze-indicator strong {
+  margin-right: 4px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.task-analyze-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 0 12px;
 }
 
 .task-page-header {

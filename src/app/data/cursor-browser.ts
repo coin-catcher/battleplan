@@ -174,9 +174,10 @@ export class BrowserCursor implements CursorClient {
     apiKey?: string;
     delivery?: 'steer';
   }): Promise<CursorRun> {
-    const body: Record<string, unknown> = { prompt: { text: input.text } };
-    if (input.mode) body['mode'] = input.mode;
-    if (input.delivery) body['delivery'] = input.delivery;
+    const body: Record<string, unknown> = input.delivery === 'steer'
+      ? { prompt: { text: input.text }, delivery: 'steer' }
+      : { prompt: { text: input.text } };
+    if (input.delivery !== 'steer' && input.mode) body['mode'] = input.mode;
     const payload = await this.request<Record<string, unknown>>(
       'POST',
       `/v1/agents/${encodeURIComponent(agentId)}/runs`,

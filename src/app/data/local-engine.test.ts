@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
+import { newGraphOrchestrationRun } from '../core/graph-orchestration';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
 import { LocalEngine } from './local-engine';
@@ -12,6 +13,7 @@ class MemoryRepository implements BattleplanRepository {
   research = new Map<string, TaskResearchOutput>();
   messages: ChatMessage[] = [];
   artifacts: ChatArtifact[] = [];
+  pending = new Map<string, import('../core/models').PendingChange[]>();
 
   async saveProject(project: Project): Promise<void> { this.projects.set(project.project_id, { ...project }); }
   async getProject(projectId: string): Promise<Project | null> { return this.projects.get(projectId) ?? null; }
@@ -45,8 +47,17 @@ class MemoryRepository implements BattleplanRepository {
   async saveMessage(message: ChatMessage): Promise<void> { this.messages.push(message); }
   async listArtifacts(): Promise<ChatArtifact[]> { return this.artifacts; }
   async saveArtifact(artifact: ChatArtifact): Promise<void> { this.artifacts.push(artifact); }
-  async listPendingChanges(): Promise<import('../core/models').PendingChange[]> { return []; }
-  async savePendingChanges(): Promise<void> { return; }
+  async listPendingChanges(projectId: string): Promise<import('../core/models').PendingChange[]> {
+    return this.pending.get(projectId) ?? [];
+  }
+  async savePendingChanges(projectId: string, changes: import('../core/models').PendingChange[]): Promise<void> {
+    this.pending.set(projectId, changes);
+  }
+  async readTaskGraphsDocument(): Promise<import('../core/task-graphs-document').TaskGraphsDocument | null> {
+    return null;
+  }
+  async writeTaskGraphsDocument(): Promise<void> { return; }
+  async taskGraphsFileExists(): Promise<boolean> { return false; }
   agents = new Map<string, import('../core/models').ProjectAgent[]>();
   ledgers = new Map<string, Record<string, import('../core/models').AgentUsageLedger>>();
   async listProjectAgents(projectId: string): Promise<import('../core/models').ProjectAgent[]> {
@@ -151,14 +162,50 @@ describe('LocalEngine', () => {
       created_at: '2026-11-12T00:00:00.000Z',
       updated_at: '2026-11-12T00:00:00.000Z',
     });
-    const rows = await engine.syncPendingChanges('p1', {
+    const rows = await engine.recomputePendingChanges('p1', {
       tasks: [],
       codeOutputs: {},
       researchOutputs: {},
-      current: [],
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]?.change_id).toBe('abc123');
+    const persisted = await repo.listPendingChanges('p1');
+    expect(persisted).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('recompute pending changes clears stale rows when source is not ahead of target', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/compare/main...develop')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          total_commits: 0,
+          commits: [],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-11-12T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      repo_url: 'https://github.com/coin-catcher/battleplan',
+      created_at: '2026-11-12T00:00:00.000Z',
+      updated_at: '2026-11-12T00:00:00.000Z',
+    });
+    await repo.savePendingChanges('p1', [{
+      change_id: 'stale',
+      task_id: '',
+      task_title: 'Old',
+      summary: 'Should be removed',
+      merged_to_develop_at: '2026-01-01T00:00:00.000Z',
+    }]);
+    const rows = await engine.recomputePendingChanges('p1');
+    expect(rows).toEqual([]);
+    expect(await repo.listPendingChanges('p1')).toEqual([]);
     vi.unstubAllGlobals();
   });
 
@@ -589,7 +636,100 @@ describe('LocalEngine', () => {
     expect(project.graph_orchestration?.transitions.some((row) => row.kind === 'finish')).toBe(true);
   });
 
-  it('executes available child tasks in parallel batches', async () => {
+  it('graph orchestration initializes a TODO task without a Cursor agent', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-orch-init');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'main',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const root = await engine.createTask('p1', {
+      title: 'Root',
+      output_type: 'code',
+      initial_prompt: 'Implement root task',
+    });
+    await engine.startGraphOrchestration('p1', { rootTaskId: root.task_id });
+    const saved = await repo.getTask(root.task_id);
+    expect(saved?.status).toBe('DOING');
+    expect(saved?.cursor_agent_id).toBeTruthy();
+    expect(client.prompts.length).toBe(1);
+  });
+
+  it('during orchestration auto-sends agent build after a finished plan run', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const runModes: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      runModes.push(input.mode ?? '');
+      return { id: `run-${runModes.length}`, agentId: 'agent-task', status: 'RUNNING' };
+    };
+    const planBody = '# Plan\n\n## Overview\n\nImplement feature.\n\nReady to build when you approve the plan.';
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      mode: 'plan',
+      result: planBody,
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-plan-build');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      graph_orchestration: {
+        ...newGraphOrchestrationRun(undefined, 'orch-1', '2026-10-02T00:00:00.000Z'),
+        status: 'running',
+      },
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-plan';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'Plan this',
+      run_id: 'run-plan',
+      cursor_run_mode: 'plan',
+      intent: 'chat',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: planBody,
+      run_id: 'run-plan',
+      intent: 'chat',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('DOING');
+    expect(runModes).toContain('agent');
+    expect(page.messages.some((message) => message.content.includes('implement the plan'))).toBe(true);
+  });
+
+  it('executeChildren dispatches one child per orchestration advance', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
     let tick = 0;
@@ -618,8 +758,8 @@ describe('LocalEngine', () => {
       initial_prompt: 'Right go',
     });
     const started = await engine.executeChildren('p1', parent.task_id);
-    expect(started.map((task) => task.task_id).sort()).toEqual([left.task_id, right.task_id].sort());
-    expect(client.prompts.length).toBe(2);
+    expect(started.map((task) => task.task_id)).toEqual([left.task_id]);
+    expect(client.prompts.length).toBe(1);
   });
 
   it('allows chat after Start Discovery without Execute', async () => {
@@ -1131,6 +1271,12 @@ describe('LocalEngine', () => {
           commits: [{ sha: 'abc', commit: { message: 'bump' } }],
         }), { status: 200 });
       }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      if (target.includes('/pulls/99') && !target.includes('merge') && !target.includes('update')) {
+        return new Response(JSON.stringify({ mergeable: true, mergeable_state: 'clean' }), { status: 200 });
+      }
       if (target.includes('/pulls') && init?.method === 'POST') {
         const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string };
         expect(body.head).toBe('cursor/mindmap-task-interactions-3ef6');
@@ -1148,6 +1294,50 @@ describe('LocalEngine', () => {
     const updated = await engine.approveProjectRelease('p1');
     expect(updated.status).toBe('DONE');
     expect(updated.release_version_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+    vi.unstubAllGlobals();
+  });
+
+  it('dispatches project agent sync when working branch is behind source on approve', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const prompts: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      prompts.push(input.text);
+      return { id: 'run-sync', agentId: 'agent-1', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/') && target.includes('cursor/mindmap')) {
+        return new Response(JSON.stringify({
+          ahead_by: 1,
+          behind_by: 2,
+          status: 'diverged',
+          commits: [{ sha: 'abc', commit: { message: 'bump' } }],
+        }), { status: 200 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(/behind/);
+    expect(prompts.some((text) => text.includes('merge conflicts') || text.includes('Merge the latest'))).toBe(true);
+    expect(await repo.getProject('p1')).toMatchObject({ status: 'REVIEW' });
     vi.unstubAllGlobals();
   });
 

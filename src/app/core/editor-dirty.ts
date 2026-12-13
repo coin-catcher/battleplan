@@ -1,4 +1,6 @@
+import { battleplanPromptsDirty, type BattleplanPromptId } from './battleplan-prompt-config';
 import { displayReleasePostMergePrompt, normalizeReleasePostMergePromptForSave } from './release-version';
+import { currentWorkingBranchProject, sourceBranch, targetBranch } from './git-branch-policy';
 import { defaultOptionValues, getAgentTypeDefinition, mergeAgentOptions } from './agent-types';
 import type { AgentKind, AgentOptionValue, AgentType, OutputType, Project, ProjectAgent, ProjectTask } from './models';
 import { TASK_BRIEF_FIELDS, type TaskBrief } from './task-brief';
@@ -9,11 +11,16 @@ export interface ProjectEditorForm {
   title: string;
   repo_url: string;
   starting_ref: string;
+  release_target_ref?: string;
+  project_working_branch?: string;
   github_pat: string;
   dar: string;
   initial_prompt?: string;
   mindmap_theme?: string;
   release_post_merge_prompt?: string;
+  default_research_agent_id?: string;
+  default_code_agent_id?: string;
+  battleplan_prompts?: Partial<Record<BattleplanPromptId, string>>;
 }
 
 export interface TaskEditorForm {
@@ -65,13 +72,29 @@ export function projectEditorDirty(form: ProjectEditorForm, project: Project | n
         ? ''
         : (project.release_post_merge_prompt ?? undefined)
     );
+  const targetDirty = form.release_target_ref !== undefined
+    && (form.release_target_ref.trim() || 'main') !== targetBranch(project);
+  const workingDirty = form.project_working_branch !== undefined
+    && (form.project_working_branch.trim()) !== currentWorkingBranchProject(project);
+  const researchAgentDirty = form.default_research_agent_id !== undefined
+    && (form.default_research_agent_id ?? '') !== (project.default_research_agent_id ?? '');
+  const codeAgentDirty = form.default_code_agent_id !== undefined
+    && (form.default_code_agent_id ?? '') !== (project.default_code_agent_id ?? '');
+  const configPromptsDirty = form.battleplan_prompts
+    ? battleplanPromptsDirty(form.battleplan_prompts as Record<BattleplanPromptId, string>, project)
+    : false;
   return form.title.trim() !== project.title
     || form.repo_url.trim() !== (project.repo_url ?? '').trim()
     || branch !== savedBranch
+    || targetDirty
+    || workingDirty
     || form.github_pat.trim() !== (project.github_pat ?? '').trim()
     || form.dar.trim() !== savedDar
     || formTheme !== savedTheme
     || promptDirty
+    || researchAgentDirty
+    || codeAgentDirty
+    || configPromptsDirty
     || initialDirty;
 }
 

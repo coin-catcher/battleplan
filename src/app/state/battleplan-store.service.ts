@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
+import { ProjectService } from './project.service';
 import type {
   AgentKind,
   AgentOptionValue,
@@ -103,7 +104,10 @@ import {
   validateAndRepairGeneratedTasks,
 } from '../core/validate-generated-tasks';
 import { buildTaskForest, reorderTaskIds, type TaskNode } from '../core/task-tree';
-import { MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL } from '../core/github-client';
+import {
+  BRANCH_SYNC_AGENT_SENTINEL,
+  MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+} from '../core/github-client';
 import {
   cloneProjectTask,
   coalesceCachedTaskStatus,
@@ -118,7 +122,8 @@ import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/a
 import { AgentCommunicationsService } from './agent-communications.service';
 import { isCursorAgentBusyError } from '../data/cursor-agent-busy';
 import {
-  AGENT_BUILD_APPROVE_MESSAGE,
+  CURSOR_EXECUTE_PLAN_STEER_MESSAGE,
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   formatGrillingReplyAcceptRecommendations,
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
@@ -165,6 +170,7 @@ export class BattleplanStore {
   private readonly api = inject(BattleplanApi);
   private readonly preferences = inject(AppPreferences);
   private readonly agentComms = inject(AgentCommunicationsService);
+  readonly projectService = inject(ProjectService);
 
   constructor() {
     this.agentComms.attachBridge({
@@ -216,6 +222,7 @@ export class BattleplanStore {
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
+  readonly pendingChangesSyncing = signal(false);
   readonly pendingChanges = computed(() => {
     const projectId = this.projectId();
     if (!projectId) return [];
@@ -746,6 +753,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.ensureActive(projectId);
       this.restoreWorkspace(projectId, cached);
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -829,6 +837,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.setActive(projectId);
       this.selection.set({ kind: 'project' });
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -887,9 +896,14 @@ export class BattleplanStore {
 
   async refreshPendingChanges(): Promise<void> {
     const projectId = this.projectId();
-    const project = this.project();
-    if (!projectId || !project) return;
-    if (!project.repo_url?.trim()) {
+    if (!projectId) return;
+    try {
+      await this.projectService.ensureActive(projectId);
+    } catch {
+      this.setPendingChangesForProject(projectId, []);
+      return;
+    }
+    if (!this.projectService.hasRepository(projectId)) {
       this.setPendingChangesForProject(projectId, []);
       return;
     }
@@ -899,21 +913,20 @@ export class BattleplanStore {
     const tasksSnapshot = this.tasks();
     const codeOutputsSnapshot = { ...this.codeOutputs() };
     const researchOutputsSnapshot = { ...this.researchOutputs() };
+    this.pendingChangesSyncing.set(true);
     try {
-      const current = await this.api.listPendingChanges(projectId);
-      if (!isCurrentSync()) return;
-      const synced = await this.api.syncPendingChanges(projectId, {
+      const rows = await this.api.recomputePendingChanges(projectId, {
         tasks: tasksSnapshot.filter((task) => task.project_id === projectId),
         codeOutputs: codeOutputsSnapshot,
         researchOutputs: researchOutputsSnapshot,
-        current,
       });
       if (!isCurrentSync()) return;
-      await this.api.savePendingChanges(projectId, synced);
-      this.setPendingChangesForProject(projectId, synced);
+      this.setPendingChangesForProject(projectId, rows);
     } catch {
       if (!isCurrentSync()) return;
       this.setPendingChangesForProject(projectId, await this.api.listPendingChanges(projectId));
+    } finally {
+      if (isCurrentSync()) this.pendingChangesSyncing.set(false);
     }
   }
 
@@ -1083,8 +1096,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === updated.project_id ? updated : item
       )));
+      this.syncProjectContext(updated);
     });
     if (this.error()) return;
+    await this.projectService.reload(projectId);
     await this.refreshPendingChanges();
   }
 
@@ -1150,12 +1165,27 @@ export class BattleplanStore {
     if (!project) return;
     const projectId = project.project_id;
     await this.run(async () => {
-      const updated = await this.api.approveProjectRelease(projectId);
-      this.projects.update((projects) => projects.map((item) => (
-        item.project_id === updated.project_id ? updated : item
-      )));
-      this.applyConversation(await this.api.listProjectMessages(projectId));
-      this.notice.set('Version branch merged into develop.');
+      try {
+        const updated = await this.api.approveProjectRelease(projectId);
+        this.projects.update((projects) => projects.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.applyConversation(await this.api.listProjectMessages(projectId));
+        this.notice.set('Version branch merged into develop.');
+        await this.refreshPendingChanges();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Merge failed.';
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+          this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
+          this.agentComms.ensureProjectWatch(projectId);
+        } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId));
+          this.notice.set('Merge conflict — the project agent is resolving it.');
+          this.agentComms.ensureProjectWatch(projectId);
+        }
+        throw error;
+      }
     });
   }
 
@@ -1215,6 +1245,7 @@ export class BattleplanStore {
     default_code_agent_id?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     release_post_merge_prompt?: string;
+    prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
   }): Promise<void> {
     const project = this.project();
     if (!project) return;
@@ -1924,6 +1955,8 @@ export class BattleplanStore {
   async openTask(taskId: string): Promise<void> {
     this.stopWatch();
     this.error.set(null);
+    const rootProjectId = this.projectId();
+    if (rootProjectId) void this.projectService.ensureActive(rootProjectId);
     const existing = this.tasks().find((item) => item.task_id === taskId);
     const kind = existing?.output_type === 'subproject' ? 'subproject' : 'task';
     this.selection.set({ kind, taskId });
@@ -2365,17 +2398,75 @@ export class BattleplanStore {
   }
 
   async approveAgentBuildSpec(): Promise<void> {
-    const steer = this.chatAgentWaitMode() === 'busy';
-    const sendOptions = {
-      mode: 'agent' as const,
-      ...(steer ? { delivery: 'steer' as const } : {}),
-    };
-    const message = AGENT_BUILD_APPROVE_MESSAGE;
-    if (this.selection().kind === 'project') {
-      await this.sendProjectMessage(message, sendOptions);
+    const selection = this.selection().kind;
+    const agentId = selection === 'project'
+      ? this.project()?.cursor_agent_id
+      : selection === 'subproject'
+        ? this.editorProject()?.cursor_agent_id
+        : this.selectedTask()?.cursor_agent_id;
+    const queued = agentId ? this.api.agentHasQueuedCursorRuns(agentId) : false;
+    const steer = this.chatAgentWaitMode() === 'busy' || queued;
+    const steerMessage = CURSOR_EXECUTE_PLAN_STEER_MESSAGE;
+    const buildMessage = CURSOR_EXECUTE_PLAN_USER_MESSAGE;
+    if (steer) {
+      if (selection === 'project') {
+        await this.sendProjectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      if (selection === 'subproject') {
+        await this.sendSubprojectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      await this.sendTaskMessage(steerMessage, { delivery: 'steer' });
       return;
     }
-    await this.sendTaskMessage(message, sendOptions);
+    if (selection === 'project') {
+      await this.sendProjectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    if (selection === 'subproject') {
+      await this.sendSubprojectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    await this.sendTaskMessage(buildMessage, { mode: 'agent' });
+  }
+
+  private async sendSubprojectMessage(
+    message: string,
+    sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<void> {
+    const editor = this.editorProject();
+    if (!editor) return;
+    const projectId = editor.project_id;
+    let runId: string | undefined;
+    let cursorQueued = false;
+    this.chatAgentWaitMode.set('waiting');
+    await this.run(async () => {
+      try {
+        const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
+        runId = sent.run_id;
+        this.rememberMessage(sent);
+        await this.reloadProjects();
+        this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) {
+          if (error.queuedUserMessage) this.rememberMessage(error.queuedUserMessage);
+          cursorQueued = true;
+          return;
+        }
+        throw error;
+      }
+    });
+    if (cursorQueued) {
+      this.chatAgentWaitMode.set('busy');
+      this.agentComms.ensureProjectWatch(projectId);
+      return;
+    }
+    if (runId && !this.error()) {
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
+    }
   }
 
   async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
@@ -2387,7 +2478,7 @@ export class BattleplanStore {
     await this.sendTaskMessage(message);
   }
 
-  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
+  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
     let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
@@ -2690,7 +2781,13 @@ export class BattleplanStore {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Merge failed.';
-      if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const refreshed = await this.api.listTaskMessages(taskId, { syncAgent: false });
+        this.applyTaskConversation(refreshed);
+        this.continueTaskWatch(taskId);
+        this.agentComms.ensureTaskWatch(taskId);
+        this.notice.set('Working branch is behind the source branch — the task agent is syncing. Retry Approve after the push.');
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         const refreshed = await this.api.listTaskMessages(taskId);
         this.applyTaskConversation(refreshed);
         this.continueTaskWatch(taskId);
@@ -2714,7 +2811,7 @@ export class BattleplanStore {
     try {
       const message = await this.api.executeReleaseProjectChanges(projectId);
       runId = message.run_id ?? undefined;
-      this.setPendingChangesForProject(projectId, []);
+      await this.refreshPendingChanges();
       const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project?.project_id && page.project ? page.project : item
@@ -2810,6 +2907,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project!.project_id ? page.project! : item
       )));
+      const rootId = this.projectId();
+      if (rootId && page.project.project_id === rootId) {
+        this.syncProjectContext(page.project);
+      }
     }
   }
 
@@ -2892,6 +2993,14 @@ export class BattleplanStore {
 
   private async reloadProjects(): Promise<void> {
     this.projects.set(await this.api.listProjects());
+    const projectId = this.projectId();
+    if (projectId) {
+      try {
+        await this.projectService.reload(projectId);
+      } catch {
+        // keep existing project context cache
+      }
+    }
   }
 
   /** When a project is loaded (cold open or restored tab), re-sync orchestration and agent watches. */
@@ -2916,6 +3025,11 @@ export class BattleplanStore {
     this.projects.update((items) => items.map((item) => (
       item.project_id === project.project_id ? project : item
     )));
+    this.syncProjectContext(project);
+  }
+
+  private syncProjectContext(project: Project): void {
+    this.projectService.patchProject(project);
   }
 
   private ensureOrchestrationWatches(project: Project): void {
