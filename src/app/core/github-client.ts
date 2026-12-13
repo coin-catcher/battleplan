@@ -16,7 +16,7 @@ export interface GithubPullRequestRef {
   html_url: string;
 }
 
-function authHeaders(token?: string): HeadersInit {
+function authHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'battleplan-desktop',

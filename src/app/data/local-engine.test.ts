@@ -12,6 +12,7 @@ class MemoryRepository implements BattleplanRepository {
   research = new Map<string, TaskResearchOutput>();
   messages: ChatMessage[] = [];
   artifacts: ChatArtifact[] = [];
+  pending = new Map<string, import('../core/models').PendingChange[]>();
 
   async saveProject(project: Project): Promise<void> { this.projects.set(project.project_id, { ...project }); }
   async getProject(projectId: string): Promise<Project | null> { return this.projects.get(projectId) ?? null; }
@@ -45,8 +46,17 @@ class MemoryRepository implements BattleplanRepository {
   async saveMessage(message: ChatMessage): Promise<void> { this.messages.push(message); }
   async listArtifacts(): Promise<ChatArtifact[]> { return this.artifacts; }
   async saveArtifact(artifact: ChatArtifact): Promise<void> { this.artifacts.push(artifact); }
-  async listPendingChanges(): Promise<import('../core/models').PendingChange[]> { return []; }
-  async savePendingChanges(): Promise<void> { return; }
+  async listPendingChanges(projectId: string): Promise<import('../core/models').PendingChange[]> {
+    return this.pending.get(projectId) ?? [];
+  }
+  async savePendingChanges(projectId: string, changes: import('../core/models').PendingChange[]): Promise<void> {
+    this.pending.set(projectId, changes);
+  }
+  async readTaskGraphsDocument(): Promise<import('../core/task-graphs-document').TaskGraphsDocument | null> {
+    return null;
+  }
+  async writeTaskGraphsDocument(): Promise<void> { return; }
+  async taskGraphsFileExists(): Promise<boolean> { return false; }
   agents = new Map<string, import('../core/models').ProjectAgent[]>();
   ledgers = new Map<string, Record<string, import('../core/models').AgentUsageLedger>>();
   async listProjectAgents(projectId: string): Promise<import('../core/models').ProjectAgent[]> {
@@ -151,14 +161,50 @@ describe('LocalEngine', () => {
       created_at: '2026-11-12T00:00:00.000Z',
       updated_at: '2026-11-12T00:00:00.000Z',
     });
-    const rows = await engine.syncPendingChanges('p1', {
+    const rows = await engine.recomputePendingChanges('p1', {
       tasks: [],
       codeOutputs: {},
       researchOutputs: {},
-      current: [],
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]?.change_id).toBe('abc123');
+    const persisted = await repo.listPendingChanges('p1');
+    expect(persisted).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('recompute pending changes clears stale rows when source is not ahead of target', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/compare/main...develop')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          total_commits: 0,
+          commits: [],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-11-12T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      repo_url: 'https://github.com/coin-catcher/battleplan',
+      created_at: '2026-11-12T00:00:00.000Z',
+      updated_at: '2026-11-12T00:00:00.000Z',
+    });
+    await repo.savePendingChanges('p1', [{
+      change_id: 'stale',
+      task_id: '',
+      task_title: 'Old',
+      summary: 'Should be removed',
+      merged_to_develop_at: '2026-01-01T00:00:00.000Z',
+    }]);
+    const rows = await engine.recomputePendingChanges('p1');
+    expect(rows).toEqual([]);
+    expect(await repo.listPendingChanges('p1')).toEqual([]);
     vi.unstubAllGlobals();
   });
 

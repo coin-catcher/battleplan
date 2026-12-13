@@ -14,10 +14,9 @@ import type {
   TaskStatus,
 } from '../core/models';
 import {
-  appendPendingChangeRows,
   DEFAULT_DEVELOP_BRANCH,
   DEFAULT_MAIN_BRANCH,
-  buildPendingChangesFromCommits,
+  pendingChangesFromSourceTargetCompare,
   projectRepoSlug,
   releaseSourceBranch,
   releaseTargetBranch,
@@ -1526,29 +1525,59 @@ export class LocalEngine {
     return this.repo.savePendingChanges(projectId, changes);
   }
 
+  async recomputePendingChanges(projectId: string, context?: {
+    tasks: ProjectTask[];
+    codeOutputs: Record<string, TaskCodeOutput | null>;
+    researchOutputs: Record<string, TaskResearchOutput | null>;
+  }): Promise<PendingChange[]> {
+    const project = await this.requireProject(projectId);
+    const slug = projectRepoSlug(project);
+    if (!slug) {
+      await this.repo.savePendingChanges(projectId, []);
+      return [];
+    }
+    let tasks = context?.tasks;
+    let codeOutputs = context?.codeOutputs;
+    let researchOutputs = context?.researchOutputs;
+    if (!tasks) {
+      tasks = await this.repo.listTasks(projectId);
+      codeOutputs = {};
+      researchOutputs = {};
+      await Promise.all(tasks.map(async (task) => {
+        if (task.output_type === 'code') {
+          codeOutputs![task.task_id] = await this.repo.getCodeOutput(task.task_id);
+        } else if (task.output_type === 'research') {
+          researchOutputs![task.task_id] = await this.repo.getResearchOutput(task.task_id);
+        }
+      }));
+    }
+    const doc = await this.repo.readTaskGraphsDocument(projectId);
+    const token = project.github_pat?.trim();
+    const rows = await pendingChangesFromSourceTargetCompare({
+      project,
+      docGit: doc?.git ?? null,
+      tasks,
+      codeOutputs: codeOutputs ?? {},
+      researchOutputs: researchOutputs ?? {},
+      token,
+      fetchCommits: fetchCommitsAheadOfBase,
+      loadPull: (owner, repo, number) => fetchGithubPullRequest(owner, repo, number, token),
+    });
+    await this.repo.savePendingChanges(projectId, rows);
+    return rows;
+  }
+
+  /** @deprecated Prefer {@link recomputePendingChanges}; persists and ignores `current`. */
   async syncPendingChanges(projectId: string, input: {
     tasks: ProjectTask[];
     codeOutputs: Record<string, TaskCodeOutput | null>;
     researchOutputs: Record<string, TaskResearchOutput | null>;
     current: PendingChange[];
   }): Promise<PendingChange[]> {
-    const project = await this.requireProject(projectId);
-    const slug = projectRepoSlug(project);
-    if (!slug) return [];
-    const token = project.github_pat?.trim();
-    const source = releaseSourceBranch(project);
-    const target = releaseTargetBranch(project);
-    const commits = await fetchCommitsAheadOfBase(slug.owner, slug.repo, target, source, token);
-    if (commits.length === 0) return [];
-    const { owner, repo } = slug;
-    return buildPendingChangesFromCommits({
-      owner,
-      repo,
-      commits,
+    return this.recomputePendingChanges(projectId, {
       tasks: input.tasks,
       codeOutputs: input.codeOutputs,
       researchOutputs: input.researchOutputs,
-      loadPull: (number) => fetchGithubPullRequest(owner, repo, number, token),
     });
   }
 
@@ -2262,7 +2291,7 @@ export class LocalEngine {
     };
     if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
     else await this.repo.saveResearchOutput(mergedOutput as import('../core/models').TaskResearchOutput);
-    await this.appendPendingChangesFromCommits(task.project_id, task, commits, pull.html_url);
+    await this.recomputePendingChanges(task.project_id);
     applyTaskStatusTransition(task, 'DONE', 'approve_merge');
     const researchPath = task.output_type === 'research'
       ? (mergedOutput as TaskResearchOutput).path
@@ -3077,26 +3106,6 @@ export class LocalEngine {
       }));
     }
     return picked.branch;
-  }
-
-  private async appendPendingChangesFromCommits(
-    projectId: string,
-    task: ProjectTask,
-    commits: GithubCompareCommit[],
-    prLink: string,
-  ): Promise<void> {
-    if (commits.length === 0) return;
-    const current = await this.repo.listPendingChanges(projectId);
-    const timestamp = this.now();
-    const rows: PendingChange[] = commits.map((commit) => ({
-      change_id: commit.sha,
-      task_id: task.task_id,
-      task_title: task.title,
-      summary: commit.message.split('\n')[0]?.trim() || task.title,
-      pr_link: prLink,
-      merged_to_develop_at: timestamp,
-    }));
-    await this.repo.savePendingChanges(projectId, appendPendingChangeRows(current, rows));
   }
 
   /**

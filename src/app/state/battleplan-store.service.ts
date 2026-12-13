@@ -216,6 +216,7 @@ export class BattleplanStore {
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
+  readonly pendingChangesSyncing = signal(false);
   readonly pendingChanges = computed(() => {
     const projectId = this.projectId();
     if (!projectId) return [];
@@ -899,21 +900,20 @@ export class BattleplanStore {
     const tasksSnapshot = this.tasks();
     const codeOutputsSnapshot = { ...this.codeOutputs() };
     const researchOutputsSnapshot = { ...this.researchOutputs() };
+    this.pendingChangesSyncing.set(true);
     try {
-      const current = await this.api.listPendingChanges(projectId);
-      if (!isCurrentSync()) return;
-      const synced = await this.api.syncPendingChanges(projectId, {
+      const rows = await this.api.recomputePendingChanges(projectId, {
         tasks: tasksSnapshot.filter((task) => task.project_id === projectId),
         codeOutputs: codeOutputsSnapshot,
         researchOutputs: researchOutputsSnapshot,
-        current,
       });
       if (!isCurrentSync()) return;
-      await this.api.savePendingChanges(projectId, synced);
-      this.setPendingChangesForProject(projectId, synced);
+      this.setPendingChangesForProject(projectId, rows);
     } catch {
       if (!isCurrentSync()) return;
       this.setPendingChangesForProject(projectId, await this.api.listPendingChanges(projectId));
+    } finally {
+      if (isCurrentSync()) this.pendingChangesSyncing.set(false);
     }
   }
 
@@ -1156,6 +1156,7 @@ export class BattleplanStore {
       )));
       this.applyConversation(await this.api.listProjectMessages(projectId));
       this.notice.set('Version branch merged into develop.');
+      await this.refreshPendingChanges();
     });
   }
 
@@ -2714,7 +2715,7 @@ export class BattleplanStore {
     try {
       const message = await this.api.executeReleaseProjectChanges(projectId);
       runId = message.run_id ?? undefined;
-      this.setPendingChangesForProject(projectId, []);
+      await this.refreshPendingChanges();
       const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project?.project_id && page.project ? page.project : item
