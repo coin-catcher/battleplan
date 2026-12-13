@@ -254,8 +254,12 @@ export class BattleplanApi {
     return this.engine.syncPendingChanges(projectId, input);
   }
 
-  sendProjectMessage(projectId: string, message: string): Promise<ChatMessage> {
-    return this.engine.sendProjectMessage(projectId, message);
+  sendProjectMessage(
+    projectId: string,
+    message: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
+    return this.engine.sendProjectMessage(projectId, message, options);
   }
 
   generateTasks(projectId: string): Promise<ChatMessage> {
@@ -304,8 +308,12 @@ export class BattleplanApi {
     return this.engine.listTaskMessages(taskId, options);
   }
 
-  sendTaskMessage(taskId: string, message: string): Promise<ChatMessage> {
-    return this.engine.sendTaskMessage(taskId, message);
+  sendTaskMessage(
+    taskId: string,
+    message: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
+    return this.engine.sendTaskMessage(taskId, message, options);
   }
 
   executeTask(taskId: string): Promise<ChatMessage> {
@@ -406,6 +414,10 @@ export class BattleplanApi {
 
   saveProjectUiState(projectId: string, state: ProjectWorkspaceUiState): Promise<void> {
     return this.repository.saveProjectUiState(projectId, state);
+  }
+
+  agentHasQueuedCursorRuns(agentId: string): boolean {
+    return this.engine.agentHasQueuedCursorRuns(agentId);
   }
 }
 
