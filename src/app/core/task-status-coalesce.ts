@@ -46,6 +46,20 @@ export function taskBackgroundPollActive(
     || taskNeedsDoingBackgroundPoll(task, subprojectCursorAgentId);
 }
 
+/** User message with run_id but no assistant reply for that run (Cursor import still needed). */
+export function taskHasUnansweredCursorRun(
+  messages: ChatMessage[],
+  task: Pick<ProjectTask, 'task_id' | 'cursor_agent_id'>,
+): boolean {
+  if (!task.cursor_agent_id) return false;
+  const scoped = messages.filter((message) => (
+    message.scope === 'task' && message.task_id === task.task_id
+  ));
+  return scoped.some((message) => message.role === 'user'
+    && message.run_id
+    && !scoped.some((item) => item.role === 'assistant' && item.run_id === message.run_id));
+}
+
 /** True while the latest run has a user message but no workflow-terminal assistant reply yet. */
 export function taskChatAwaitingWorkflowReply(
   messages: ChatMessage[],
