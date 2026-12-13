@@ -7,6 +7,7 @@ import {
   parseGrillingQuestions,
   resolveAgentInteractionPrompt,
   resolvePlanBuildEligibility,
+  orchestrationShouldAutoExecutePlanBuild,
   extractBuildSpecMarkdown,
   extractCursorPlanMarkdown,
 } from './agent-interaction-prompt';
@@ -146,6 +147,40 @@ describe('resolveAgentInteractionPrompt', () => {
       latestAgentRun: { status: 'FINISHED', mode: 'plan', result: messages[1].content },
     });
     expect(eligible?.planMarkdown).toContain('# Plan');
+  });
+
+  it('orchestrationShouldAutoExecutePlanBuild is true only while graph orchestration runs', () => {
+    const messages: ChatMessage[] = [
+      {
+        message_id: 'u1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'user',
+        content: 'Design it',
+        run_id: 'run-1',
+        created_at: '',
+        cursor_run_mode: 'plan',
+      },
+      {
+        message_id: 'a1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'assistant',
+        content: '# Plan\n\n## Overview\n\nWork.\n\nReady to build when you approve the plan.',
+        run_id: 'run-1',
+        created_at: '',
+      },
+    ];
+    const input = {
+      messages,
+      taskId: 't1',
+      taskStatus: 'DOING',
+      latestAgentRun: { status: 'FINISHED', mode: 'plan' as const },
+    };
+    expect(orchestrationShouldAutoExecutePlanBuild({ ...input, orchestrationRunning: false })).toBe(false);
+    expect(orchestrationShouldAutoExecutePlanBuild({ ...input, orchestrationRunning: true })).toBe(true);
   });
 
   it('detects grilling without structured blocks', () => {

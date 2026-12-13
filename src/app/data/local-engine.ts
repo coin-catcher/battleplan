@@ -110,7 +110,7 @@ import {
   generateTasksInstructionForProject,
 } from '../core/generate-tasks';
 import { buildGenerateTasksRepairUserMessage } from '../core/validate-generated-tasks';
-import { defaultDarForOutputType, taskDar, taskInitialPrompt } from '../core/task-fields';
+import { defaultDarForOutputType, effectiveTaskExecutePrompt, taskDar, taskInitialPrompt } from '../core/task-fields';
 import {
   assertTaskBriefReadyForRelease,
   emptyTaskBrief,
@@ -123,6 +123,10 @@ import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import {
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
+  orchestrationShouldAutoExecutePlanBuild,
+} from '../core/agent-interaction-prompt';
 import { taskHasUnansweredCursorRun } from '../core/task-status-coalesce';
 import {
   AGENT_RESPONSE_PLACEHOLDER,
@@ -2012,7 +2016,7 @@ export class LocalEngine {
       }
       return this.reExecuteOrchestrationTask(task, project);
     }
-    const initial = taskInitialPrompt(task);
+    const initial = effectiveTaskExecutePrompt(task);
     if (!initial) throw new Error('Initial prompt is required.');
     await this.assertDependenciesDone(task);
     const projectTasks = await this.listTasks(task.project_id);
@@ -2883,6 +2887,22 @@ export class LocalEngine {
     }
     if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
     const project = await this.requireProject(task.project_id);
+    const artifacts = await this.repo.listArtifacts('task', taskId);
+    if (orchestrationShouldAutoExecutePlanBuild({
+      orchestrationRunning: project.graph_orchestration?.status === 'running',
+      messages: transcript,
+      taskId,
+      taskStatus: task.status,
+      latestAgentRun: runSource,
+      artifacts,
+    })) {
+      try {
+        await this.sendTaskMessage(taskId, CURSOR_EXECUTE_PLAN_USER_MESSAGE, { mode: 'agent' });
+        return;
+      } catch {
+        // Leave task in REVIEW path below when auto-build dispatch fails.
+      }
+    }
     const base = sourceBranch(project);
     const existingOutput = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
