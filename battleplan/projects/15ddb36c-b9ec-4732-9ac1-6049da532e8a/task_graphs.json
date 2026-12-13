@@ -1,10 +1,17 @@
 {
-  "version": 1,
+  "version": 2,
   "project_id": "15ddb36c-b9ec-4732-9ac1-6049da532e8a",
-  "updated_at": "2026-12-12T02:53:52.805Z",
+  "updated_at": "2026-12-13T04:27:42.666Z",
+  "git": {
+    "repository_url": "https://github.com/coin-catcher/battleplan",
+    "source_branch": "develop",
+    "target_branch": "main",
+    "project_working_branch": "cursor/mindmap-task-interactions-3ef6"
+  },
   "mindmap": {
     "project_map_x": 6336,
     "project_map_y": 6468,
+    "mindmap_theme": "dark",
     "mindmap_placement_version": 4
   },
   "task_graph_edges": [
@@ -334,7 +341,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/left-side-panel-2a9b36a4"
+        }
       }
     },
     {
@@ -363,7 +373,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/right-side-panel-8a60704c"
+        }
       }
     },
     {
@@ -387,7 +400,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/bugfixes-929b05b0"
+        }
       }
     },
     {
@@ -411,7 +427,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/links-and-dependencies-84cd806d"
+        }
       }
     },
     {
@@ -435,7 +454,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/release-changes-f85febae"
+        }
       }
     },
     {
@@ -459,7 +481,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/buttons-and-actions-501d6415"
+        }
       }
     },
     {
@@ -483,7 +508,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/responsiveness-4a141cf6"
+        }
       }
     },
     {
@@ -509,7 +537,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not change application source code; do not mark complete while DoD is unmet.",
         "report": "Cite sources; state DoD checklist pass/fail; list blockers if any.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skills-library-c6e74912"
+        }
       },
       "initial_prompt": "I would like to be able to import \"skills\" from the internet.  There are several skill repositories, but I will need to gather a list of them.  there are several notable skill stacks (like \"pstack\" from poteto) that should be \"recommended\" skills.  we should create a curated list of skills and have some very high-level organization so a user can quickly select the most relevant skills for the task they are doing.  \n\n\nwe want to be somewhat opinionated about architectures, so that the user can focus on new feature ideas, and the cloud agents can build using a consistent technology stack.  Some ideas for architecture stacks aligned with task goals:\n- build a feature in an existing codebase (discover existing tech stack and continue using it)\n- build a basic website (Wordpress + PHP)\n- build an ecommerce website (shopify + UI)\n- build a webapp (Angular + AWS S3 bucket)\n- build a webapp with cloud API (Angular + AWS Lambdas in node.js + AWS DynamoDB + S3 bucket)\n- build a native app (iOS + Android)\n- build a desktop app (Angular + Electron)\n- setup CI / CD (github actions for apps + terraform for cloud infra with package.json scripts to execute)\n\n\nrecommend some skill repositories and how we could create a curated list of skills. \nrecommend some ways to allow a project / task to import (and unimport) skills from the curated list.\nrecommend some ways to standardize the architectures of code tasks, and allow a user to select one, especially when a code task is being initially defined."
     },
@@ -534,7 +565,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/general-ui-ux-78694ace"
+        }
       },
       "initial_prompt": "The battleplan app is using a tabbed layout that allows multiple Projects to be open at the same time.  the focused tab has visible text (the tab color and tab text color are high contrast colors) but the blurred tabs (background tabs) do not have visible text.  this is true for most of the color scheme selections, other than \"Dusk\".  make sure that the text on tabs is always visible, even if a tab is blurred (in the background).  you can do this by changing the tab blur color, or by choosing a high-contrast text color that will not match the blurred tab color."
     },
@@ -559,7 +593,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/state-transitions-fd58ffff"
+        }
       },
       "initial_prompt": "Code Tasks, Research Tasks, and Subprojects Tasks have one of the following statuses:\n- TODO\n- DOING\n- REVIEW\n- BLOCKED\n- DONE\n- ABANDONED\n\n\nWhen a new task is created, its status is TODO\n\nWhen a user clicks the \"Execute\" or \"Send\" button on a task, the task status is DOING\n\nWhen the Cursor Agent responds while a task status is DOING, then the chat history for the task should be updated with the response and the task status is REVIEW\n\nWhen a task status is REVIEW, and a user click \"Approve and Merge\", battleplan will create a PR, approve and merge the PR, update the task status to DONE, and save the task config.\n\nThere are no automatic transitions to or from the BLOCKED or ABANDONED statuses\n\nImplement these changes in battleplan as a state machine.  this will include integration to the polling mechanism while a task is in the DOING status and waiting for a Cursor Agent to respond."
     },
@@ -587,7 +624,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not modify application source code.",
         "report": "List files created and key conclusions.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/agent-library-86575162"
+        }
       },
       "initial_prompt": "We want to create a visual library of the various LLMs and agents that this project is connected to.  there are 2 kinds of agents that we want to be able to add right now:\n- Research Agents (chat only - OpenAI, Anthropic, Gemini, Grok, LocalLLM)\n- Code Agents (Cursor Agents only, for now)\n\n\nin the Left-side panel, there should be a tool box in the top right corner of the mindmap (fixed position, does not scroll or zoom with mindmap) that shows the curently connected Agents, in a vertical list of a large icon (100px by 100px) and a text label under the icon.  the last 2 icons in the veritcal list should be 2 green \"plus\" symbols: 1 for \"Code Agent\" and 1 for \"Research Agent\".\n\nwhen the user clicks any of the icons in the left-side tool box, an Agent editor will load in the right-side panel.  this page has a Header with is an Icon for the Agent and the Name of the Agent.  the Agent editor has the following fields:\n- Type : drop-down, should be one of [OpenAI, Anthropic, Gemini, Grok, Cursor Agent, LocalLLM].  each item in the drop-down should have its corporate logo icon next to the text of the Type. changing the value in the drop-down should change the Icon in the Header\n- Name : text box, suggest a default name based on Type, but the user can edit.  changing the value in this text-box should change the Name in the Header\n- URL : text box, use the default API URL for the corporate provided services, and the assumed default API URL for LocalLLM.  changing the Type should change the URL value\n- API key : text box, this is specific to each Agent Type.  only show this API key as plain text when we are creating the Agent for the first time, or when we are changing the value.  the API key should be shown as a sequence of * characters when the Agent is being edited and this value has not been changed\n- Agent Options : a table of options that are specific to this Agent's capabilities.  this table has 2 columns: \"Option Name\" and \"Option Value\".   each Agent will support its own specific options, but there are several that are common to all Agents.  some examples of common Agent options are:\n     - System Prompt : text value indicating the initial prompt you always want to send to this Agent\n     - Use Reasoning : checkbox indicating that if the Agent includes configurable Reasoning features (traces, amount of reasoning, etc), then those should be enabled / disabled.  IMPORTANT: need suggestions of what these options could be based on review of the documentation for the different corporate Agent Types and LocalLLM's\n     - Use Tool Calls : checkbox indicating that if the Agent includes the ability to take actions as a result of its generated output, then those abilities should be enabled / disabled. IMPORTANT: need suggestions of what these options could be based on review of the documentation for the different corporate Agent Types and LocalLLM's\n\n\nthere should be buttons to Delete and \"Test Connection\" in the Header of the Agent Editor.  \nwhen an Agent is being created for the first time, there should not be a Delete button, but there should be a Save button that will save the Agent configs to the project_config.json.  \nwhen an existing Agent is being edited, there should not be a Save button, but there should be a Delete button.   \nwhen the Editor page is visible, a user can use the keyboard shortcut for Save (Control+S, etc) and save the Agent config.  \nthe \"Test Connection\" will attempt to connect to the Agent API using the API Key and will report Success or the Error.  \nthe Success indicator should be a circle with a green checkmark next to the \"Test Connection\" button, and the Success indicator should fade away over 5 seconds.  \nthe Error indicator should be a  circle with a thick red X next to the \"Test Connection\" button, and a single line of text indicating the error message in an easily understandable terminology.  the Error indicator should not fade away and can only go away if a subsequent \"Test Connection\" produces a Success.\n\nin the bottom of the page, display a dashboard of Agent statistics.  combine statistics into one chart, graph, or meter when it seems relevant to do so.  statistics for corporate Agent API's should be pulled live from those API's.  statistics for LocalLLM API's should be pulled from the local API where available, otherwise they should be recorded and stored in the project_config.json for this Agent.  Agent statistics include:\n- Tokens used today\n- Tokens used in this billing period (calendar month for LocalLLM)\n- Tokens remaining for this billing period (infinity sign for LocalLLM)\n- Requests made today\n- Requests made in this billing period (calendar month for LocalLLM)\n- Cost today (0 for LocalLLM)\n- Cost this billing period (0 for LocalLLM)\n\n\ncreate a single dimensional list of tasks for this feature.  some suggestions for the high-level list of tasks includes:\n- Basic Agent Editor : create page and toolbox in mindmap, then wire it into the entire battleplan app\n- OpenAI : get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor\n- Anthropic : get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor\n- Gemini : get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor\n- Grok : get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor\n- Cursor Agent : get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor\n- LocalLLM : assume vllm.  get logo, API URL, and determine Agent Options.  add those configs to the Agent Editor"
     },
@@ -620,7 +660,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/agent-config-persistence-and-type-registry-8938d41d"
+        }
       },
       "initial_prompt": "Implement the Agent Library foundation from research at research/15ddb36c-b9ec-4732-9ac1-6049da532e8a/86575162-d95e-486d-8db4-18858ab5a093/ (agent-schema.json, agent-types.yaml, TASKS.md Tasks 2–3).\n\nAdd ProjectAgent and AgentUsageLedger types to src/app/core/models.ts. Extend ProjectDocument in electron/document-types.ts with optional agents[] and agent_usage_ledger. Persist and load them in electron/file-repository.ts, src/app/data/idb-repository.ts, and battleplan archive import/export in electron/battleplan-archive.ts.\n\nImplement src/app/core/agent-types.ts from agent-types.yaml: defaults, logos, URLs, common options (system_prompt, use_reasoning, use_tool_calls), and per-type specific options with control metadata.\n\nAdd public/assets/agents/*.svg logos referenced in the registry. Add a vitest that validates sample agent JSON against agent-schema.json (AJV or equivalent).\n\nAcceptance: projects without agents load with empty agents array; read/write round-trip preserves agents and ledger."
     },
@@ -640,6 +683,20 @@
         "4fd036a0-aa84-44dc-9e61-415ec9bc8036"
       ],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/d347ddc7-dde1-41c4-9487-91d99af8ccc6/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/basic-agent-editor-toolbox-and-wiring-d347ddc7"
+        }
+      },
       "initial_prompt": "Build the Agent Library UI shell per research TASKS.md Task 1 and README.md.\n\nExtend Selection in src/app/core/models.ts with { kind: 'agent', agentId } and { kind: 'agent-create', role: 'research' | 'code' }. Load agents into battleplan-store.service.ts (signal + CRUD via local-engine/repository). Restore agent selection in ProjectTabSnapshot.\n\nIn app.component.html, add .agent-toolbox inside .map-frame (fixed position, does not scroll/zoom with .map-stage; offset below .zoom-controls). Vertical list: 100×100 icon + label per agent; last two entries are green + buttons for Code Agent and Research Agent.\n\nAdd agent editor in main.editor @switch: header (icon + name synced to fields), Type dropdown with logos, Name, URL, API key (masked when unchanged), Agent Options table, footer placeholder for stats. Save button only on create; Delete only when persisted; Test Connection button always present.\n\nWire persistEditorChanges/saveCurrent and editorPanelDirty/guardUnsavedChanges for agent kinds.\n\nAcceptance: toolbox stays fixed while panning/zooming; create vs edit button rules; agents survive reload in desktop and browser repos."
     },
     {
@@ -654,6 +711,20 @@
       "map_y": 5925,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/e78b635b-e97a-41ec-9c5e-b149209fc738/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/openai-agent-type-configuration-e78b635b"
+        }
+      },
       "initial_prompt": "Complete OpenAI as a research agent type per research/agent-types.yaml and TASKS.md Task 6.\n\nEnsure registry defaults: URL https://api.openai.com/v1, default name OpenAI Research, openai.svg logo. Implement all OpenAI-specific options (model, reasoning_effort when use_reasoning, temperature, max_output_tokens, parallel_tool_calls, tool_choice, store) in the Agent Options table with correct visibility rules.\n\nType dropdown change must update header icon, default name/URL when not user-touched, and option rows.\n\nDocument in UI or adapter stub that org Admin API key is optional for statistics (separate from chat key).\n\nAcceptance: OpenAI appears in research create flow; switching away and back rebuilds options without stale fields; reasoning controls hidden when Use Reasoning is off."
     },
     {
@@ -677,7 +748,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/orchestration-832825ee"
+        }
       },
       "initial_prompt": "Battleplan is an app for managing a mindmap of task graphs.  Battleplan should act as the Orchestrator of these executions.\n\nBattleplan as an Orchestrator will need to do the following:\n- interpret a Task graph, understand its dependencies including parent-child, forks, joins, cycles and terminal nodes\n- plan execution from the Task graph\n- record the current running Task and collect and record its outputs\n- collect and provide inputs to the next Task.  this includes any special requirements when communicating these inputs to the Agent that will perform this Task work\n- record all transitions between Tasks in a Task graph and have a mechanism for recovering if the Battleplan app is closed while a Task graph is executing.  in this scenario, the Agents that are running may run to completion, so when the Battleplan app is restarted, it will know what Task graphs are currently executing, and the last recorded running Agents for a Task graph.  Battleplan will reestablish communication with those Agents to get their last responses, and will report all updates to the UI / UX observers\n- provide a way to see which Task graphs are executing in the mindmap\n- provide a way to stop an executing Task graph in the mindmap\n- provide a way to exclude a Task in a Task graph from being executed by the Orchestrator (use the notion of \"pause\" for exclude)"
     },
@@ -693,6 +767,20 @@
       "map_y": 6008,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/11deb9fd-a82b-42ae-aace-e2063d83066e/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/anthropic-agent-type-configuration-11deb9fd"
+        }
+      },
       "initial_prompt": "Complete Anthropic research agent type per research/agent-types.yaml and TASKS.md Task 7.\n\nDefaults: URL https://api.anthropic.com, name Anthropic Research, anthropic.svg. Options: model, max_tokens, thinking_budget_tokens and thinking_type (visible when use_reasoning), tool_choice, disable_parallel_tool_use, server_tools_web_search, server_tools_code_execution (visible when use_tool_calls).\n\nAcceptance: thinking and server-tool toggles respect checkbox gates; Type change updates icon, URL, and option rows per registry."
     },
     {
@@ -719,7 +807,10 @@
         "timebox": "One focused PR-sized change set.",
         "forbidden": "Do not call task or spawn subagents. Do not create or merge pull requests. Do not edit mindmap UI yet.",
         "report": "PASS | ISSUES | BLOCKED with files changed and test command output. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push to cursor/agent-library-7c77 only; Battleplan opens PRs after human review."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push to cursor/agent-library-7c77 only; Battleplan opens PRs after human review.",
+        "git": {
+          "working_branch": "cursor/al-01-persist-registry-6930fb88"
+        }
       },
       "initial_prompt": "Implement Agent Library persistence and the agent type registry per research/15ddb36c-b9ec-4732-9ac1-6049da532e8a/86575162-d95e-486d-8db4-18858ab5a093/."
     },
@@ -735,6 +826,20 @@
       "map_y": 6078,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/4f164b5a-4d3d-40aa-b6e6-4a1aaaaf68c5/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/gemini-agent-type-configuration-4f164b5a"
+        }
+      },
       "initial_prompt": "Complete Gemini research agent type per research/agent-types.yaml and TASKS.md Task 8.\n\nDefaults: URL https://generativelanguage.googleapis.com/v1beta, name Gemini Research, googlegemini.svg. Options: model, thinking_budget (use_reasoning), temperature, top_p, function_calling_mode, google_search_grounding, code_execution with visibility rules.\n\nAcceptance: default URL and models apply on type select; tool/reasoning options gated correctly."
     },
     {
@@ -769,7 +874,10 @@
         "timebox": "One session focused on shell wiring without full provider-specific option polish.",
         "forbidden": "Do not call task. No PR create/merge. No provider billing API work.",
         "report": "PASS | ISSUES | BLOCKED with screenshot or recording of toolbox + editor if visuals changed. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push to cursor/agent-library-7c77 only."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push to cursor/agent-library-7c77 only.",
+        "git": {
+          "working_branch": "cursor/al-02-editor-toolbox-f20e29dd"
+        }
       },
       "initial_prompt": "Build the fixed mindmap agent toolbox and right-panel Agent Editor shell (TASKS.md Task 1)."
     },
@@ -785,6 +893,20 @@
       "map_y": 6157,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/ecb5c654-a28a-4b59-b6e0-4c70686a097b/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/grok-agent-type-configuration-ecb5c654"
+        }
+      },
       "initial_prompt": "Complete Grok (xAI) research agent type per research/agent-types.yaml and TASKS.md Task 9.\n\nDefaults: URL https://api.x.ai/v1, name Grok Research, xAI logo asset. Options: model, reasoning_effort (use_reasoning), prompt_cache_key, builtin_web_search, builtin_x_search, builtin_code_interpreter, custom_functions_json (use_tool_calls).\n\nAcceptance: built-in tool checkboxes only when Use Tool Calls enabled; reasoning effort hidden when Use Reasoning off."
     },
     {
@@ -809,7 +931,10 @@
         "timebox": "Provider slice only.",
         "forbidden": "Do not implement Test Connection or statistics adapters here. No PR actions.",
         "report": "PASS | ISSUES | BLOCKED listing files touched. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-03-openai-config-72854d08"
+        }
       },
       "initial_prompt": "Wire OpenAI research agent type into the Agent Editor per agent-types.yaml and TASKS.md Task 6."
     },
@@ -825,6 +950,20 @@
       "map_y": 6247,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/089e7070-2405-4a00-9f28-1e2c0c4c9e96/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/cursor-agent-type-configuration-089e7070"
+        }
+      },
       "initial_prompt": "Complete Cursor Agent (code) type per research/agent-types.yaml and TASKS.md Task 10.\n\nDefaults: URL https://api.cursor.com/v1 (match cursor-browser.ts), name Cursor Code Agent, cursor.svg. Code Agent + flow must restrict Type to Cursor Agent only. Options: default_mode (agent/plan), default_repo_url and default_starting_ref (inherit project.repo_url / starting_ref when empty), auto_create_pr (default false per Battleplan policy), model text field, env_vars_json.\n\nAPI key: allow per-agent override or fallback to AppPreferences cursor API key.\n\nOptional: surface existing project.cursor_agent_id as a legacy primary entry in toolbox (read-only) until user migrates.\n\nAcceptance: research + cannot pick Cursor Agent; code + cannot pick OpenAI/Anthropic/etc."
     },
     {
@@ -849,7 +988,10 @@
         "timebox": "Single provider.",
         "forbidden": "No test connection implementation. No subagents.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-04-anthropic-config-422390e0"
+        }
       },
       "initial_prompt": "Wire Anthropic research agent type per agent-types.yaml and TASKS.md Task 7."
     },
@@ -865,6 +1007,20 @@
       "map_y": 6333,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/9f983272-1e5b-443a-84bb-4616fd470b50/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/localllm-vllm-configuration-9f983272"
+        }
+      },
       "initial_prompt": "Complete LocalLLM research type (assume vLLM) per research/agent-types.yaml and TASKS.md Task 11.\n\nDefaults: URL http://127.0.0.1:8000/v1, name Local vLLM, logo asset. Options: model populated dynamically from GET /v1/models after connection, temperature, max_tokens, top_p, enable_auto_tool_choice, reasoning_parser with visibility rules.\n\nAcceptance: model dropdown fills from local server; Electron path documented for localhost; browser-only shows helpful limitation if needed."
     },
     {
@@ -889,7 +1045,10 @@
         "timebox": "Single provider.",
         "forbidden": "No billing/quota API integration.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-05-gemini-config-ed21f8a8"
+        }
       },
       "initial_prompt": "Wire Gemini research agent type per agent-types.yaml and TASKS.md Task 8."
     },
@@ -905,6 +1064,20 @@
       "map_y": 6515,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/52fd56eb-e860-4e0f-87bd-7f84d052cd7c/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/agent-test-connection-52fd56eb"
+        }
+      },
       "initial_prompt": "Implement Test Connection per research TASKS.md Task 4 and agent-types.yaml test_connection recipes.\n\nAdd AgentConnectionService (Electron main-process fetch or IPC to avoid CORS where needed). Run per-type HTTP checks; map errors to single-line user messages (never leak API keys).\n\nUI beside Test Connection in agent editor header: green circle + checkmark fading after 5 seconds on success; red circle + thick X + message on error until cleared by a later success. Optionally persist last_test_* on ProjectAgent.\n\nAcceptance: valid OpenAI key passes GET /v1/models; invalid key shows persistent error until success."
     },
     {
@@ -929,7 +1102,10 @@
         "timebox": "Single provider.",
         "forbidden": "No statistics ledger pricing logic here.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-06-grok-config-ff75298f"
+        }
       },
       "initial_prompt": "Wire Grok (xAI) research agent type per agent-types.yaml and TASKS.md Task 9."
     },
@@ -945,6 +1121,20 @@
       "map_y": 6518,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/c3aa3bf3-7527-48f1-84a9-c35ac3928026/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/agent-statistics-dashboard-c3aa3bf3"
+        }
+      },
       "initial_prompt": "Implement the agent statistics footer per research TASKS.md Task 5, statistics-capabilities.csv, and agent-schema.json ledger.\n\nCreate AgentStatisticsService with provider adapters; view model includes tokens/requests/cost for today and billing period plus tokens remaining. LocalLLM: infinity remaining, $0 cost, calendar-month period from agent_usage_ledger. Label each metric Live, Estimated, or Recorded locally per CSV.\n\nReplace editor footer placeholder with a combined chart/graph layout (tokens + cost where relevant). Cache admin API polls (e.g. Cursor ≤1/hour).\n\nIncrement agent_usage_ledger on BattlePlan-originated calls when adapters cannot fetch live data.\n\nAcceptance: LocalLLM shows ∞ and zero cost; OpenAI with only standard key shows clear unavailable messaging for remaining balance, not fake zeros."
     },
     {
@@ -969,7 +1159,10 @@
         "timebox": "Single provider integration.",
         "forbidden": "Do not change global Cursor key panel behavior beyond shared fallback.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-07-cursor-agent-config-b6144d0c"
+        }
       },
       "initial_prompt": "Wire Cursor Agent code type per agent-types.yaml, TASKS.md Task 10, and cursor-browser.ts."
     },
@@ -987,6 +1180,20 @@
         "0ad70371-d1c5-45c0-a328-560eec4900ea"
       ],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/4fd036a0-aa84-44dc-9e61-415ec9bc8036/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/wire-agent-library-into-workflows-4fd036a0"
+        }
+      },
       "initial_prompt": "Connect configured agents to task execution per research TASKS.md Task 12.   \n\nAdd optional default_research_agent_id and default_code_agent_id on Project; research_agent_id and code_agent_id on ProjectTask.\n\nResearch task chat: when research_agent_id is set, route composer to the corresponding research adapter instead of Cursor (stub or minimal send for each configured type).\n\nCode tasks: when code_agent_id is set, use library Cursor Agent config (repo, starting ref, env) in local-engine launchWithFirstMessage / cursor-browser createAgent paths.\n\nUpdate usage ledger on each routed API call for statistics accuracy.\n\nAcceptance: bound research task uses selected non-Cursor agent; code task launch respects library Cursor config; existing projects without bindings behave as today.\n\nthis is a one-time upgrade of the project_config.json to this new format.  we need to anticipate making the following changes to upgrade the old config to the new config:\n- Create the Cursor Agent using the existing Cursor Agent API Key\n- Default Agent for all current Tasks is the Cursor Agent"
     },
     {
@@ -1011,7 +1218,10 @@
         "timebox": "Single provider.",
         "forbidden": "No Prometheus dashboard in this task.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-08-localllm-config-5a1938c9"
+        }
       },
       "initial_prompt": "Wire LocalLLM (vLLM) research type per agent-types.yaml and TASKS.md Task 11."
     },
@@ -1027,6 +1237,20 @@
       "map_y": 6458,
       "dependencies": [],
       "repo_path": "battleplan/projects/15ddb36c-b9ec-4732-9ac1-6049da532e8a/tasks/0ad70371-d1c5-45c0-a328-560eec4900ea/outputs/",
+      "brief": {
+        "goal": "",
+        "scope": "",
+        "context": "",
+        "acceptance": "",
+        "verify": "",
+        "timebox": "",
+        "forbidden": "",
+        "report": "",
+        "standing": "",
+        "git": {
+          "working_branch": "cursor/agent-library-qa-and-accessibility-0ad70371"
+        }
+      },
       "initial_prompt": "Polish Agent Library per research TASKS.md Task 13.\n\nKeyboard: toolbox icons focusable; Enter opens editor; Escape closes create with dirty guard. ARIA labels on toolbox and Test Connection indicators.\n\nVerify green + buttons and agent icons across all themes in src/app/core/themes.ts.\n\nAdd vitest coverage for agentEditorDirty, connection error mapping, ledger month rollover, and registry option visibility.\n\nAcceptance: no critical a11y regressions on agent editor; toolbox should not zoom in sidebar; toolbox has one resolution no matter the zoom level of the mindmap.  toolbox can grow vertically as more Agents are added to the project and becomes scrollable after there are 7 items listed vertically in the toolbox."
     },
     {
@@ -1051,7 +1275,10 @@
         "timebox": "Connection only, not chat routing.",
         "forbidden": "No PR merge. No subagents.",
         "report": "PASS | ISSUES | BLOCKED with evidence of both success and failure UI. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-09-test-connection-d1314fb9"
+        }
       },
       "initial_prompt": "Implement Test Connection service and header UX per TASKS.md Task 4 and agent-types.yaml test_connection recipes."
     },
@@ -1076,7 +1303,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/mindmap-e69d6f0b"
+        }
       },
       "initial_prompt": "Users should be able to click and drag to create a bounding box around several nodes in the Mindmap.  when the user releases the mouse, all of the nodes in the bounding box will be selected as a group.  if the user then drag-clicks one of the nodes in the selected group, all of the nodes will move together as a group until the user releases the drag-click.  if a group is selected and the user clicks anywhere (not drag click on a node in the selected group) then all the nodes in the selected group will become unselected."
     },
@@ -1102,7 +1332,10 @@
         "timebox": "Dashboard MVP with ledger fallback.",
         "forbidden": "No hourly polling storms against admin APIs.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-10-stats-dashboard-f16356ae"
+        }
       },
       "initial_prompt": "Implement agent statistics footer per TASKS.md Task 5 and statistics-capabilities.csv."
     },
@@ -1127,7 +1360,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/graph-of-agents-29639654"
+        }
       },
       "initial_prompt": "Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.\n\nWork the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.\n\nFormat a round like so:\n\n```\n❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>\n\n➡️ <your recommended answer>\n\n---\n\n❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>\n\n➡️ <your recommended answer>\n```\n\nWord each question so \"yes\" accepts your recommended answer.\n\nEach round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.\n\nFinding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.\n\nThe session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.  when you have a shared understanding, summarize the design tree as a bullet-point list, including the task title and the prompt for that task.\n\n\n\n\n\n\nbased on everything we have built in battleplan so far, we have a dashboard (mindmap) to manage the ideation and visual mapping of a project as it grows.  as ideas are added and refined, agents are enlisted to help shape those ideas and then write code, conduct internet research, and call tools to execute those ideas.\n\nit seems like the battleplan app is acting more like a harness.  we are enlisting agents and LLMs that are provided by companies such as Cursor, OpenAI, Anthropic, and Google.  we also want to enlist agents locally such as Hermes.  \n\nHermes already has the concept of agent graphs and kanbans for tracking tasks that move between agents, so it seems like we may be duplicating this functionality.  n8n is a more formalized system for building task graphs, and it may be a useful mechanism for visualizing and editing deterministic graphs.  Hermes already has the concept of agent-to-agent message passing by using kanban tasks and agent types, and storing outputs in a git repo.  \n\nwe want to add a \"memory system\" that we can use across agents, like Mnemosyne (local, simple) or Hindsight (local, complex / cloud, paid).\n\nskills can be used by agents in a swarm to perform specialized tasks in a software architecture and development workflow to complete feature development with high automation and trust.  some of those skills (like \"grillme\") very similar in output to the \"Generate Tasks\" function, where the \"grilling\" process is interactive with the human and it gradually builds a task graph based on feedback.  if we were to use a skill stack like this, we would need the task graph that is built to be visible and manageable in Battleplan.  how would the task graphs be unified between Battleplan and Hermes Agent and what would be the differences.  Because Battleplan could run multiple tasks in parallel, it should be able to interact with multiple Hermes Agents at the same time (as well as Cursor Agent, etc)\n\nthe pstack skill has a very well defined task schema (\"brief\") and pocock skills has a good idea for blast-radius when defining skills.  we want to merge the best ideas from these skill sets around task definition, task input - output secs, task types (code, decision, research, etc), and definitions of done (code, tests, metrics, docs, insights).  \n\nit seems that Battleplan should be the UI, and it should run several Docker containers for backend operations.  these local containers are initial Hermes agents, but they could one day include custom-built agents.  the Hermes agent will be allocated to a subproject and will be the default agent responsible for all tasks that belong to that subproject.  a task in a subproject can be configured to optionally use a different agent.  Battleplan also allows us to manage cloud agents like Cursor Agents.  we need to understand the capabilities that different agents offer, specifically around tool catalogs and tool calling.  we want to enlist agents that can run bash commands, browse websites (including navigating CAPTCHA's), define and assemble data sets, do strategic thinking and problem solving, manage cloud infrastructure, and write and release packaged code.\n\n\nTECHNOLOGIES\n- Cloud Agents : Cursor, \n- Cloud LLMs : OpenAI, Anthropic, Google\n- Local Agents : Hermes, custom built\n- Memory Systems : Mnemsyne, Hindsight\n- Task Graph Management : battleplan mindmap, Hermes agent graphs, n8n\n\nSKILL SETS:\n-  Addy Osmani - https://github.com/addyosmani/agent-skills\n- Matt Pocock - https://github.com/mattpocock/skills\n- Laura Tan (poteto) - https://github.com/cursor/plugins/tree/main/pstack\n\nCONSTRAINTS\n- ultimately, all we want is a tool that gives us multiple views of a project:\n- mindmap of project as it develops, including simple editable task graphs where tasks are atomic and they can pass their outputs to the next agents in the graph.  way to manage what contents from the memory systems are included in an agents context explicitly\n- memory system contents, relationships, and metrics, along with where those memory contents are explicitly included in the project / task graphs\n- kanban of tasks, the agent working on the task, and its current status\n- config system for managing configs of all agents and resources (github, AWS, Azure, IBM Cloud, etc)\n- we want this tool to work on all desktop computer types (Windows, Linux, Apple). \n- solution to interactively discover and define new features and create a task graph to build those features (\"grilling\")\n- code branching, PR creation, and merging strategy that will include best practices for continuous integration and continuous delivery with multiple simultaneous agents working on the same codebase\n\nSkill stacks complement Hermes and Battleplan rather than compete with them, but each stack has one playbook that tries to own the task graph, and that one does compete.\n\n1. What the three stacks are\nMatt Pocock skills\tAddy Osmani agent-skills\tLauren Tan (poteto) pstack\nPhilosophy\tSmall, composable skills. It explicitly refuses to \"own the process\", unlike GSD, BMAD and Spec-Kit.\tLifecycle gates: define, plan, build, verify, review, ship.\tRigor first, then parallelism. A router skill, /poteto-mode, picks from 23 playbooks.\nGraph-building skill\tgrill-me, grill-with-docs, to-tickets, wayfinder\tinterview-me, spec-driven-development, planning-and-task-breakdown\tsharpen, architect, the multi-phase-plan playbook, orchestrate\nGraph artifact\tTickets with \"Blocked by\" edges.\ttasks/plan.md and tasks/todo.md with dependencies, acceptance criteria, XS–XL size and checkpoints.\tunits.tsv, frontier.json, ledger.tsv, gates.md and decisions.tsv.\nExecution style\timplement-spec runs one implementer subagent per ticket, each in its own worktree, merging to an integration branch.\t/build auto approves the plan once, then runs every task as an individually committed TDD step.\tA coordinator that \"never writes code\", with a rolling window of about 10 workers and a verification ledger.\nHost coupling\tLow. Skills are plain text and harness-neutral.\tLow. It installs into 70+ agents.\tHigh. It uses Cursor's Task tool, bun scripts/orch/orch.ts, and Opus/Grok model slugs.\n\nDetails that matter for Battleplan:\n\n- Matt's issue tracker is pluggable. First-class backends are GitHub, GitLab and local markdown. The local form writes .scratch/<feature>/issues/NN-slug.md, each file carrying its \"Blocked by\" list. Other trackers go through an \"Other\" option, described in prose.\n- Matt's grilling is plain chat. The agent asks the whole \"frontier\" of ready questions each round, with a recommended answer for each. His .out-of-scope/ notes explicitly reject structured question UIs, because they push toward multiple-choice answers.\n- Matt leaves loop limits to the harness. His .out-of-scope/ notes put depth and fan-out limits on the harness, not the skills.\n- wayfinder mixes human and agent tickets. Its decision tickets are typed research, prototype, grilling or task, and each is marked HITL (human in the loop) or AFK (agent alone). It keeps a \"fog of war\" section for decisions not yet sharp enough to ticket.\n- pstack's brief is a fixed template. The fields are GOAL, SCOPE, CONTEXT, ACCEPTANCE, VERIFY, TIMEBOX, FORBIDDEN, REPORT and STANDING. A brief with a missing field is a refuse-to-spawn condition.\n- pstack verifies against exact commits. Its ledger keys each verdict by PR plus head SHA, and a new SHA voids the verdict.\n\n2. Complementary or competitive with Hermes\nThey sit at different layers:\n\nLayer\tOwner\tWhat it is\nProcedure and judgment\tSkill stacks\tHow to grill, slice, test and review within a task.\nRuntime\tHermes, Cursor and others\tDispatch, retries, worktrees, rate limits, events.\nPlan, context and visibility\tBattleplan\tThe human-facing graph, what each task is told, and the views.\n\nHermes loads the same SKILL.md format (agentskills.io-compatible):\n\n- It can scan shared folders through skills.external_dirs.\n- It can install from GitHub or skills.sh with a security scan.\n- Each kanban task can list skills, but they must already be installed on the assignee's profile.\n\nSo all three stacks can run on Hermes and on Cursor.\n\nThe conflicts are concentrated in the orchestration playbooks:\n\nSkill-stack feature\tOverlaps with\npstack orchestrate (units, frontier, ledger, gates)\tHermes kanban plus Battleplan.\nMatt's implement-spec frontier loop\tThe Hermes dispatcher.\nMatt's wayfinder map\tThe mindmap.\nMatt's to-tickets\tBattleplan's Generate Tasks.\nHermes triage decomposer\tGrilling (autonomous versus human-aligned).\nAddy /ship, Matt's pr skill, pstack shipping\tBattleplan's approve-and-merge.\n\nTwo frictions are concrete:\n- Fan-out inside Hermes workers. Hermes kanban workers are not offered delegate_task, so subagent fan-out like implement-spec has to become child cards.\n- PR policy. Battleplan currently forbids agents from creating or merging PRs (docs/AGENT_BRANCH_AND_PRS.md), but most of these stacks end in a PR step. A standing-orders overlay (\"push the branch, stop\") fixes this. pstack's preferences.md, pasted verbatim into every spawn, is the same mechanism.\nRule: skills own how to work inside a node. The harness owns which node runs when, with what context, and what the human can see. If a skill wants to own the graph, as orchestrate does, run it as a black-box node with status import, or use its leaf playbooks (feature, bug fix, hillclimb) per task instead.\n\n3. Unifying Battleplan's graph and Hermes' graph\n\nEvery tool converges on the same core shape, with different file formats:\n\nConcept\tBattleplan\tHermes\tMatt\tAddy\tpstack\nNode\ttask\tcard\tticket\tTask N\tunit\nEdge\tdependencies, sibling_dependencies\tparent link\tBlocked by\tDependencies\tstack chain, tracks\nReady\tmanual Execute\ttodo becomes ready when parents are done\tfrontier\torder\tfrontier.json\nHuman gate\tREVIEW approve\tblocked (needs_input), review\tHITL ticket\tCheckpoint\tgates.md\nOutput\tbranch and PR\tsummary, metadata, artifacts\tclosed ticket, integration branch\tcode and tests\tPR plus ledger verdict\nContainer\tproject\tboard or tenant\tmap or spec\tplan.md\torchestrate/<slug>/\n\nRecommended model: Battleplan holds the canonical plan graph, and the backend holds a projection of it.\n- A task is released to Hermes with an idempotency key equal to the Battleplan task id. Hermes supports that key, so retried creates are safe.\n- Status flows back from Hermes through its task_events WebSocket.\n- Battleplan cannot be the Hermes mirror, because Hermes cards have no notion of human decision nodes, fog, typed edges, hierarchy or context manifests. They are also Hermes-only, and you want Cursor and others in the same graph.\n\nStatus mapping:\nBattleplan\tHermes\nTODO\ttodo or ready (Hermes computes this from parents)\nDOING\trunning\nREVIEW\treview\nBLOCKED\tblocked\nDONE\tdone\nABANDONED\tarchived\n(missing)\ttriage (a rough idea awaiting decomposition)\n\nWhere the graphs differ:\n- Hierarchy. The mindmap nests projects, subprojects and tasks. Hermes is a flat DAG, plus a triage root card that is the parent of the cards it decomposes into.\n- Node kinds. Hermes has one card type. Battleplan needs decision (HITL), research, code, subproject and gate.\n- Edge kinds. Hermes has only parent links. Battleplan needs at least ordering, data flow, serialization (shared files) and branch stacking. Serialization collapses into a parent link on the Hermes side, which is fine as long as Battleplan keeps the type.\n- Fan-in. Hermes and Matt's tickets allow several parents. The mindmap's tree layout must draw extra dependency arcs. I did not check whether the current layout code handles this.\n- Who moves status. The Hermes dispatcher promotes, requeues and auto-blocks on its own. Battleplan's task-state-machine.ts only allows automatic transitions named by trigger. For backend-run tasks it must become \"observed state plus user commands\".\n- Runtime graph mutation. Hermes' decomposer, orchestrator profiles and workers create cards. pstack spawns units. wayfinder graduates fog into tickets. Today only the user or Generate Tasks edits the Battleplan graph.\n- Handoff. Hermes hands a child task its parents' summary and JSON metadata. Battleplan's handoff is a git branch and PR. The unified handoff should carry summary, metadata, branch and SHA, and declared artifacts.\n- Code flow. Today each Battleplan task branches from develop, so a child cannot see a parent's code until the parent merges. Matt uses an integration branch and pstack uses stacked PRs. Each edge needs a code-flow policy: merge first, integration branch, or stacked.\n- Lifetime. The Hermes gateway and Cursor cloud agents keep running while the desktop app is closed. Battleplan must reconcile on reconnect, not dispatch.\n\nOwnership rules (to avoid dual-writes):\nData\tOwner\nPlan fields: goal, acceptance, edges, kind, skills, model, context, budget\tBattleplan. Editable until released, and afterwards only while not running. Hermes rejects adding a link to a running child.\nExecution state: status, run, claim, heartbeat, logs, handoff, workspace\tBackend\nEvidence and verdicts\tBackend produces, Battleplan records, a human decides\nNodes added at runtime\tProposals the human accepts or rejects\n\nHuman-in-the-loop nodes: keep them Battleplan-only and release AFK nodes just in time, when their blockers are resolved. The alternative is mirroring them as blocked (needs_input) cards. Hermes cards need an assignee profile, and I could not confirm that a human or unassigned card is possible. That is a spike item.\n\n4. Several Hermes, Cursor and other agents at once\nMake each backend a connector with an endpoint, credentials, capabilities, concurrency cap and health.\n- One Hermes install is one connector. Its profiles share one board and dispatcher. It already enforces max_in_progress and max_in_progress_per_profile, so parallelism across profiles on one machine is native.\n- Several Hermes installs need several connectors. That means other machines, WSL beside native Windows, or separate boards.\n- Cursor maps one task to one durable agent, as today. v1 has SSE and no webhooks yet.\n- Battleplan's job is a release budget. It caps how many nodes it releases per connector and in total, honours rate-limit signals, and enforces cost ceilings. Backends run the work.\n- Profile rosters become capability cards in the agent library. They list installed skills, toolsets, model and cost class.\n- Assignment should be explicit by default, with Hermes profile descriptions used only as a suggestion.\n\n5. How skill stacks and interactive building change the design\n- A graph-delta pipeline replaces one-shot Generate Tasks.\n    - Every source emits proposed changes: add node, add edge, set field, resolve decision, graduate fog. Sources include Generate Tasks, a grilling session, Hermes' decomposer, to-tickets files, tasks/todo.md, units.tsv and runtime kanban_create.\n    - Battleplan validates them (cycle check, schema), shows them as ghost nodes, and the human accepts or rejects.\n    - Today's TaskDraft is an early form of this.\n- Interactive sessions are first-class.\n   - A session is a human-and-agent conversation bound to a node, loading a stack such as grill-with-docs.\n   - Keep the chat as plain text. Matt rejects structured question UIs, so do not impose \"answer chips\".\n   - Derive the graph from what the skill writes: local ticket files or a Battleplan tracker. Grilling is HITL, so it runs locally.\n   - Skills are just text, so even a plain chat-completion agent can run a grilling session.\n- The mindmap gains decision nodes. A grilling design tree is a graph of decisions with a frontier of askable ones. Draw settled decisions as collapsed, the frontier as highlighted, and fog as a cloud node. Add HITL and AFK as node attributes.\n- Adopt pstack's brief as the task schema.\n   - Goal, scope, context pointers, acceptance, verify, timebox, forbidden and report become node fields.\n   - Refuse to release a node with a missing field.\n   - The existing project dar is already pstack's standing orders.\n- Add a skill registry with pinning.\n   - It tracks which stack is installed where, at what version and hash, and per-node bundles.\n   - Skills declare what they need: subagents, a human, shell, MCP, a browser. Battleplan matches that against agent capabilities and warns on mismatch.\norchestrate and swarm need Cursor's Task tool, so they will not work on Hermes workers.\n   - Pin versions, because agents can edit skills. Hermes agents create skills, and pstack has /reflect and /correct.\n   - Show provenance, because skills can carry shell scripts.\n- The context manifest grows. It now covers memory refs, skills, glossary and ADRs, upstream handoffs and the spec. Default to pointers, as Matt and pstack both do. Inline content only for agents that cannot read your files, which pstack notes for cloud agents.\n- Evidence and trust become visible. Show per-node verifier verdicts keyed to commit SHA, void when the SHA changes, and tests run. Show two-axis review results from Matt's code-review (standards plus spec) next to the human review gate.\n- Add an attention inbox as a fourth view. It collects gates, needs_input blocks, review requests and fog decisions across all agents and projects, batched. pstack parks gates with a default if unanswered.\n- Harness-level limits. Enforce depth, fan-out and cost caps in Battleplan or Hermes, because Matt's repo says skills will not. Show the estimated spawn count before approval. pstack's arena and interrogate multiply calls.\n- Code-flow policy per edge, and a PR-policy overlay for skills that open or merge PRs.\n- Memory split.\n   - Canonical project knowledge lives in the repo and goes through PR review: GLOSSARY.md, ADRs, .out-of-scope/, AGENTS.md.\n   - Derived or episodic knowledge goes in Mnemosyne or Hindsight.\n   - Decisions and glossary entries are prime candidates for the earlier write-back inbox.\n\n6. What changes in the recommendations\nTopic\tBefore\tNow\nHermes\tOptional backend\tDefault local execution backend behind a connector interface, pending a spike. Battleplan stays canonical for the plan.\nGenerate Tasks\tKeep\tBecomes one preset of the graph-delta pipeline.\nSkills\tNot covered\tA first-class registry. Adopt the MIT stacks rather than writing skill content.\nMemory baseline\tFiles in git\tReinforced. These stacks already use repo docs as the canonical store.\nn8n\tOptional bridge\tLower priority. Skills plus Hermes swarm graphs cover most of it.\nViews\tMindmap, memory, kanban\tAdd the attention inbox.\n\nSuggested default presets:\n- Planning front end: Matt's grill-with-docs, to-spec, to-tickets. It is the best graph fit: explicit blocking edges, HITL and AFK, local-file output, harness-neutral.\n- Lifecycle gates and reviewer personas: Addy's. It is the most portable and lightweight.\n- Per-node rigor playbooks: pstack's feature, bug-fix and hillclimb. It is the deepest on verification and the most Cursor-coupled.\n- Not under Battleplan: orchestrate as a graph owner. Run it only as a black-box node.\n\n\n7. Risks and spikes\n- Human or unassigned cards in Hermes. Verify whether they are possible. If not, human nodes stay Battleplan-only, which is the default plan anyway.\n- Multi-parent drawing. Check how the mindmap layout handles fan-in.\n- Skill portability. Run one grill-with-docs to to-tickets pass against the local tracker, then import the tickets as a delta. This proves the round trip.\n- Hermes REST access. The API sits behind an ephemeral dashboard session token, so confirm a stable way for Battleplan to authenticate.\n- Auto-recall bypassing manifests. This risk from the first round still applies, and skills multiply it."
     },
@@ -1155,7 +1391,10 @@
         "timebox": "Integration slice after editor exists.",
         "forbidden": "Do not remove legacy single project cursor_agent_id without migration note.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-11-wire-workflows-6af6d4f0"
+        }
       },
       "initial_prompt": "Bind library agents to research/code task execution per TASKS.md Task 12."
     },
@@ -1180,7 +1419,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not modify application source code.",
         "report": "List files created and key conclusions.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/local-hermes-31dbb79d"
+        }
       },
       "initial_prompt": "Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.\n\nWork the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.\n\nFormat a round like so:\n\n```\n❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>\n\n➡️ <your recommended answer>\n\n---\n\n❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>\n\n➡️ <your recommended answer>\n```\n\nWord each question so \"yes\" accepts your recommended answer.\n\nEach round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.\n\nFinding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.\n\nThe session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding, and only at that point, output the design tree as a list of tasks with title and prompt for each.\n\nFEATURE WE WANT TO DESIGN\nwe want to be able to start a local Hermes agent in a docker container.  we want to use a common profile and configuration.   as we create specialized agents, we will want these recorded in a catalog of Hermes profiles / configs."
     },
@@ -1206,7 +1448,10 @@
         "timebox": "Polish only, no new features.",
         "forbidden": "No scope expansion.",
         "report": "PASS | ISSUES | BLOCKED. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy.",
+        "git": {
+          "working_branch": "cursor/al-12-qa-accessibility-350f6cea"
+        }
       },
       "initial_prompt": "Polish a11y, themes, and tests per TASKS.md Task 13."
     },
@@ -1231,7 +1476,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize code changes, tests run, and branch pushed.",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/start-discovery-6e389e51"
+        }
       },
       "initial_prompt": "the task page has a \"type\" drop-down that only shows \"code\", \"research\", and \"subproject\" task types.  we recently created many more types that need to be added to the drop-down:\n- brainstorm\n- critique\n- architecture\n\nthe shapes for these node types are also incorrect.  these task node types need the following shapes:\n- project / subproject - circle\n- code - rounded corner rectangle\n- critique - diamond\n- brainstorm - cloud\n- research - vertical cylinder (database icon)\n- architecture - hexagon\n\nthe current form of the \"Generate Tasks\" operation is not sufficient for exploring an idea and creating a task graph.  we need to change how this functions when a user click \"Generate Tasks\".\n\nNEW GENERATE TASKS PROCESS\n- start a special multi-round conversation with the agent, where it will suggest the 1st layer of tasks (title only, 1st layer = tasks that are connected directly to the research task) and ask the user respond to each task with \"approve\", \"disapprove\", or \"change\" with the new intent.\n- if any suggested task was marked as \"change\" then the agent will recompute the numbered list of suggested 1st  layer tasks and present them to the user for review. \n- if any suggested task was marked as \"disapprove\" then it will be removed from the list of suggested tasks, and the updated list is presented to the user for review. \n- when all numbered tasks are marked as \"approve\" then the agent should create each of the task brief specs in the github repo under the \"/research/RESEARCH_ID\" folder, and the agent should respond in the chat with the JSON for the 1st layer of tasks. \n- Battleplan should read the JSON output, update the local data store with all the added task, and update the mindmap with all the nodes and edges connected correctly.  \n- then the agent will continue the special multi-round conversation by suggesting the 2nd layer of tasks (title only, 2nd layer = tasks that are connected directly to the 1st layer tasks) and ask the user respond to each task with \"approve\", \"disapprove\", or \"change\" with the new intent.\n- the user and the agent will continue working on the list of 2nd layer tasks until all task are marked as \"approve\"\n- when all numbered 2nd layer tasks are marked as \"approve\" then the agent should create each of the task brief specs in the github repo under the \"/research/RESEARCH_ID\" folder, and the agent should respond in the chat with the JSON for the 2nd layer of tasks. \n- Battleplan should read the JSON output, update the local data store with all the added task, and update the mindmap with all the 2nd layer nodes and edges connected correctly to the 1st layer tasks.\n- this process should continue until either: user responds with \"END\", or the agent cannot identify any more layers of tasks.\n\nIMPORTANT: every task in a layer is not required to have child tasks.  the agent must be discerning and only suggest tasks in the next layer where they are appropriate and meaningfully dependent on tasks in the previous layer.\n\nWe want to ensure that the Task node type is correctly defined, selected, and depicted on the mindmap.\n\nEnsure that each task references it path to the task folder in the git repo so that when the agent is executing the task, it can load all the details and collateral files for that task from the git repo.\n\nWe want to ensure that the mindmap is updated iteratively as the Generate Tasks workflow is updated after each layer is approved.\n\nThe entire time the Generate Tasks workflow is running (user has not specified \"END\", and agent is still suggesting new tasks) the status of the parent research task should be DOING.  when the Generate Tasks workflow ends, the parent research task should change to DONE."
     },
@@ -1262,7 +1510,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/ship-skills-catalog-v1-60c2708e"
+        }
       },
       "initial_prompt": "Implement the versioned Skills Library catalog for BattlePlan. Use the research under research/15ddb36c-b9ec-4732-9ac1-6049da532e8a/c6e74912-ab21-45ca-a849-4b62c719b623/ (catalog-schema.json, recommended-skills.yaml, architecture-stacks.yaml, organization-taxonomy.yaml, skill-repositories.csv). Add a build step that emits bundled skills-catalog.v1.json validated against the schema. Wire CI to fail on schema violations. Do not build UI yet; expose a small loader the app can import later."
     },
@@ -1293,7 +1544,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/persist-stack-and-skill-bindings-815bb161"
+        }
       },
       "initial_prompt": "Extend Project and ProjectTask persistence (models.ts, electron/document-types.ts, IDB and file repository) with optional architecture_stack_id, skill_bindings (per catalog-schema ProjectSkillBinding), and catalog_version. Ensure battleplan archive save/load, pending-changes, and portability export round-trip these fields with backward-compatible defaults when absent."
     },
@@ -1318,7 +1572,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/battleplan-first-party-skills-package-6c407bd6"
+        }
       },
       "initial_prompt": "Add .cursor/skills/battleplan/ in this repo with Cloud-Agent-oriented skills (walkthrough artifacts, env setup, subscribe-to-CI patterns). Register entries in the generated catalog pointing at this repo. Document which skills are recommended defaults for BattlePlan development."
     },
@@ -1345,7 +1602,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/catalog-ingestion-pipeline-bd19cc6e"
+        }
       },
       "initial_prompt": "Add a maintainer GitHub Action (or scripts/) that refreshes catalog metadata from cursor/plugins marketplace.json and indexes VoltAgent/awesome-agent-skills for new entries. New skills start as experimental; output a PR-ready diff for human promotion to suggested/recommended. Pin pinned_ref on promoted skills."
     },
@@ -1374,7 +1634,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/architecture-stack-selection-8996e0a2"
+        }
       },
       "initial_prompt": "Load architecture stacks from the catalog. Add project create/edit dropdown for architecture stack with heuristic default existing-codebase when repo heuristics match (package.json, angular.json, etc.). Allow per-code-task stack override. On selection, merge stack DAR into project or task Data and Rules using formatDarSection pattern (### Architecture stack: <label>). Include all stacks from research architecture-stacks.yaml."
     },
@@ -1402,7 +1665,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skills-library-browse-ui-b0a475a8"
+        }
       },
       "initial_prompt": "Add project-level Skills panel and code-task inline picker: category sidebar from organization taxonomy, filters (cloud-agent compatible, plugin bundle, requires MCP auth), tier badges (featured/recommended/suggested). Show skill detail with source link, license, MCP warning, and stacks that include the skill. Pre-select default_skill_ids when user picks an architecture stack; allow deselect. Hide import actions for research tasks."
     },
@@ -1427,7 +1693,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/stack-aware-generate-tasks-9c0f3f86"
+        }
       },
       "initial_prompt": "Extend generateTasks / GENERATE_TASKS_INSTRUCTION in local-engine.ts to include current architecture_stack_id and selected skill ids in the planner prompt. When skill bindings exist but import_state is not imported, instruct the planner to emit a bootstrap code task to import skills before feature work. Order dependencies accordingly in generated JSON."
     },
@@ -1452,7 +1721,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/agent-launch-dar-for-skills-bbfa6019"
+        }
       },
       "initial_prompt": "In launchWithFirstMessage, after collectTaskDarSections, append a ### Skills Library section listing imported skills (name, repo path, follow SKILL.md). Warn when skills are selected but not imported. Apply project skills plus task skills minus explicit removals. Omit this block for research tasks unless task DAR mentions skills."
     },
@@ -1481,7 +1753,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skill-import-to-target-repo-2bb4d479"
+        }
       },
       "initial_prompt": "Implement import strategies for git_path, plugin, and cursor_cloud_skill sources: vendoring into .cursor/skills/<name>/ with SKILL.md and bundled assets; write battleplan/skills-lock.json with id, source URL, commit SHA, paths. Update skill_bindings with repo_path, pinned_ref, import_state, imported_at. Add Import selected skills action that generates a code-task Initial Prompt (branch from starting_ref, PR against same ref, only skill paths). Show MCP auth warnings for third_party plugins."
     },
@@ -1506,7 +1781,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skill-unimport-and-cleanup-fa9fd2c3"
+        }
       },
       "initial_prompt": "Support Remove from project (binding only) vs Unimport from repository (generated code task deletes vendored paths and updates skills-lock.json). Block unimport when another binding shares repo_path unless forced. Remove skill references from generated DAR when deselected."
     },
@@ -1531,7 +1809,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skill-import-security-and-licensing-47e4f1a9"
+        }
       },
       "initial_prompt": "Enforce trust tiers from skill-repositories.csv: allowlist official/verified repos for one-click import; custom git URLs require user acknowledgment. Display license from SKILL.md or repo LICENSE; block import when license missing for tier suggested and above (configurable). Add CI/pre-merge scan for obvious secrets in vendored skills."
     },
@@ -1556,7 +1837,10 @@
         "timebox": "Complete when acceptance criteria are met (no separate calendar timebox).",
         "forbidden": "Do not create or update pull requests; do not push to develop/main directly.",
         "report": "Summarize changes, branch name, and definition-of-done checklist with evidence. Report definition-of-done checklist pass/fail with command output or CI links (lint, `npm run build:electron`, tests, coverage > 80%).",
-        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
+        "standing": "Follow project Data and Rules and Battleplan agent branch policy. Push work to the agent branch; do not create or merge pull requests unless the human approves in Battleplan. When creating or updating images or other visuals, include them in the agent reply so the human can inspect them visually.\n\nThis is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task.",
+        "git": {
+          "working_branch": "cursor/skills-library-user-documentation-d4c2f5f1"
+        }
       },
       "initial_prompt": "Add docs (README section or docs/SKILLS_LIBRARY.md) explaining project vs user skills, Cloud Agent requirement for in-repo .cursor/skills/, plugin marketplace vs BattlePlan vendoring, recommended defaults (pstack, cursor-team-kit), and architecture stack selection at code-task creation. Link to Cursor skills docs and research folder README."
     }
