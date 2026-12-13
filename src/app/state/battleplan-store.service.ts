@@ -21,6 +21,7 @@ import type {
 import { defaultOptionValues, getAgentTypeDefinition } from '../core/agent-types';
 import { isAgentDraftId, newDraftAgentId } from '../core/agent-id';
 import type { AgentEditorSaveInput } from '../api/battleplan-api.service';
+import { sourceBranch as projectSourceBranch } from '../core/git-branch-policy';
 import { fieldsFromTaskEditorKind } from '../core/task-editor-kind';
 import {
   canAutoResumeDiscoveryOnOpen,
@@ -393,7 +394,8 @@ export class BattleplanStore {
       await this.api.syncTaskGraphsToGitMirror(projectId);
       await this.reloadTasks();
     });
-    const branch = this.project()?.starting_ref?.trim() || 'develop';
+    const project = this.project();
+    const branch = project ? projectSourceBranch(project) : 'develop';
     this.notice.set(`Task graphs synced locally and pushed to Source Branch "${branch}" when GitHub credentials are configured.`);
   }
 
@@ -405,7 +407,8 @@ export class BattleplanStore {
       await this.reloadTasks();
     });
     if (!this.error()) {
-      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      const proj = this.project();
+      const branch = proj ? projectSourceBranch(proj) : 'develop';
       this.notice.set(`Task graphs loaded from Source Branch "${branch}".`);
     }
   }
@@ -431,7 +434,8 @@ export class BattleplanStore {
     });
     if (!this.error()) {
       this.taskGraphsFormatUpgradeProjectId.set(null);
-      const branch = this.project()?.starting_ref?.trim() || 'develop';
+      const proj = this.project();
+      const branch = proj ? projectSourceBranch(proj) : 'develop';
       this.notice.set(`Project format upgraded. task_graphs.json was committed and pushed to Source Branch "${branch}".`);
     }
   }
@@ -527,10 +531,10 @@ export class BattleplanStore {
     }
     await this.syncTaskGraphsToGit();
     if (this.error()) return;
-    const sourceBranch = project.starting_ref?.trim() || 'develop';
+    const srcBranch = projectSourceBranch(project);
     const prompt = buildScopedTaskGraphGapAuditMarkdown({
       gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
-      sourceBranch,
+      sourceBranch: srcBranch,
       searchGraphIds,
       amendGraphIds,
     });
