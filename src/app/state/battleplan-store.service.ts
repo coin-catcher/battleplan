@@ -118,7 +118,8 @@ import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/a
 import { AgentCommunicationsService } from './agent-communications.service';
 import { isCursorAgentBusyError } from '../data/cursor-agent-busy';
 import {
-  AGENT_BUILD_APPROVE_MESSAGE,
+  CURSOR_EXECUTE_PLAN_STEER_MESSAGE,
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   formatGrillingReplyAcceptRecommendations,
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
@@ -2366,17 +2367,75 @@ export class BattleplanStore {
   }
 
   async approveAgentBuildSpec(): Promise<void> {
-    const steer = this.chatAgentWaitMode() === 'busy';
-    const sendOptions = {
-      mode: 'agent' as const,
-      ...(steer ? { delivery: 'steer' as const } : {}),
-    };
-    const message = AGENT_BUILD_APPROVE_MESSAGE;
-    if (this.selection().kind === 'project') {
-      await this.sendProjectMessage(message, sendOptions);
+    const selection = this.selection().kind;
+    const agentId = selection === 'project'
+      ? this.project()?.cursor_agent_id
+      : selection === 'subproject'
+        ? this.editorProject()?.cursor_agent_id
+        : this.selectedTask()?.cursor_agent_id;
+    const queued = agentId ? this.api.agentHasQueuedCursorRuns(agentId) : false;
+    const steer = this.chatAgentWaitMode() === 'busy' || queued;
+    const steerMessage = CURSOR_EXECUTE_PLAN_STEER_MESSAGE;
+    const buildMessage = CURSOR_EXECUTE_PLAN_USER_MESSAGE;
+    if (steer) {
+      if (selection === 'project') {
+        await this.sendProjectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      if (selection === 'subproject') {
+        await this.sendSubprojectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      await this.sendTaskMessage(steerMessage, { delivery: 'steer' });
       return;
     }
-    await this.sendTaskMessage(message, sendOptions);
+    if (selection === 'project') {
+      await this.sendProjectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    if (selection === 'subproject') {
+      await this.sendSubprojectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    await this.sendTaskMessage(buildMessage, { mode: 'agent' });
+  }
+
+  private async sendSubprojectMessage(
+    message: string,
+    sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<void> {
+    const editor = this.editorProject();
+    if (!editor) return;
+    const projectId = editor.project_id;
+    let runId: string | undefined;
+    let cursorQueued = false;
+    this.chatAgentWaitMode.set('waiting');
+    await this.run(async () => {
+      try {
+        const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
+        runId = sent.run_id;
+        this.rememberMessage(sent);
+        await this.reloadProjects();
+        this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) {
+          if (error.queuedUserMessage) this.rememberMessage(error.queuedUserMessage);
+          cursorQueued = true;
+          return;
+        }
+        throw error;
+      }
+    });
+    if (cursorQueued) {
+      this.chatAgentWaitMode.set('busy');
+      this.agentComms.ensureProjectWatch(projectId);
+      return;
+    }
+    if (runId && !this.error()) {
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
+    }
   }
 
   async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
@@ -2388,7 +2447,7 @@ export class BattleplanStore {
     await this.sendTaskMessage(message);
   }
 
-  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
+  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
     let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
