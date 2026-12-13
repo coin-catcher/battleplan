@@ -100,6 +100,13 @@ describe('graph-orchestration', () => {
     expect(batch.map((item) => item.task_id)).toEqual(['first']);
   });
 
+  it('allows TODO tasks without a Cursor agent when they have an execute prompt', () => {
+    const fresh = task({ task_id: 'fresh', title: 'Fresh', initial_prompt: 'Start', order: 0 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(isOrchestrationDispatchCandidate(fresh, [fresh], [], run)).toBe(true);
+    expect(fresh.cursor_agent_id).toBeUndefined();
+  });
+
   it('skips tasks with incomplete saved briefs', () => {
     const incomplete = task({
       task_id: 'bad',

@@ -12,6 +12,11 @@ export function taskInitialPrompt(task: ProjectTask): string {
   return (task.initial_prompt ?? '').trim();
 }
 
+/** Prompt used for first Cursor launch (initial prompt, else brief goal). */
+export function effectiveTaskExecutePrompt(task: ProjectTask): string {
+  return taskInitialPrompt(task) || task.brief?.goal?.trim() || '';
+}
+
 export function defaultDarForOutputType(outputType: ProjectTask['output_type']): string {
   return outputType === 'research' ? RESEARCH_TASK_DAR_DEFAULT : '';
 }

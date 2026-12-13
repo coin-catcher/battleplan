@@ -5,6 +5,7 @@ import type { TaskGraphEdge } from './task-graph';
 import { edgeBlocksExecution, incomingEdges, outgoingEdges, prerequisitesMet } from './task-graph';
 import { isDispatchableNodeKind } from './task-node-kind';
 import { validateTaskBrief } from './task-brief';
+import { effectiveTaskExecutePrompt } from './task-fields';
 
 export const GRAPH_ORCHESTRATION_STATUSES = [
   'idle',
@@ -144,6 +145,7 @@ export function isOrchestrationDispatchCandidate(
   if (!isDispatchableNodeKind(task.node_kind)) return false;
   if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) return false;
   if (!orchestrationTaskBriefAllowsDispatch(task)) return false;
+  if (!effectiveTaskExecutePrompt(task)) return false;
   return true;
 }
 

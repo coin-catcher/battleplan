@@ -347,3 +347,22 @@ export const CURSOR_EXECUTE_PLAN_STEER_MESSAGE =
 /** @deprecated Prefer {@link CURSOR_EXECUTE_PLAN_USER_MESSAGE}. */
 export const AGENT_BUILD_APPROVE_MESSAGE =
   'Approved — proceed with the build as specified in the build spec. Implement the plan.';
+
+/** Task graph orchestration auto-Build after a finished Cursor plan run. */
+export function orchestrationShouldAutoExecutePlanBuild(input: {
+  orchestrationRunning: boolean;
+  messages: ChatMessage[];
+  taskId: string;
+  taskStatus: string;
+  latestAgentRun?: AgentRunTextSource;
+  artifacts?: ChatArtifact[];
+}): boolean {
+  if (!input.orchestrationRunning) return false;
+  return resolvePlanBuildEligibility({
+    messages: input.messages,
+    artifacts: input.artifacts,
+    taskId: input.taskId,
+    taskStatus: input.taskStatus,
+    latestAgentRun: input.latestAgentRun,
+  }) !== null;
+}

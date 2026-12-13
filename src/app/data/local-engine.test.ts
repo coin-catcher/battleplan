@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
+import { newGraphOrchestrationRun } from '../core/graph-orchestration';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
 import { LocalEngine } from './local-engine';
@@ -633,6 +634,99 @@ describe('LocalEngine', () => {
     const project = await engine.startGraphOrchestration('p1', {});
     expect(project.graph_orchestration?.status).toBe('completed');
     expect(project.graph_orchestration?.transitions.some((row) => row.kind === 'finish')).toBe(true);
+  });
+
+  it('graph orchestration initializes a TODO task without a Cursor agent', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-orch-init');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'main',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const root = await engine.createTask('p1', {
+      title: 'Root',
+      output_type: 'code',
+      initial_prompt: 'Implement root task',
+    });
+    await engine.startGraphOrchestration('p1', { rootTaskId: root.task_id });
+    const saved = await repo.getTask(root.task_id);
+    expect(saved?.status).toBe('DOING');
+    expect(saved?.cursor_agent_id).toBeTruthy();
+    expect(client.prompts.length).toBe(1);
+  });
+
+  it('during orchestration auto-sends agent build after a finished plan run', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const runModes: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      runModes.push(input.mode ?? '');
+      return { id: `run-${runModes.length}`, agentId: 'agent-task', status: 'RUNNING' };
+    };
+    const planBody = '# Plan\n\n## Overview\n\nImplement feature.\n\nReady to build when you approve the plan.';
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      mode: 'plan',
+      result: planBody,
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-plan-build');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      graph_orchestration: {
+        ...newGraphOrchestrationRun(undefined, 'orch-1', '2026-10-02T00:00:00.000Z'),
+        status: 'running',
+      },
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-plan';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'Plan this',
+      run_id: 'run-plan',
+      cursor_run_mode: 'plan',
+      intent: 'chat',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: planBody,
+      run_id: 'run-plan',
+      intent: 'chat',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('DOING');
+    expect(runModes).toContain('agent');
+    expect(page.messages.some((message) => message.content.includes('implement the plan'))).toBe(true);
   });
 
   it('executeChildren dispatches one child per orchestration advance', async () => {
