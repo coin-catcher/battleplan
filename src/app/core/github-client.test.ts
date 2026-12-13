@@ -3,9 +3,11 @@ import { appendPendingChangeRows } from './pending-changes';
 import {
   createPullRequest,
   fetchCommitsAheadOfBase,
+  isBranchNotSyncedError,
   isGithubMergeConflictError,
   measureBranchAhead,
   mergePullRequest,
+  mergePullRequestWhenReady,
   refreshRemoteBranchesForMerge,
   formatPullRequestHeadRef,
   repoSlugForTaskMerge,
@@ -44,7 +46,10 @@ describe('github-client', () => {
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/compare/')) {
-        return new Response(JSON.stringify({ ahead_by: 2, commits: [] }), { status: 200 });
+        return new Response(JSON.stringify({ ahead_by: 2, behind_by: 0, commits: [] }), { status: 200 });
+      }
+      if (url.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
       }
       if (url.includes('/pulls?state=open')) {
         return new Response(JSON.stringify([]), { status: 200 });
@@ -64,6 +69,52 @@ describe('github-client', () => {
       token: 'ghp_test',
     });
     expect(pull.number).toBe(7);
+  });
+
+  it('rejects createPullRequest when head is behind base', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/compare/')) {
+        return new Response(JSON.stringify({ ahead_by: 2, behind_by: 3, status: 'diverged', commits: [] }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(createPullRequest({
+      owner: 'o',
+      repo: 'r',
+      head: 'cursor/feature',
+      base: 'develop',
+      title: 'Feature',
+      token: 'ghp_test',
+    })).rejects.toSatisfy((error: unknown) => isBranchNotSyncedError(error));
+  });
+
+  it('update-branch runs before merge when ready', async () => {
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/update-branch')) {
+        return new Response(JSON.stringify({ message: 'Updating' }), { status: 202 });
+      }
+      if (url.match(/\/pulls\/7$/)) {
+        return new Response(JSON.stringify({ mergeable: true, mergeable_state: 'clean' }), { status: 200 });
+      }
+      if (url.includes('/merge')) {
+        return new Response(JSON.stringify({ merged: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await mergePullRequestWhenReady('o', 'r', 7, 'ghp_test');
+    expect(calls.some((line) => line.includes('update-branch'))).toBe(true);
+    expect(calls.some((line) => line.includes('/merge'))).toBe(true);
   });
 
   it('detects merge conflict API failures', () => {

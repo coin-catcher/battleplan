@@ -37,16 +37,19 @@ import {
 import { placeTaskOnMindmapForTask } from '../core/mindmap';
 import { taskStoredOutputActive } from '../core/task-stored-output';
 import {
+  BranchNotSyncedError,
+  BRANCH_SYNC_AGENT_SENTINEL,
   createAndMergePullRequest,
   createPullRequest,
   fetchCommitsAheadOfBase,
   fetchGithubPullRequest,
+  formatBranchNotSyncedError,
   isGithubMergeConflictError,
   listGithubBranches,
   listPullCommits,
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
   measureBranchAhead,
-  mergePullRequest,
+  mergePullRequestWhenReady,
   formatBranchAheadError,
   formatPullRequestHeadRef,
   refreshApproveMergeBranchTips,
@@ -2258,6 +2261,15 @@ export class LocalEngine {
       if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
       else await this.repo.saveResearchOutput(output as TaskResearchOutput);
     }
+    await this.guardWorkingBranchSyncedForMerge({
+      owner: prRepo.owner,
+      repo: prRepo.repo,
+      base,
+      head: head,
+      headLabel: prHead,
+      token,
+      onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
+    });
     const pull = await createPullRequest({
       owner: prRepo.owner,
       repo: prRepo.repo,
@@ -2269,7 +2281,7 @@ export class LocalEngine {
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequest(prRepo.owner, prRepo.repo, pull.number, token);
+      await mergePullRequestWhenReady(prRepo.owner, prRepo.repo, pull.number, token);
       commits = await listPullCommits(prRepo.owner, prRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
@@ -2427,18 +2439,15 @@ export class LocalEngine {
     const { owner, repo } = repoSlugFromProject(project);
     const base = sourceBranch(project);
     const head = currentWorkingBranchProject(project);
-    const measured = await measureBranchAhead(owner, repo, base, head, token);
-    if (measured.aheadBy <= 0) {
-      throw new Error(formatBranchAheadError({
-        headLabel: head,
-        base,
-        owner,
-        repo,
-        aheadBy: measured.aheadBy,
-        behindBy: measured.behindBy,
-        status: measured.status,
-      }));
-    }
+    await this.guardWorkingBranchSyncedForMerge({
+      owner,
+      repo,
+      base,
+      head,
+      headLabel: head,
+      token,
+      onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
+    });
     const pull = await createPullRequest({
       owner,
       repo,
@@ -2449,10 +2458,14 @@ export class LocalEngine {
       token,
     });
     try {
-      await mergePullRequest(owner, repo, pull.number, token);
+      await mergePullRequestWhenReady(owner, repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
-        throw new Error('Pull request has merge conflicts. Resolve them on GitHub or ask the agent to update the branch.');
+        await this.dispatchProjectWorkingBranchSync(project, head, base);
+        throw new Error(
+          `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
+          + 'Try Approve and merge again after the agent finishes.',
+        );
       }
       throw error;
     }
@@ -3221,6 +3234,79 @@ export class LocalEngine {
     if (!prerequisitesMet(task, tasks, edges, { includeTree: false })) {
       throw new Error('Task graph prerequisites are not satisfied (ordering/fork/join/cycle upstream tasks must be DONE, or cycle break must apply).');
     }
+  }
+
+  private async guardWorkingBranchSyncedForMerge(input: {
+    owner: string;
+    repo: string;
+    base: string;
+    head: string;
+    headLabel: string;
+    token: string;
+    onBehind: () => Promise<void>;
+  }): Promise<void> {
+    const measured = await measureBranchAhead(
+      input.owner,
+      input.repo,
+      input.base,
+      input.head,
+      input.token,
+    );
+    if (measured.aheadBy <= 0) {
+      throw new Error(formatBranchAheadError({
+        headLabel: input.headLabel,
+        base: input.base,
+        owner: input.owner,
+        repo: input.repo,
+        aheadBy: measured.aheadBy,
+        behindBy: measured.behindBy,
+        status: measured.status,
+      }));
+    }
+    if (measured.behindBy > 0) {
+      await input.onBehind();
+      throw new BranchNotSyncedError(formatBranchNotSyncedError({
+        headLabel: input.headLabel,
+        base: input.base,
+        owner: input.owner,
+        repo: input.repo,
+        behindBy: measured.behindBy,
+      }));
+    }
+  }
+
+  private async dispatchProjectWorkingBranchSync(
+    project: Project,
+    agentBranch: string,
+    baseBranch: string,
+  ): Promise<void> {
+    const instructions = mergeConflictRecoveryPrompt({ baseBranch, agentBranch });
+    if (!project.cursor_agent_id) {
+      await this.record({
+        scope: 'project',
+        project_id: project.project_id,
+        role: 'user',
+        content: instructions,
+        intent: 'feedback',
+      });
+      return;
+    }
+    const runText = wrapAgentRunPrompt(instructions, { baseBranch, agentBranch });
+    const run = await this.cursor.createRun(project.cursor_agent_id, {
+      text: runText,
+      mode: 'agent',
+    });
+    project.latest_run_id = run.id;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await this.record({
+      scope: 'project',
+      project_id: project.project_id,
+      role: 'user',
+      content: instructions,
+      run_id: run.id,
+      intent: 'feedback',
+    });
   }
 
   private async dispatchMergeConflictRecovery(

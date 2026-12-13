@@ -1177,6 +1177,12 @@ describe('LocalEngine', () => {
           commits: [{ sha: 'abc', commit: { message: 'bump' } }],
         }), { status: 200 });
       }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      if (target.includes('/pulls/99') && !target.includes('merge') && !target.includes('update')) {
+        return new Response(JSON.stringify({ mergeable: true, mergeable_state: 'clean' }), { status: 200 });
+      }
       if (target.includes('/pulls') && init?.method === 'POST') {
         const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string };
         expect(body.head).toBe('cursor/mindmap-task-interactions-3ef6');
@@ -1194,6 +1200,50 @@ describe('LocalEngine', () => {
     const updated = await engine.approveProjectRelease('p1');
     expect(updated.status).toBe('DONE');
     expect(updated.release_version_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+    vi.unstubAllGlobals();
+  });
+
+  it('dispatches project agent sync when working branch is behind source on approve', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const prompts: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      prompts.push(input.text);
+      return { id: 'run-sync', agentId: 'agent-1', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/') && target.includes('cursor/mindmap')) {
+        return new Response(JSON.stringify({
+          ahead_by: 1,
+          behind_by: 2,
+          status: 'diverged',
+          commits: [{ sha: 'abc', commit: { message: 'bump' } }],
+        }), { status: 200 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(/behind/);
+    expect(prompts.some((text) => text.includes('merge conflicts') || text.includes('Merge the latest'))).toBe(true);
+    expect(await repo.getProject('p1')).toMatchObject({ status: 'REVIEW' });
     vi.unstubAllGlobals();
   });
 

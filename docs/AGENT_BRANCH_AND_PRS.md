@@ -65,8 +65,10 @@ Uses the project **GitHub PAT** from `project_config.json` / project settings:
 
 1. Resolve head = `current_working_branch` for the node.
 2. Base = `source_branch` for the project.
-3. `POST /repos/{owner}/{repo}/pulls` (skipped when an open PR already exists for that head/base).
-4. `PUT …/merge`.
-5. Record pending release notes from PR commits (tasks) or complete project REVIEW (root semver).
+3. **Preflight:** If the working branch is **behind** base, Battleplan messages the Cursor agent to merge base into the working branch (no PR is opened). Retry Approve after the agent pushes.
+4. `POST /repos/{owner}/{repo}/pulls` (skipped when an open PR already exists for that head/base).
+5. **Update branch** on the PR when GitHub allows, then **`PUT …/merge`** when mergeable.
+6. On merge conflict, the project or task agent receives the same merge-base recovery prompt as tasks; retry Approve after the push.
+7. Record pending release notes from PR commits (tasks) or complete project REVIEW (root semver).
 
 Agents should report which branch they pushed in the run summary; Battleplan does not use Cursor `prUrl` from runs for merge.

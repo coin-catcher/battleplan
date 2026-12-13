@@ -103,7 +103,10 @@ import {
   validateAndRepairGeneratedTasks,
 } from '../core/validate-generated-tasks';
 import { buildTaskForest, reorderTaskIds, type TaskNode } from '../core/task-tree';
-import { MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL } from '../core/github-client';
+import {
+  BRANCH_SYNC_AGENT_SENTINEL,
+  MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+} from '../core/github-client';
 import {
   cloneProjectTask,
   coalesceCachedTaskStatus,
@@ -1151,13 +1154,27 @@ export class BattleplanStore {
     if (!project) return;
     const projectId = project.project_id;
     await this.run(async () => {
-      const updated = await this.api.approveProjectRelease(projectId);
-      this.projects.update((projects) => projects.map((item) => (
-        item.project_id === updated.project_id ? updated : item
-      )));
-      this.applyConversation(await this.api.listProjectMessages(projectId));
-      this.notice.set('Version branch merged into develop.');
-      await this.refreshPendingChanges();
+      try {
+        const updated = await this.api.approveProjectRelease(projectId);
+        this.projects.update((projects) => projects.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.applyConversation(await this.api.listProjectMessages(projectId));
+        this.notice.set('Version branch merged into develop.');
+        await this.refreshPendingChanges();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Merge failed.';
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+          this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
+          this.agentComms.ensureProjectWatch(projectId);
+        } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId));
+          this.notice.set('Merge conflict — the project agent is resolving it.');
+          this.agentComms.ensureProjectWatch(projectId);
+        }
+        throw error;
+      }
     });
   }
 
@@ -2750,7 +2767,13 @@ export class BattleplanStore {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Merge failed.';
-      if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const refreshed = await this.api.listTaskMessages(taskId, { syncAgent: false });
+        this.applyTaskConversation(refreshed);
+        this.continueTaskWatch(taskId);
+        this.agentComms.ensureTaskWatch(taskId);
+        this.notice.set('Working branch is behind the source branch — the task agent is syncing. Retry Approve after the push.');
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         const refreshed = await this.api.listTaskMessages(taskId);
         this.applyTaskConversation(refreshed);
         this.continueTaskWatch(taskId);
