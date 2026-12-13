@@ -21,6 +21,7 @@ export interface CursorRun {
   status: string;
   result?: string;
   git?: { branches: CursorGitBranch[] };
+  mode?: 'agent' | 'plan';
 }
 
 export interface CursorArtifact {
@@ -95,6 +96,26 @@ function extractAgentIdFromPath(path: string): string | undefined {
   return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 }
 
+function runResultFromRecord(record: Record<string, unknown>): string | undefined {
+  if (typeof record['result'] === 'string') return record['result'];
+  if (typeof record['output'] === 'string') return record['output'];
+  const output = asRecord(record['output']);
+  if (typeof output['text'] === 'string') return output['text'];
+  if (typeof record['finalMessage'] === 'string') return record['finalMessage'];
+  const message = asRecord(record['message']);
+  if (typeof message['text'] === 'string') return message['text'];
+  return undefined;
+}
+
+function appendStreamInteractionText(data: Record<string, unknown>, append: (text: string) => void): void {
+  if (typeof data['text'] === 'string') append(data['text']);
+  if (typeof data['delta'] === 'string') append(data['delta']);
+  const content = asRecord(data['content']);
+  if (typeof content['text'] === 'string') append(content['text']);
+  const type = String(data['type'] ?? data['subtype'] ?? '');
+  if (type.includes('text') && typeof data['textDelta'] === 'string') append(data['textDelta']);
+}
+
 function mapRun(value: unknown): CursorRun {
   const record = asRecord(value);
   const git = asRecord(record['git']);
@@ -106,12 +127,15 @@ function mapRun(value: unknown): CursorRun {
       prUrl: typeof branch['prUrl'] === 'string' ? branch['prUrl'] : undefined,
     };
   }) : undefined;
+  const modeRaw = typeof record['mode'] === 'string' ? record['mode'].trim().toLowerCase() : '';
+  const mode = modeRaw === 'plan' ? 'plan' as const : modeRaw === 'agent' ? 'agent' as const : undefined;
   return {
     id: String(record['id'] ?? ''),
     agentId: String(record['agentId'] ?? ''),
     status: String(record['status'] ?? '').trim().toUpperCase(),
-    result: typeof record['result'] === 'string' ? record['result'] : undefined,
+    result: runResultFromRecord(record),
     git: branches ? { branches } : undefined,
+    mode,
   };
 }
 
@@ -209,7 +233,14 @@ export class BrowserCursor implements CursorClient {
         try {
           const data = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
           if (event === 'assistant' && typeof data['text'] === 'string') assistant += data['text'];
-          if (event === 'result' && typeof data['text'] === 'string') resultText = data['text'];
+          if (event === 'result') {
+            if (typeof data['text'] === 'string') resultText = data['text'];
+            else {
+              const fromResult = runResultFromRecord(data);
+              if (fromResult) resultText = fromResult;
+            }
+          }
+          if (event === 'interaction_update') appendStreamInteractionText(data, (text) => { assistant += text; });
         } catch {
           continue;
         }

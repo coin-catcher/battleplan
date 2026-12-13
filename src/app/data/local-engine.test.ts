@@ -909,6 +909,134 @@ describe('LocalEngine', () => {
     expect((await repo.getTask(task.task_id))?.status).toBe('DOING');
   });
 
+  it('marks a DONE task DOING when chat feedback is sent', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DONE';
+    await repo.saveTask(task);
+    await engine.sendTaskMessage(task.task_id, 'Continue the design discussion');
+    expect((await repo.getTask(task.task_id))?.status).toBe('DOING');
+  });
+
+  it('imports Cursor replies for DONE tasks with unanswered runs', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.listRuns = async () => [{
+      id: 'run-done-chat',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: 'Follow-up answer from the Cursor agent.',
+    }];
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: 'Follow-up answer from the Cursor agent.',
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DONE';
+    task.latest_run_id = 'run-done-chat';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'One more question',
+      run_id: 'run-done-chat',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.messages.some((message) => (
+      message.role === 'assistant'
+      && message.content.includes('Follow-up answer')
+    ))).toBe(true);
+  });
+
+  it('imports assistant text from stream when getRun has no result', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const streamed = 'Streamed final reply from SSE with enough body for import.';
+    client.listRuns = async () => [{
+      id: 'run-stream',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+    }];
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+    });
+    client.streamRunText = async () => streamed;
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-stream';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'Continue',
+      run_id: 'run-stream',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.messages.some((message) => message.role === 'assistant' && message.content === streamed)).toBe(true);
+  });
+
   it('moves a DOING project to REVIEW after a version bump agent run', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
