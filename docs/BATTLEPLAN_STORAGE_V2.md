@@ -9,7 +9,8 @@
   app_config.json
   projects/                          # mindmap metadata (JSON)
     {PROJECT_ID}/
-      project_config.json
+      project_config.json          # local only (title, keys, chat, agents, PAT)
+      task_graphs.json             # local copy; also mirrored to git (edges, coords, briefs)
       tasks/
         {TASK_ID}/
           task_config.json
@@ -28,6 +29,17 @@
 ```
 
 Git uses the same relative paths starting at `battleplan/projects/…` in the linked repository.
+
+## Task graphs split (cloud-safe)
+
+| File | Local | Git repo |
+|------|-------|----------|
+| `project_config.json` | Yes — secrets, chat, Cursor links, orchestration UI | No |
+| `task_graphs.json` | Yes — under `projects/{id}/` | Yes — `battleplan/projects/{id}/task_graphs.json` |
+
+Cloud Cursor agents amend graphs by editing `task_graphs.json` on the project **Source Branch** (or returning `graph-delta` JSON). Gap audit **Sync & push** and **Pull task graphs from Source Branch** use the GitHub Contents API when a token and repository URL are configured. Changing **Source Branch** reloads task graphs from that branch when `task_graphs_format_version` ≥ 1.
+
+**Format upgrade:** older projects with graph pins/edges inside `project_config.json` prompt once with **Upgrading to the new project format…**; OK writes split files and pushes `task_graphs.json` to Source Branch.
 
 ## Migration (v3)
 

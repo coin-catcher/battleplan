@@ -5,6 +5,16 @@ export function isDiscoveryRootTask(task: ProjectTask | undefined): boolean {
   return canRunGenerateTasks(task);
 }
 
+/** Task graph gap audit UI (discovery / brainstorm partition roots). */
+export function canShowTaskGraphGapAudit(task: ProjectTask | undefined): boolean {
+  if (!task) return false;
+  if (task.output_type === 'subproject' || task.output_type === 'execute' || task.output_type === 'add_workflow') {
+    return false;
+  }
+  if (task.node_kind === 'brainstorm') return true;
+  return canRunGenerateTasks(task);
+}
+
 /** Start Discovery is only available on Brainstorm and Research discovery roots. */
 export function canRunGenerateTasks(task: ProjectTask | undefined): boolean {
   if (!task) return false;

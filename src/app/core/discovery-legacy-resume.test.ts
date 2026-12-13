@@ -62,6 +62,16 @@ describe('discovery-legacy-resume', () => {
     expect(canOfferLegacyDiscoveryResume(root, messages, [], null, [root])).toBe(true);
   });
 
+  it('does not resume when brainstorming was abandoned', () => {
+    expect(canOfferLegacyDiscoveryResume(
+      { ...root, brainstorming_abandoned: true },
+      [],
+      [],
+      null,
+      [],
+    )).toBe(false);
+  });
+
   it('offers resume for DOING brainstorm with brief_path partition JSON only', () => {
     const doingRoot: ProjectTask = { ...root, status: 'DOING' };
     const messages: ChatMessage[] = [{

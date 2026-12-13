@@ -14,6 +14,10 @@ import type {
 import { TASK_STATUSES } from './core/models';
 import { releaseSourceBranch, releaseTargetBranch } from './core/pending-changes';
 import {
+  displayReleasePostMergePrompt,
+  normalizeReleasePostMergePromptForSave,
+} from './core/release-version';
+import {
   fieldsFromTaskEditorKind,
   MINDMAP_CONNECT_TASK_KINDS,
   mindmapConnectDefaultTitle,
@@ -50,6 +54,9 @@ import {
   cardinalAnchor,
   CONNECT_ARROW_LENGTH_PX,
   layoutMindmap,
+  layoutMindmapOptionsForProject,
+  mindmapEdgeSvgAttributes,
+  resolvePersistedMindmapPin,
   mindmapNodesInWorldRect,
   normalizeWorldRect,
   offsetFromCardinal,
@@ -64,11 +71,13 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
+import { withRecoveryMapPositions } from './core/graph-recovery-placement';
+import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
 import {
   clampMindmapZoom,
   mindmapScrollFromView,
-  mindmapViewCenteredOnCanvas,
+  mindmapViewCenteredOnWorldPoint,
   mindmapViewFromScroll,
   type MindmapViewState,
 } from './core/project-ui-state';
@@ -104,6 +113,11 @@ import { normalChildIds, normalParentIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
 import { isDiscoveryRootTask as taskIsDiscoveryRoot } from './core/task-generate-eligibility';
+import {
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from './core/brainstorm-session';
+import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
 
 @Component({
   selector: 'app-root',
@@ -118,6 +132,7 @@ export class AppComponent implements OnInit {
   readonly preferences = inject(AppPreferences);
   readonly portability = inject(ProjectPortability);
   readonly desktop = isElectronApp();
+  readonly taskGraphsFormatUpgradeBody = TASK_GRAPHS_FORMAT_UPGRADE_BODY;
   readonly themes = THEMES;
   readonly mindmapThemes = MINDMAP_THEMES;
   private readonly zone = inject(NgZone);
@@ -175,21 +190,32 @@ export class AppComponent implements OnInit {
   readonly map = computed(() => {
     const project = this.store.project();
     const pins = this.dragPins();
-    const tasks = this.store.tasks().map((task) => {
-      const pin = pins[task.task_id];
-      return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
-    });
+    const session = project?.graph_recovery_session;
+    const revealed = session?.active && session.mode === 'staged'
+      ? new Set(session.revealed_task_ids ?? [])
+      : null;
+    let tasks = this.store.tasks()
+      .filter((task) => !revealed || revealed.has(task.task_id))
+      .map((task) => {
+        const pin = pins[task.task_id];
+        return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
+      });
+    const draggingMindmap = Boolean(this.mapDraggingNodeId()) || Object.keys(pins).length > 0;
+    if (project && revealed && !draggingMindmap) {
+      tasks = withRecoveryMapPositions(project, tasks, revealed);
+    }
     const projectDrag = pins['project'];
     const projectPin = projectDrag
-      ?? (project && Number.isFinite(project.map_x) && Number.isFinite(project.map_y)
-        ? { x: project.map_x as number, y: project.map_y as number }
-        : undefined);
+      ?? (project ? resolvePersistedMindmapPin(project.map_x, project.map_y) : undefined);
+    const layoutOptions = layoutMindmapOptionsForProject(project, tasks);
+    const useFramedCoordinates = shouldApplyFramedMindmapLayout(project, tasks, layoutOptions, draggingMindmap);
     return layoutMindmap(
       project?.title ?? 'Project',
       tasks,
       projectPin,
       project?.status,
       graphEdgesForMindmap(project ?? null, tasks),
+      { useFramedCoordinates },
     );
   });
 
@@ -214,6 +240,7 @@ export class AppComponent implements OnInit {
   projectBranch = 'main';
   projectGithubPat = '';
   projectDar = '';
+  releasePostMergePrompt = '';
   defaultResearchAgentId = '';
   defaultCodeAgentId = '';
   mindmapTheme: MindmapThemeId = 'dark';
@@ -233,7 +260,12 @@ export class AppComponent implements OnInit {
   graphFlowFromId = '';
   graphFlowKind: TaskEdgeKind = 'fork';
   graphFlowBreakCondition = '';
+  graphRecoveryDraftKind: TaskEdgeKind = 'ordering';
+  graphRecoveryBreakCondition = 'human:REVIEW';
+  graphRecoveryParentDraft = 'project';
   readonly taskEdgeKinds = TASK_EDGE_KINDS;
+  readonly graphRecoverySession = computed(() => this.store.project()?.graph_recovery_session);
+  readonly graphRecoveryModalOpen = computed(() => Boolean(this.graphRecoverySession()?.pending));
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
   private taskLinkSyncKey = '';
 
@@ -265,6 +297,7 @@ export class AppComponent implements OnInit {
   readonly selectedMindmapLink = signal<MindmapLinkRef | null>(null);
   readonly linkEndpointDrag = signal<{ link: MindmapLinkRef; end: 'from' | 'to'; x: number; y: number } | null>(null);
   readonly mindmapLinkKey = linkKey;
+  readonly mindmapEdgeSvgAttributes = mindmapEdgeSvgAttributes;
   readonly displayMindmapEdges = computed(() => {
     const edges = this.map().edges;
     const drag = this.linkEndpointDrag();
@@ -295,10 +328,12 @@ export class AppComponent implements OnInit {
   });
   codeRepo = '';
   codeBranch = '';
+  codeMergeBase = '';
   codeMessage = '';
   codeLink = '';
   researchRepo = '';
   researchBranch = '';
+  researchMergeBase = '';
   researchMessage = '';
   researchLink = '';
   researchPath = '';
@@ -353,7 +388,7 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const project = selection.kind === 'subproject' ? this.store.editorProject() : this.store.project();
       const signature = project
-        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
+        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.release_post_merge_prompt ?? ''}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
         : '';
       if (signature === this.titleSignature) return;
       this.titleSignature = signature;
@@ -362,6 +397,9 @@ export class AppComponent implements OnInit {
       this.projectBranch = project?.starting_ref || 'main';
       this.projectGithubPat = project?.github_pat ?? '';
       this.projectDar = project?.dar ?? '';
+      if (selection.kind === 'project' && project) {
+        this.releasePostMergePrompt = displayReleasePostMergePrompt(project);
+      }
       this.defaultResearchAgentId = project?.default_research_agent_id ?? '';
       this.defaultCodeAgentId = project?.default_code_agent_id ?? '';
       if (selection.kind === 'project') {
@@ -484,6 +522,9 @@ export class AppComponent implements OnInit {
         repoUrl: project?.repo_url,
         lifecyclePhase: task.lifecycle_phase,
       };
+      if (this.store.canShowGraphGapAudit(task)) {
+        this.store.refreshGraphGapAuditSelection();
+      }
       this.taskBriefForm = mergeTaskBriefWithDefaults(
         task.brief,
         applyTaskBriefDefaults(briefInput, {
@@ -491,6 +532,23 @@ export class AppComponent implements OnInit {
           nodeKind: task.node_kind,
         }),
       );
+      const defaultRepo = project?.repo_url?.trim() ?? '';
+      if (task.output_type === 'code') {
+        const out = this.store.codeOutput(task.task_id);
+        this.codeRepo = out?.repo?.trim() || defaultRepo;
+        this.codeBranch = out?.branch?.trim() ?? '';
+        this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
+        this.codeMessage = out?.pr_message ?? '';
+        this.codeLink = out?.pr_link ?? '';
+      } else if (task.output_type === 'research') {
+        const out = this.store.researchOutput(task.task_id);
+        this.researchRepo = out?.repo?.trim() || defaultRepo;
+        this.researchBranch = out?.branch?.trim() ?? '';
+        this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
+        this.researchMessage = out?.pr_message ?? '';
+        this.researchLink = out?.pr_link ?? '';
+        this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
+      }
     });
 
     effect(() => {
@@ -551,6 +609,12 @@ export class AppComponent implements OnInit {
       if (options.some((option) => option.id === current)) return;
       this.kanbanScopeId.set(options[0]?.id ?? 'main');
     });
+    effect(() => {
+      const pending = this.graphRecoverySession()?.pending;
+      if (!pending || pending.kind !== 'edge') return;
+      this.graphRecoveryDraftKind = pending.edge.kind;
+      this.graphRecoveryBreakCondition = pending.edge.break_condition ?? 'human:REVIEW';
+    });
     effect((onCleanup) => {
       if (!this.convertPanel()) return;
       window.addEventListener('pointerdown', this.onMapDismissCapture, true);
@@ -589,6 +653,7 @@ export class AppComponent implements OnInit {
       if (selection.kind === 'code') {
         this.codeRepo = output?.repo ?? '';
         this.codeBranch = output?.branch ?? '';
+        this.codeMergeBase = output?.merge_base_ref?.trim() ?? '';
         this.codeMessage = output?.pr_message ?? '';
         this.codeLink = output?.pr_link ?? '';
         return;
@@ -596,6 +661,7 @@ export class AppComponent implements OnInit {
       const research = this.store.researchOutput(task.task_id);
       this.researchRepo = research?.repo ?? '';
       this.researchBranch = research?.branch ?? '';
+      this.researchMergeBase = research?.merge_base_ref?.trim() ?? '';
       this.researchMessage = research?.pr_message ?? '';
       this.researchLink = research?.pr_link ?? '';
       this.researchPath = research?.path ?? `research/${task.project_id}/${task.task_id}/`;
@@ -704,7 +770,7 @@ export class AppComponent implements OnInit {
   }
 
   saveCurrent(): void {
-    void this.persistEditorChanges();
+    void this.persistEditorChangesWithFeedback();
   }
 
   editorIsDirty(): boolean {
@@ -720,6 +786,7 @@ export class AppComponent implements OnInit {
         dar: this.projectDar,
         mindmap_theme: this.mindmapTheme,
         initial_prompt: selection.kind === 'subproject' ? this.subprojectInitialPrompt : undefined,
+        release_post_merge_prompt: selection.kind === 'project' ? this.releasePostMergePrompt : undefined,
       },
       {
         title: this.taskTitle,
@@ -817,6 +884,7 @@ export class AppComponent implements OnInit {
         default_research_agent_id: this.defaultResearchAgentId,
         default_code_agent_id: this.defaultCodeAgentId,
         mindmap_theme: this.mindmapTheme,
+        release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
       });
     } else if (selection.kind === 'subproject') {
       await this.store.saveEditorProject({
@@ -859,17 +927,42 @@ export class AppComponent implements OnInit {
     return !this.store.error();
   }
 
+  private async persistEditorChangesWithFeedback(): Promise<boolean> {
+    const selection = this.store.selection();
+    const ok = await this.persistEditorChanges();
+    if (ok) {
+      if (!this.store.notice()) {
+        if (selection.kind === 'task') this.store.notice.set('Task saved.');
+        else if (selection.kind === 'project' || selection.kind === 'subproject') {
+          this.store.notice.set('Project saved.');
+        } else if (selection.kind === 'agent' || selection.kind === 'agent-create') {
+          this.store.notice.set('Agent saved.');
+        } else {
+          this.store.notice.set('Saved.');
+        }
+      }
+      return true;
+    }
+    const reason = this.store.error() ?? 'Unknown error.';
+    this.store.notice.set(`Save failed: ${reason}`);
+    return false;
+  }
+
   private async guardUnsavedChanges(navigate: () => Promise<void>): Promise<void> {
     if (!this.editorIsDirty()) {
       await navigate();
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChanges()) await navigate();
+      if (await this.persistEditorChangesWithFeedback()) await navigate();
       return;
     }
     this.pendingNavigation = navigate;
     this.unsavedPromptOpen.set(true);
+  }
+
+  confirmTaskGraphsFormatUpgrade(): void {
+    void this.store.confirmTaskGraphsFormatUpgrade();
   }
 
   unsavedChoice(choice: 'no' | 'yes' | 'yes-always'): void {
@@ -889,7 +982,7 @@ export class AppComponent implements OnInit {
       this.autoSaveEnabled.set(true);
       await this.preferences.saveAutoSave(true);
     }
-    const saved = await this.persistEditorChanges();
+    const saved = await this.persistEditorChangesWithFeedback();
     if (!saved) {
       return;
     }
@@ -1101,9 +1194,10 @@ export class AppComponent implements OnInit {
     const stage = this.mapStage()?.nativeElement;
     if (!stage) return;
     const layout = this.map();
-    const view = mindmapViewCenteredOnCanvas(
-      layout.width,
-      layout.height,
+    const project = layout.nodes.find((node) => node.id === 'project');
+    const view = mindmapViewCenteredOnWorldPoint(
+      project?.x ?? layout.width / 2,
+      project?.y ?? layout.height / 2,
       stage.clientWidth,
       stage.clientHeight,
       this.zoom(),
@@ -1473,6 +1567,7 @@ export class AppComponent implements OnInit {
       mindmap_theme: this.mindmapTheme,
       default_research_agent_id: this.defaultResearchAgentId,
       default_code_agent_id: this.defaultCodeAgentId,
+      release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
     });
   }
 
@@ -1495,6 +1590,10 @@ export class AppComponent implements OnInit {
     return taskIsDiscoveryRoot(task);
   }
 
+  canShowGraphGapAudit(task: ProjectTask): boolean {
+    return this.store.canShowGraphGapAudit(task);
+  }
+
   /** Discovery interview: user may Send after the agent’s first reply. */
   taskDiscoveryInterviewActive(task: ProjectTask): boolean {
     if (!taskIsDiscoveryRoot(task)) return false;
@@ -1505,7 +1604,26 @@ export class AppComponent implements OnInit {
   showDiscoverySetup(task: ProjectTask): boolean {
     return taskIsDiscoveryRoot(task)
       && !this.store.hasActiveDiscoverySession(task.task_id)
+      && !isBrainstormingAbandoned(task)
       && !this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormAbandoned(task: ProjectTask): boolean {
+    return isBrainstormRootTask(task) && isBrainstormingAbandoned(task);
+  }
+
+  showAbandonBrainstorming(task: ProjectTask): boolean {
+    if (!isBrainstormRootTask(task) || isBrainstormingAbandoned(task) || task.status === 'ABANDONED') {
+      return false;
+    }
+    return this.store.hasActiveDiscoverySession(task.task_id) || this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormChatComposerVisible(task: ProjectTask): boolean {
+    if (!taskIsDiscoveryRoot(task)) return true;
+    return this.taskDiscoveryInterviewActive(task)
+      || isBrainstormingAbandoned(task)
+      || (isBrainstormRootTask(task) && task.status === 'DONE');
   }
 
   /** Discovery root after Start Discovery was clicked (session active or chat underway). */
@@ -1517,7 +1635,7 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerEnabled(task: ProjectTask): boolean {
-    if (taskIsDiscoveryRoot(task)) return this.taskDiscoveryInterviewActive(task);
+    if (taskIsDiscoveryRoot(task)) return this.brainstormChatComposerVisible(task);
     if (task.status === 'ABANDONED') return false;
     return true;
   }
@@ -1531,6 +1649,9 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerPlaceholder(task: ProjectTask): string {
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      return 'Start a new brainstorming session (restarts the grilling workflow).';
+    }
     if (!this.taskAgentStarted(task) && !taskIsDiscoveryRoot(task)) {
       return 'Message to start this task, or use Initial Prompt above.';
     }
@@ -1587,8 +1708,60 @@ export class AppComponent implements OnInit {
     }
   }
 
+  onTaskMergeFieldBlur(): void {
+    if (!this.taskMergeOutputDirty()) return;
+    void this.saveTaskMergeOutput();
+  }
+
+  private taskMergeOutputDirty(): boolean {
+    const task = this.store.selectedTask();
+    if (!task) return false;
+    if (task.output_type === 'code') {
+      const out = this.store.codeOutput(task.task_id);
+      return this.codeRepo.trim() !== (out?.repo ?? '').trim()
+        || this.codeBranch.trim() !== (out?.branch ?? '').trim()
+        || this.codeMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
+    }
+    if (task.output_type === 'research') {
+      const out = this.store.researchOutput(task.task_id);
+      return this.researchRepo.trim() !== (out?.repo ?? '').trim()
+        || this.researchBranch.trim() !== (out?.branch ?? '').trim()
+        || this.researchMergeBase.trim() !== (out?.merge_base_ref ?? '').trim();
+    }
+    return false;
+  }
+
+  async saveTaskMergeOutput(): Promise<void> {
+    const task = this.store.selectedTask();
+    if (!task) return;
+    if (task.output_type === 'code') {
+      await this.store.saveCodeOutput({
+        repo: this.codeRepo.trim(),
+        branch: this.codeBranch.trim(),
+        merge_base_ref: this.codeMergeBase.trim() || undefined,
+        pr_message: this.codeMessage,
+        pr_link: this.codeLink,
+      });
+      return;
+    }
+    if (task.output_type === 'research') {
+      await this.store.saveResearchOutput({
+        repo: this.researchRepo.trim(),
+        branch: this.researchBranch.trim(),
+        merge_base_ref: this.researchMergeBase.trim() || undefined,
+        pr_message: this.researchMessage,
+        pr_link: this.researchLink,
+        path: this.researchPath.trim() || `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+  }
+
   approveTask(): void {
-    void this.store.approve();
+    void (async () => {
+      await this.saveTaskMergeOutput();
+      if (this.store.error()) return;
+      void this.store.approve();
+    })();
   }
 
   approveProjectRelease(): void {
@@ -1769,7 +1942,10 @@ export class AppComponent implements OnInit {
       if (dragged) {
         for (const id of dragIds) {
           const pin = pins[id];
-          if (pin) void this.store.placeNode(id, pin.x, pin.y);
+          if (pin) {
+            this.store.commitMindmapPosition(id, pin.x, pin.y);
+            void this.store.placeNode(id, pin.x, pin.y);
+          }
         }
       } else {
         this.selectMapNode(node);
@@ -2628,6 +2804,54 @@ export class AppComponent implements OnInit {
     const hit = this.store.tasks().find((item) => item.task_id === taskId);
     if (hit) return hit.title;
     return `(missing task ${taskId.slice(0, 8)}…)`;
+  }
+
+  applyGraphRecoveryAlternative(alt: TaskGraphEdge): void {
+    this.graphRecoveryDraftKind = alt.kind;
+    this.graphRecoveryBreakCondition = alt.break_condition ?? 'human:REVIEW';
+  }
+
+  async confirmGraphRecoveryEdge(): Promise<void> {
+    const pending = this.graphRecoverySession()?.pending;
+    if (!pending || pending.kind !== 'edge') return;
+    const kind = this.graphRecoveryDraftKind;
+    const edge: TaskGraphEdge = {
+      edge_id: edgeKey(pending.edge.from_task_id, pending.edge.to_task_id, kind),
+      from_task_id: pending.edge.from_task_id,
+      to_task_id: pending.edge.to_task_id,
+      kind,
+      ...(kind === 'cycle'
+        ? { break_condition: this.graphRecoveryBreakCondition.trim() || 'human:REVIEW' }
+        : {}),
+    };
+    await this.store.resolveGraphRecovery({ action: 'apply', edge });
+  }
+
+  async attachGraphRecoveryOrphan(): Promise<void> {
+    const pending = this.graphRecoverySession()?.pending;
+    if (!pending || (pending.kind !== 'orphan' && pending.kind !== 'orphan_review')) return;
+    await this.store.resolveGraphRecovery({
+      action: 'attach',
+      task_id: pending.task_id,
+      parent_task_id: this.graphRecoveryParentDraft,
+    });
+  }
+
+  discardGraphRecoveryOrphan(): void {
+    const pending = this.graphRecoverySession()?.pending;
+    if (!pending || pending.kind !== 'orphan_review') return;
+    void this.store.resolveGraphRecovery({
+      action: 'discard',
+      task_id: pending.task_id,
+    });
+  }
+
+  skipGraphRecoveryEdge(): void {
+    void this.store.resolveGraphRecovery({ action: 'skip' });
+  }
+
+  forceGraphRecovery(): void {
+    void this.store.forceStartGraphRecovery();
   }
 
   async removeTaskGraphEdge(edgeId: string): Promise<void> {

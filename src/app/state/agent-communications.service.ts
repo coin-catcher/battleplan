@@ -8,7 +8,7 @@ import {
   taskNeedsAgentSessionWatch,
 } from './agent-session-watch';
 
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_BASE_MS = 3000;
 const POLL_ATTEMPTS = 300;
 
 export type AgentSessionKind = 'cursor' | 'openai' | 'hermes' | 'research';
@@ -24,6 +24,7 @@ export type TaskConversationUpdate = {
   messages: ChatMessage[];
   task: ProjectTask;
   artifacts: ChatArtifact[];
+  latestAgentRun?: import('../core/agent-run-response').AgentRunTextSource;
 };
 
 export type TaskConversationObserver = (update: TaskConversationUpdate) => void;
@@ -179,12 +180,20 @@ export class AgentCommunicationsService {
     this.projectInflight = false;
   }
 
+  private taskPollIntervalMs(): number {
+    const watches = this.taskGeneration.size;
+    if (watches <= 2) return POLL_INTERVAL_BASE_MS;
+    if (watches <= 6) return 6000;
+    if (watches <= 12) return 10_000;
+    return 15_000;
+  }
+
   private scheduleTaskTick(taskId: string, generation: number, attempt: number): void {
     if (this.taskGeneration.get(taskId) !== generation) return;
     if (attempt >= POLL_ATTEMPTS) return;
     const timer = setTimeout(() => {
       void this.runTaskTick(taskId, generation, attempt);
-    }, attempt === 0 ? 0 : POLL_INTERVAL_MS);
+    }, attempt === 0 ? 0 : this.taskPollIntervalMs());
     this.taskTimer.set(taskId, timer);
   }
 
@@ -214,15 +223,15 @@ export class AgentCommunicationsService {
         const refreshed = await this.api.listTaskMessages(taskId);
         if (this.taskGeneration.get(taskId) !== generation) return;
         this.broadcastTaskUpdate(refreshed);
-        this.maybeStopTaskWatch(taskId, refreshed.task, refreshed.messages, generation);
+        this.maybeStopTaskWatch(taskId, refreshed, generation);
       } else {
-        const result = await this.api.listTaskMessages(taskId);
+        const result = await this.api.listTaskMessages(taskId, { syncAgent: true });
         if (this.taskGeneration.get(taskId) !== generation) return;
         this.broadcastTaskUpdate(result);
         if (!this.watchingNeedsContinue(result.task, result.messages, forced)) {
           if (bridge.isWatchingTaskChat(taskId)) await bridge.refreshOutput(result.task);
         }
-        this.maybeStopTaskWatch(taskId, result.task, result.messages, generation);
+        this.maybeStopTaskWatch(taskId, result, generation);
       }
     } catch {
       // Keep polling through transient failures.
@@ -247,20 +256,28 @@ export class AgentCommunicationsService {
 
   private maybeStopTaskWatch(
     taskId: string,
-    task: ProjectTask,
-    messages: ChatMessage[],
+    update: TaskConversationUpdate,
     generation: number,
   ): void {
     if (this.taskGeneration.get(taskId) !== generation) return;
     const bridge = this.bridge;
+    const { task, messages } = update;
     const subprojectAgent = task.subproject_id && bridge
       ? bridge.subprojectCursorAgentId(task.subproject_id)
       : undefined;
     const forced = this.pendingReply.has(taskId);
-    if (runReceivedWorkflowTerminalReply(messages, taskId, task.latest_run_id)) {
+    if (runReceivedWorkflowTerminalReply(
+      messages,
+      taskId,
+      task.latest_run_id,
+      update.latestAgentRun,
+    )) {
       this.clearPendingReply(taskId);
     }
-    if (!taskNeedsAgentSessionWatch(task, messages, subprojectAgent, { forcePending: forced })) {
+    if (!taskNeedsAgentSessionWatch(task, messages, subprojectAgent, {
+      forcePending: forced,
+      latestRun: update.latestAgentRun,
+    })) {
       this.stopTaskWatch(taskId);
     }
   }
@@ -270,7 +287,7 @@ export class AgentCommunicationsService {
     if (attempt >= POLL_ATTEMPTS) return;
     this.projectTimer = setTimeout(() => {
       void this.runProjectTick(projectId, generation, attempt);
-    }, attempt === 0 ? 0 : POLL_INTERVAL_MS);
+    }, attempt === 0 ? 0 : POLL_INTERVAL_BASE_MS);
   }
 
   private async runProjectTick(projectId: string, generation: number, attempt: number): Promise<void> {

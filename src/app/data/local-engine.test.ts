@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
 import { LocalEngine } from './local-engine';
@@ -31,8 +32,10 @@ class MemoryRepository implements BattleplanRepository {
   async deleteTask(taskId: string): Promise<void> { this.tasks.delete(taskId); }
   async getCodeOutput(taskId: string): Promise<TaskCodeOutput | null> { return this.code.get(taskId) ?? null; }
   async saveCodeOutput(output: TaskCodeOutput): Promise<void> { this.code.set(output.task_id, output); }
+  async clearCodeOutput(taskId: string): Promise<void> { this.code.delete(taskId); }
   async getResearchOutput(taskId: string): Promise<TaskResearchOutput | null> { return this.research.get(taskId) ?? null; }
   async saveResearchOutput(output: TaskResearchOutput): Promise<void> { this.research.set(output.task_id, output); }
+  async clearResearchOutput(taskId: string): Promise<void> { this.research.delete(taskId); }
   async listProjectMessages(projectId: string): Promise<ChatMessage[]> {
     return this.messages.filter((message) => message.scope === 'project' && message.project_id === projectId);
   }
@@ -208,9 +211,12 @@ describe('LocalEngine', () => {
       created_at: '2026-10-02T00:00:00.000Z',
       updated_at: '2026-10-02T00:00:00.000Z',
     });
-    const task = await engine.createTask('p1', { map_x: 120, map_y: 340 });
-    expect(task.map_x).toBe(120);
-    expect(task.map_y).toBe(340);
+    const task = await engine.createTask('p1', { map_x: 800, map_y: 900 });
+    expect(task.map_x).toBe(800);
+    expect(task.map_y).toBe(900);
+    const clamped = await engine.createTask('p1', { map_x: 50_000, map_y: -20_000, title: 'Far' });
+    expect(clamped.map_x).toBeLessThan(13_000);
+    expect(clamped.map_y).toBeGreaterThan(0);
   });
 
   it('marks a task BLOCKED without calling Cursor', async () => {
@@ -290,6 +296,102 @@ describe('LocalEngine', () => {
       initial_prompt: 'Please implement the feature.',
     });
     expect(updated.dar).toBe('Revised rules');
+  });
+
+  it('allows code → research kind correction when only research output exists', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Brainstorm root' });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    const updated = await engine.updateTask('p1', task.task_id, {
+      output_type: 'research',
+      node_kind: 'brainstorm',
+      lifecycle_phase: 'discover',
+    });
+    expect(updated.output_type).toBe('research');
+    expect(updated.node_kind).toBe('brainstorm');
+  });
+
+  it('clears code output metadata when changing kind to brainstorm with both records', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Brainstorm root', node_kind: 'work' });
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'PR',
+      pr_link: 'https://example.com/pr',
+    });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    const updated = await engine.updateTask('p1', task.task_id, {
+      output_type: 'research',
+      node_kind: 'brainstorm',
+      lifecycle_phase: 'discover',
+    });
+    expect(updated.node_kind).toBe('brainstorm');
+    expect(await repo.getCodeOutput(task.task_id)).toBeNull();
+    expect(await repo.getResearchOutput(task.task_id)).not.toBeNull();
+  });
+
+  it('rejects output_type change when both code and research outputs exist', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => `id-${tick++}`);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { output_type: 'code', title: 'Mixed' });
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'PR',
+      pr_link: 'https://example.com/pr',
+    });
+    await repo.saveResearchOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'main',
+      pr_message: '',
+      pr_link: '',
+      path: 'research/p1/t1/OUT.md',
+    });
+    await expect(engine.updateTask('p1', task.task_id, { output_type: 'research' })).rejects.toThrow(/Split mixed outputs/);
   });
 
   it('defaults research task DAR and no default for code tasks', async () => {
@@ -670,6 +772,116 @@ describe('LocalEngine', () => {
     });
     const page = await engine.listTaskMessages(task.task_id);
     expect(page.task.status).toBe('REVIEW');
+    expect(page.latestAgentRun?.status).toBe('FINISHED');
+  });
+
+  it('moves DOING to REVIEW when FINISHED run has result but assistant row was missing', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.getRun = async () => ({
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: 'All changes are committed.',
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-done';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('REVIEW');
+    expect(page.messages.some((message) => message.role === 'assistant' && message.run_id === 'run-done')).toBe(true);
+  });
+
+  it('does not repeat approve-merge chat when agent sync runs again on REVIEW', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const approveText = 'Approved. Merging pull request into the base branch.';
+    client.listRuns = async () => [{
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+    }];
+    client.getRun = async () => ({
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+      git: { branches: [{ branch: 'cursor/task-1' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'develop',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-done';
+    await repo.saveTask(task);
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'Work',
+      pr_link: '',
+    });
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const first = await engine.listTaskMessages(task.task_id);
+    const afterFirst = first.messages.filter((message) => message.content === approveText).length;
+    expect(afterFirst).toBe(1);
+    const second = await engine.listTaskMessages(task.task_id);
+    const afterSecond = second.messages.filter((message) => message.content === approveText).length;
+    expect(afterSecond).toBe(afterFirst);
   });
 
   it('marks a task DOING when chat feedback is sent', async () => {
@@ -748,6 +960,73 @@ describe('LocalEngine', () => {
     const page = await engine.listProjectMessages('p1');
     expect(page.project?.status).toBe('REVIEW');
     expect(page.project?.release_version_branch).toBe('cursor/release-1.0.13');
+    vi.unstubAllGlobals();
+  });
+
+  it('approves project release via cursor branch when stored release branch is stale', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.listRuns = async () => [{
+      id: 'run-version',
+      agentId: 'agent-1',
+      status: 'FINISHED',
+    }];
+    client.getRun = async () => ({
+      id: 'run-version',
+      agentId: 'agent-1',
+      status: 'FINISHED',
+      git: { branches: [{ branch: 'cursor/mindmap-task-interactions-3ef6' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'release/1.0.80',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'develop',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/compare/') && target.includes('release/1.0.80')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          behind_by: 4,
+          status: 'behind',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (target.includes('/compare/') && target.includes('cursor/mindmap-task-interactions-3ef6')) {
+        return new Response(JSON.stringify({
+          ahead_by: 1,
+          behind_by: 0,
+          status: 'ahead',
+          commits: [{ sha: 'abc', commit: { message: 'bump' } }],
+        }), { status: 200 });
+      }
+      if (target.includes('/pulls') && init?.method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string };
+        expect(body.head).toBe('cursor/mindmap-task-interactions-3ef6');
+        return new Response(JSON.stringify({ number: 99, html_url: 'https://github.com/pr/99' }), { status: 201 });
+      }
+      if (target.includes('/merge')) {
+        return new Response(JSON.stringify({ merged: true }), { status: 200 });
+      }
+      if (target.includes('/pulls?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const updated = await engine.approveProjectRelease('p1');
+    expect(updated.status).toBe('DONE');
+    expect(updated.release_version_branch).toBeUndefined();
     vi.unstubAllGlobals();
   });
 

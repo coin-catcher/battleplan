@@ -1,5 +1,5 @@
 import type { CursorGitBranch, CursorRun } from '../data/cursor-browser';
-import { compareBranches } from './github-client';
+import { measureBranchAhead } from './github-client';
 
 export function branchNamesFromRun(run: CursorRun | undefined): string[] {
   const names: string[] = [];
@@ -16,6 +16,8 @@ export async function pickTaskAgentBranch(input: {
   repo: string;
   base: string;
   token?: string;
+  /** GitHub compare head ref (e.g. fork `owner:branch`). Defaults to the branch name. */
+  compareHead?: (branch: string) => string;
 }): Promise<{ branch: string; aheadBy: number } | null> {
   const candidates = [...new Set(input.branchNames.map((name) => name.trim()).filter(Boolean))];
   if (candidates.length === 0) return null;
@@ -32,8 +34,9 @@ export async function pickTaskAgentBranch(input: {
   const scored: Array<{ branch: string; aheadBy: number }> = [];
   for (const branch of candidates) {
     try {
-      const compare = await compareBranches(input.owner, input.repo, input.base, branch, token);
-      scored.push({ branch, aheadBy: compare.ahead_by });
+      const headRef = input.compareHead?.(branch) ?? branch;
+      const measured = await measureBranchAhead(input.owner, input.repo, input.base, headRef, token);
+      scored.push({ branch, aheadBy: measured.aheadBy });
     } catch {
       scored.push({ branch, aheadBy: -1 });
     }
@@ -45,9 +48,10 @@ export async function pickTaskAgentBranch(input: {
     const match = scored.find((item) => item.branch === fallback);
     if (fallback && (match?.aheadBy ?? 0) <= 0 && input.token?.trim()) {
       try {
-        const compare = await compareBranches(input.owner, input.repo, input.base, fallback, input.token.trim());
-        if (compare.ahead_by > 0) {
-          return { branch: fallback, aheadBy: compare.ahead_by };
+        const headRef = input.compareHead?.(fallback) ?? fallback;
+        const measured = await measureBranchAhead(input.owner, input.repo, input.base, headRef, input.token.trim());
+        if (measured.aheadBy > 0) {
+          return { branch: fallback, aheadBy: measured.aheadBy };
         }
       } catch {
         // fall through to zero-ahead result below

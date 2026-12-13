@@ -43,10 +43,17 @@ export interface Project {
   release_source_ref?: string;
   /** Branch Release Changes merges into (defaults to main). */
   release_target_ref?: string;
+  /**
+   * Message sent to the project Cursor agent after Release Changes.
+   * Empty string skips the follow-up agent run; unset uses the Battleplan default semver prompt.
+   */
+  release_post_merge_prompt?: string;
   map_x?: number;
   map_y?: number;
   /** Mindmap canvas and task chrome: light or dark (per-project). */
   mindmap_theme?: import('./mindmap-theme').MindmapThemeId;
+  /** Map coordinate normalization generation (see {@link MINDMAP_PLACEMENT_VERSION}). */
+  mindmap_placement_version?: number;
   /** Mindmap status for the root project node (nested subprojects use their task node). */
   status?: TaskStatus;
   /** Version-bump branch created by the project agent after Release Changes. */
@@ -65,12 +72,22 @@ export interface Project {
   agent_library_version?: number;
   /** Graph-of-Agents schema generation (brief, connectors, graph-delta). */
   graph_of_agents_version?: number;
+  /** Set when task graph data lives in task_graphs.json (split from project_config). */
+  task_graphs_format_version?: number;
   /** Default Hermes connector for subprojects in this project. */
   default_hermes_connector_id?: string;
   /** Local Mnemosyne store path (hybrid memory v1). */
   mnemosyne_base_path?: string;
   /** Unified task graph edges (tree, ordering, fork, join, cycle). */
   task_graph_edges?: import('./task-graph').TaskGraphEdge[];
+  /** Set when stored edges fail validation; project still loads for mindmap recovery. */
+  task_graph_validation_issue?: string;
+  /** Step-by-step graph recovery; mindmap shows tasks first, then confirmed edges only. */
+  graph_recovery_session?: import('./task-graph-interactive-recovery').GraphRecoverySession;
+  /** Tasks kept on disk but intentionally omitted from the validated task graph. */
+  task_graph_excluded_task_ids?: string[];
+  /** Set when the user finishes interactive graph recovery; blocks silent re-entry on listTasks. */
+  graph_recovery_completed_at?: string;
   /** Local/git storage layout version (see battleplan-storage.ts). */
   battleplan_storage_version?: number;
   /** Completed depth-first discovery graphs. */
@@ -130,6 +147,8 @@ export interface ProjectTask {
   node_kind?: TaskNodeKind;
   /** Human-in-the-loop vs agent-alone (Matt wayfinder / grill sessions). */
   loop_mode?: LoopMode;
+  /** User abandoned an in-progress brainstorm / Start Discovery; next message starts fresh. */
+  brainstorming_abandoned?: boolean;
   /** pstack-style brief; when set, all fields are required before Execute. */
   brief?: TaskBrief;
   /** Preferred execution backend for this task (Cursor, Hermes, …). */
@@ -175,6 +194,8 @@ export interface TaskCodeOutput {
   task_id: string;
   repo: string;
   branch: string;
+  /** PR base branch for Approve; falls back to project starting_ref when empty. */
+  merge_base_ref?: string;
   pr_message: string;
   pr_link: string;
 }

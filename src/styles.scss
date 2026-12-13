@@ -454,6 +454,59 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
     radial-gradient(circle at 50% 50%, var(--map-canvas-spot), transparent 42%),
     var(--map-canvas-bg);
 }
+.graph-recovery-backdrop {
+  background: rgba(8, 10, 14, 0.55);
+  pointer-events: auto;
+}
+.graph-recovery-modal {
+  max-width: 34rem;
+}
+.graph-recovery-edge {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.graph-recovery-edge div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: 8px;
+}
+.graph-recovery-edge dt {
+  margin: 0;
+  color: var(--muted);
+}
+.graph-recovery-edge dd {
+  margin: 0;
+}
+.graph-recovery-snapshot {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.graph-recovery-alternatives {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.map-graph-recovery-notice {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: #f0d8a8;
+  background: rgba(120, 72, 24, 0.35);
+  border-bottom: 1px solid rgba(215, 196, 161, 0.35);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.map-graph-recovery-action {
+  margin-left: auto;
+}
 .map-scaler { position: relative; }
 .map-canvas { position: relative; }
 .map-canvas svg { display: block; }
@@ -624,6 +677,24 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   background: var(--sidebar);
   color: var(--sidebar-ink);
   font-weight: 600;
+}
+
+.task-merge-config {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-merge-config header h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.task-merge-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 .pending-changes {
@@ -1304,6 +1375,55 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.task-workflow-steps {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.25rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+
+  li + li {
+    margin-top: 0.35rem;
+  }
+}
+
+.task-page-gap-audit {
+  margin: 0 1rem 1rem;
+}
+
+.task-graph-gap-audit {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.graph-gap-audit-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.graph-gap-audit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.graph-gap-audit-label code {
+  font-size: 0.8rem;
 }
 
 .discovery-summary-list {

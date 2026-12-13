@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import type { Project, ProjectTask } from './models';
+import {
+  applyTaskGraphsDocument,
+  buildTaskGraphsDocument,
+  childRootGraphId,
+  stripGraphFieldsFromProject,
+  summarizeTaskGraphPartitions,
+  tasksInGraphScope,
+} from './task-graphs-document';
+
+const project = (partial?: Partial<Project>): Project => ({
+  project_id: 'p1',
+  title: 'Demo',
+  initial_prompt: '',
+  cursor_chat_link: '',
+  task_graph_edges: [{ edge_id: 'tree:a->b', from_task_id: 'a', to_task_id: 'b', kind: 'tree' }],
+  map_x: 10,
+  map_y: 20,
+  created_at: '',
+  updated_at: '',
+  ...partial,
+});
+
+const task = (partial: Partial<ProjectTask>): ProjectTask => ({
+  task_id: 't1',
+  project_id: 'p1',
+  title: 'T1',
+  prompt: '',
+  dependencies: [],
+  status: 'TODO',
+  output_type: 'code',
+  order: 0,
+  created_at: '',
+  updated_at: '',
+  ...partial,
+});
+
+describe('task-graphs-document', () => {
+  it('strips graph fields for local project_config storage', () => {
+    const stripped = stripGraphFieldsFromProject(project());
+    expect(stripped.task_graph_edges).toBeUndefined();
+    expect(stripped.map_x).toBeUndefined();
+  });
+
+  it('round-trips graph overlay onto tasks', () => {
+    const tasks = [
+      task({ task_id: 'a', title: 'A', graph_id: 'g1' }),
+      task({ task_id: 'b', title: 'B', graph_id: 'g2', status: 'DONE' }),
+    ];
+    const doc = buildTaskGraphsDocument(project(), tasks);
+    doc.nodes.find((node) => node.task_id === 'a')!.title = 'A patched';
+    const applied = applyTaskGraphsDocument(project(), tasks, doc);
+    expect(applied.tasks.find((item) => item.task_id === 'a')?.title).toBe('A patched');
+    expect(applied.project.map_x).toBe(10);
+  });
+
+  it('filters scope by graph_id and excludes DONE', () => {
+    const tasks = [
+      task({ task_id: '1', graph_id: 'g-open', status: 'TODO' }),
+      task({ task_id: '2', graph_id: 'g-done', status: 'DONE' }),
+      task({ task_id: '3', graph_id: 'g-other', status: 'TODO' }),
+    ];
+    const scoped = tasksInGraphScope(tasks, ['g-open', 'g-done'], true);
+    expect(scoped.map((item) => item.task_id)).toEqual(['1']);
+    const summary = summarizeTaskGraphPartitions(project(), tasks);
+    expect(summary.length).toBe(3);
+  });
+
+  it('surfaces a full-graph partition when no task has graph_id', () => {
+    const tasks = [
+      task({ task_id: '1', status: 'TODO' }),
+      task({ task_id: '2', status: 'DONE' }),
+    ];
+    const summary = summarizeTaskGraphPartitions(project(), tasks);
+    expect(summary).toHaveLength(1);
+    expect(summary[0]?.graph_id).toBe('__full_graph__');
+    expect(summary[0]?.task_count).toBe(2);
+    const scoped = tasksInGraphScope(tasks, ['__full_graph__'], true);
+    expect(scoped.map((item) => item.task_id)).toEqual(['1']);
+  });
+
+  it('derives gap partitions from direct children of the brainstorm task when graph_id is absent', () => {
+    const root = task({ task_id: 'root', node_kind: 'brainstorm', dependencies: ['a', 'b'], order: 0 });
+    const partitionA = task({ task_id: 'a', title: 'Partition A', dependencies: ['a1'], order: 1 });
+    const aChild = task({ task_id: 'a1', title: 'A child', order: 2 });
+    const partitionB = task({ task_id: 'b', title: 'Partition B', order: 3 });
+    const tasks = [root, partitionA, aChild, partitionB];
+    const summary = summarizeTaskGraphPartitions(project(), tasks, { brainstormRootTaskId: 'root' });
+    expect(summary).toHaveLength(2);
+    expect(summary.every((row) => row.derived_from_child_root)).toBe(true);
+    expect(summary.find((row) => row.root_task_id === 'a')?.task_count).toBe(2);
+    const scoped = tasksInGraphScope(tasks, [childRootGraphId('a')], false);
+    expect(scoped.map((item) => item.task_id).sort()).toEqual(['a', 'a1']);
+  });
+
+  it('lists graph_discovery_index entries even when tasks lack graph_id', () => {
+    const tasks = [task({ task_id: '1' })];
+    const scopedProject = {
+      ...project(),
+      graph_discovery_index: [{
+        graph_id: 'partition-a',
+        root_task_id: '1',
+        final_goal: 'Goal A',
+        task_summary: 'summary',
+        completed_at: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+    const summary = summarizeTaskGraphPartitions(scopedProject, tasks);
+    expect(summary.some((row) => row.graph_id === 'partition-a')).toBe(true);
+  });
+});

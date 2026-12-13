@@ -137,8 +137,10 @@ function registerRepositoryHandlers(): void {
     'repo:deleteTask': (taskId) => repo().deleteTask(taskId as string),
     'repo:getCodeOutput': (taskId) => repo().getCodeOutput(taskId as string),
     'repo:saveCodeOutput': (output) => repo().saveCodeOutput(output as TaskCodeOutput),
+    'repo:clearCodeOutput': (taskId) => repo().clearCodeOutput(taskId as string),
     'repo:getResearchOutput': (taskId) => repo().getResearchOutput(taskId as string),
     'repo:saveResearchOutput': (output) => repo().saveResearchOutput(output as TaskResearchOutput),
+    'repo:clearResearchOutput': (taskId) => repo().clearResearchOutput(taskId as string),
     'repo:writeGitMirrorFile': async (projectId, gitRelativePath, content) => {
       await repo().writeGitMirrorFile(projectId as string, gitRelativePath as string, content as string);
     },
@@ -151,6 +153,15 @@ function registerRepositoryHandlers(): void {
         taskId as string,
         upstream as import('./task-workspace-staging').UpstreamInputSpec[],
       ),
+    'repo:readTaskGraphsDocument': (projectId) => repo().readTaskGraphsDocument(projectId as string),
+    'repo:writeTaskGraphsDocument': async (projectId, document) => {
+      await repo().writeTaskGraphsDocument(
+        projectId as string,
+        document as import('../src/app/core/task-graphs-document').TaskGraphsDocument,
+      );
+      return { ok: true };
+    },
+    'repo:taskGraphsFileExists': (projectId) => repo().taskGraphsFileExists(projectId as string),
     'repo:listProjectMessages': (projectId) => repo().listProjectMessages(projectId as string),
     'repo:listTaskMessages': (taskId) => repo().listTaskMessages(taskId as string),
     'repo:saveMessage': (message) => repo().saveMessage(message as ChatMessage),

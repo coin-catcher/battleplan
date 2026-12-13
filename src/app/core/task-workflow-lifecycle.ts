@@ -1,3 +1,5 @@
+import { BRAINSTORM_FRONTIER_PROBE_MARKDOWN } from './brainstorm-frontier-probe';
+import { codeTaskDefinitionOfDoneMarkdown } from './code-task-dod';
 import type { Project, ProjectTask } from './models';
 import type { TaskBrief } from './task-brief';
 import type { TaskNodeKind } from './task-node-kind';
@@ -35,8 +37,13 @@ export function applyWorkflowKindBriefDefaults(brief: TaskBrief, kind: WorkflowT
       ].join(' ');
       next.acceptance = 'Human agrees the distilled plan is ready; optional task graph generated from this task.';
       next.verify = 'Human marks REVIEW/DONE when satisfied; no code merge from this task.';
-      next.forbidden = 'Do not implement product code or open PRs; do not skip human confirmation rounds.';
-      next.report = 'End each round with: distilled understanding, open questions, suggested next step (often Start Discovery).';
+      next.forbidden = 'Do not implement product code or open PRs; do not skip human confirmation rounds; do not close a spike or code task without frontier probe steps 1–4.';
+      next.verify = [
+        'Run frontier probe steps 1–4 each round; record GAPs with owning task or explicit child.',
+        'Before handoff APPROVED, deliver step 6 grilling output (subtask table, gap graph, not-in-scope, decision table).',
+        'Human confirms acceptance criteria in chat before any downstream code task is marked complete.',
+      ].join(' ');
+      next.report = 'End each round with: distilled understanding, open GAPs from frontier probe, open questions, suggested next step (often Start Discovery).';
       break;
     case 'research':
       next.scope = [
@@ -62,6 +69,16 @@ export function applyWorkflowKindBriefDefaults(brief: TaskBrief, kind: WorkflowT
       next.scope = `Review commits and patterns across related tasks; consolidate design for "${title}".`;
       break;
     case 'code':
+      next.scope = [
+        `Implement "${title}" on the agent branch with tests and quality gates.`,
+        'After any code is created or changed, satisfy the mandatory definition of done before claiming completion.',
+      ].join(' ');
+      next.acceptance = [
+        'Code on the agent branch, committed, and pushed.',
+        codeTaskDefinitionOfDoneMarkdown(),
+      ].join('\n\n');
+      next.verify = 'Run lint, build, and unit tests with coverage; all definition-of-done items must pass.';
+      next.report = 'Summarize changes, branch name, and definition-of-done checklist with evidence.';
       break;
     default:
       break;
@@ -93,9 +110,10 @@ export function workflowExecutionPreamble(
         ...common,
         'You are the first step in idea → task graph → execute tasks → committed PR.',
         'Use the user initial prompt as the seed idea. Expand with web search, repository context, and reasoning.',
-        'Each assistant turn must include: (1) distilled understanding, (2) new questions for the user.',
-        'When the user says the brainstorm is ready, summarize handoff context for Start Discovery (goals, constraints, suggested task breakdown).',
+        'Each assistant turn must include: (1) distilled understanding, (2) frontier/GAP findings from the probe below when WPs or specs are in scope, (3) new questions for the user.',
+        'When the user says the brainstorm is ready, summarize handoff context for Start Discovery (goals, constraints, suggested task breakdown including gap-closure tasks).',
         'Do not run downstream code tasks yourself; the human uses Start Discovery on this node.',
+        BRAINSTORM_FRONTIER_PROBE_MARKDOWN,
       ].join('\n\n');
     case 'research':
       return [
@@ -122,20 +140,54 @@ export function workflowExecutionPreamble(
       return [
         ...common,
         'Implement on the agent branch; commit and push; summarize changes for critique/upstream handoff.',
+        'After any code is created or changed, run lint, `npm run build:electron`, unit tests, and confirm coverage > 80% before you finish.',
+        codeTaskDefinitionOfDoneMarkdown(),
+        'Do not mark the task complete until every definition-of-done item passes.',
       ].join('\n\n');
     default:
       return common.join('\n\n');
   }
 }
 
+export function workflowBrainstormNewSessionNotice(): string {
+  return [
+    'This is a new brainstorming session.',
+    'Restart the Battleplan brainstorming process from the beginning (distilled understanding, frontier probe steps 1–4, follow-up questions).',
+    'Prior chat is historical context only; do not continue the previous session as if it were still open.',
+  ].join(' ');
+}
+
+/** Preamble injected on user Send (not first Execute). */
+export function workflowUserMessagePreamble(
+  task: ProjectTask,
+  project: Project,
+  options: { restartBrainstormSession?: boolean },
+): string | undefined {
+  const kind = inferWorkflowKindFromTask(task);
+  if (!kind) return undefined;
+  if (options.restartBrainstormSession && kind === 'brainstorming') {
+    return [
+      workflowBrainstormNewSessionNotice(),
+      workflowExecutionPreamble(kind, task, project),
+    ].join('\n\n');
+  }
+  return workflowFeedbackPreamble(task);
+}
+
 export function workflowFeedbackPreamble(task: ProjectTask): string | undefined {
   const kind = inferWorkflowKindFromTask(task);
-  if (!kind || kind === 'code') return undefined;
+  if (!kind) return undefined;
+  if (kind === 'code') {
+    return [
+      'Incorporate the user feedback on the existing agent branch, commit, and push. Do not create or update pull requests.',
+      'Re-check the mandatory definition of done after your changes (lint, build, tests, coverage > 80%); report pass/fail.',
+    ].join(' ');
+  }
   return [
     `Continue the ${kind} workflow (grilling round).`,
     'Incorporate the user message, update distilled understanding, and ask any new clarifying questions.',
     kind === 'brainstorming'
-      ? 'If the user signals readiness, produce a handoff summary suitable for Start Discovery.'
+      ? 'Re-run frontier probe steps 1–4 as needed; record new GAPs. If the user signals readiness, produce step 6 handoff output before Start Discovery.'
       : kind === 'research'
         ? 'Re-check definition of done; state blockers if deliverables are not yet sufficient.'
         : kind === 'critiquing'
@@ -157,7 +209,7 @@ export function workflowHintForTask(
     case 'architect':
       return 'Architect: review cross-task commits and align design before more code tasks run.';
     case 'code':
-      return undefined;
+      return 'Code: after changes, lint/build/tests must pass and coverage must exceed 80% before completion.';
     default:
       return undefined;
   }

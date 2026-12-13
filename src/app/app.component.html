@@ -189,6 +189,31 @@
             </button>
           </div>
         </nav>
+        <p class="map-graph-recovery-notice" role="status">
+          @if (graphRecoverySession()?.active) {
+            @if (graphRecoverySession()?.phase === 'connected') {
+              Phase 1 — connected graph:
+            } @else {
+              Phase 2 — orphaned tasks ({{ graphRecoverySession()!.orphaned_task_ids?.length ?? 0 }} on disk):
+            }
+            {{ graphRecoverySession()!.revealed_task_ids?.length ?? 0 }} on map,
+            {{ graphRecoverySession()!.confirmed_edges.length }} link(s).
+            @if (graphRecoverySession()?.paused) {
+              Paused for your input (see dialog).
+            } @else {
+              Next node in 5 seconds.
+            }
+          } @else {
+            @if (store.project()?.task_graph_validation_issue; as graphIssue) {
+              {{ graphIssue }}
+            } @else {
+              Rebuild the mindmap from on-disk tasks and links if positions or connections look wrong.
+            }
+          }
+          <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
+            {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
+          </button>
+        </p>
         <div #mapStage class="map-stage" aria-label="Project mindmap" (scroll)="onMapStageScroll()" (pointerdown)="onStagePointerDown($event)">
           <div class="map-scaler" [style.width.px]="map().width * zoom()" [style.height.px]="map().height * zoom()">
             <div class="map-canvas" [style.width.px]="map().width" [style.height.px]="map().height" [style.transform]="'scale(' + zoom() + ')'">
@@ -216,12 +241,13 @@
               />
             }
             @for (edge of displayMindmapEdges(); track mindmapLinkKey(edge)) {
+              @if (mindmapEdgeSvgAttributes(edge); as line) {
               <line
                 class="map-link-hit"
-                [attr.x1]="edge.x1"
-                [attr.y1]="edge.y1"
-                [attr.x2]="edge.x2"
-                [attr.y2]="edge.y2"
+                [attr.x1]="line.x1"
+                [attr.y1]="line.y1"
+                [attr.x2]="line.x2"
+                [attr.y2]="line.y2"
                 (pointerdown)="onMindmapLinkPointerDown(edge, $event)"
               />
               <line
@@ -229,15 +255,16 @@
                 [class.dashed]="edge.stroke === 'dashed'"
                 [class.dotted]="edge.stroke === 'dotted'"
                 [class.selected]="isMindmapLinkSelected(edge)"
-                [attr.x1]="edge.x1"
-                [attr.y1]="edge.y1"
-                [attr.x2]="edge.x2"
-                [attr.y2]="edge.y2"
+                [attr.x1]="line.x1"
+                [attr.y1]="line.y1"
+                [attr.x2]="line.x2"
+                [attr.y2]="line.y2"
                 [attr.marker-end]="edge.stroke === 'dashed'
                   ? 'url(#arrow-dashed)'
                   : (edge.stroke === 'dotted' ? 'url(#arrow-dotted)' : 'url(#arrow-solid)')"
                 pointer-events="none"
               />
+              }
             }
           </svg>
           @for (edge of displayMindmapEdges(); track 'handle-' + mindmapLinkKey(edge)) {
@@ -352,6 +379,7 @@
             }
             <div
               class="map-node"
+              [attr.data-node-id]="node.id"
               [class.circle]="node.shape === 'project' || node.shape === 'subproject'"
               [class.cloud]="node.shape === 'fog' || node.shape === 'brainstorm'"
               [class.research]="node.shape === 'research'"
@@ -624,8 +652,22 @@
                     }
                   </select>
                 </label>
+                <label class="field">
+                  <span>Post–Release Changes agent message</span>
+                  <textarea
+                    rows="5"
+                    [(ngModel)]="releasePostMergePrompt"
+                    name="releasePostMergePrompt"
+                    placeholder="Sent to the project Cursor agent after Release Changes merges source into target."
+                    (blur)="onEditorFieldBlur()"
+                  ></textarea>
+                </label>
               </div>
-              <p class="pending">Task agents branch from this base. After Release Changes, Approve and merge merges the version bump branch into develop using the token above.</p>
+              <p class="pending">
+                Task agents branch from this base. After Release Changes, Battleplan may send the message above to the
+                project agent (clear the field and save to skip). When a follow-up branch is created, use Approve and merge
+                to merge it into the base branch using the token above.
+              </p>
               @if (project.release_version_branch) {
                 <p class="pending">Version branch: <code>{{ project.release_version_branch }}</code></p>
               }
@@ -744,6 +786,71 @@
               </div>
             }
 
+            @if (canShowGraphGapAudit(task)) {
+              <section class="task-graph-gap-audit task-page-gap-audit" aria-labelledby="graph-gap-audit-heading">
+                <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
+                <ol class="task-workflow-steps">
+                  <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
+                  <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
+                  <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
+                  <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
+                </ol>
+                @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
+                  <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
+                }
+                  @if (store.graphGapAuditPartitions().length === 0) {
+                    <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
+                  } @else {
+                    <p class="eyebrow">Search for GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
+                              — {{ row.done_count }}/{{ row.task_count }} done
+                              @if (row.final_goal) {
+                                <span class="task-meta-hint"> · {{ row.final_goal }}</span>
+                              }
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    </ul>
+                    <p class="eyebrow">Amend to fix GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
+                              — writable
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    </ul>
+                  }
+                <div class="discovery-start-actions">
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                  <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
+                </div>
+              </section>
+            }
+
             <div class="task-page-body">
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
@@ -799,6 +906,12 @@
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
+                  @if (brainstormAbandoned(task)) {
+                    <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
+                    <div class="discovery-start-actions">
+                      <button type="button" class="accent" [disabled]="store.busy()" (click)="store.continueBrainstorming()">Continue Brainstorming</button>
+                    </div>
+                  }
                   @if (store.canResumeStuckDiscovery(task.task_id)) {
                     <div class="discovery-start-actions">
                       <button type="button" class="accent" [disabled]="store.busy()" (click)="store.resumeStuckDiscovery()">Resume Start Discovery</button>
@@ -811,6 +924,14 @@
                     }
                     <div class="discovery-start-actions">
                       <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importDiscoveryJsonFromLastAssistant()">Import task graph from last reply</button>
+                      @if (showAbandonBrainstorming(task)) {
+                        <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
+                      }
+                    </div>
+                  }
+                  @if (showAbandonBrainstorming(task) && !store.hasActiveDiscoverySession(task.task_id)) {
+                    <div class="discovery-start-actions">
+                      <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
                     </div>
                   }
                   @if (taskWorkflowHint(task); as hint) {
@@ -901,7 +1022,7 @@
                     }
                   </div>
                 </div>
-                @if (!isDiscoveryRootTask(task) || taskDiscoveryInterviewActive(task)) {
+                @if (brainstormChatComposerVisible(task)) {
                   <div class="composer task-chat-composer">
                     <label class="sr-only" for="task-chat">Message</label>
                     <textarea id="task-chat" rows="3" [(ngModel)]="chatDraft" name="taskChat" [attr.placeholder]="taskChatComposerPlaceholder(task)" [disabled]="!taskChatComposerEnabled(task)"></textarea>
@@ -939,6 +1060,76 @@
                       (blur)="onEditorFieldBlur()"
                     ></textarea>
                   </label>
+                }
+                @if (task.output_type === 'code' || task.output_type === 'research') {
+                  <section class="task-merge-config">
+                    <header>
+                      <h3>Git merge</h3>
+                      <p class="eyebrow">
+                        Approve compares your agent branch against the merge base below, opens a pull request on the
+                        repository URL, and merges into that base branch.
+                      </p>
+                    </header>
+                    @if (task.output_type === 'code') {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="codeRepo"
+                          name="taskMergeCodeRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Merge base branch</span>
+                        <input
+                          [(ngModel)]="codeMergeBase"
+                          name="taskMergeCodeBase-{{ task.task_id }}"
+                          [attr.placeholder]="'Project default: ' + projectBranch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Agent branch</span>
+                        <input
+                          [(ngModel)]="codeBranch"
+                          name="taskMergeCodeBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    } @else {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="researchRepo"
+                          name="taskMergeResearchRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Merge base branch</span>
+                        <input
+                          [(ngModel)]="researchMergeBase"
+                          name="taskMergeResearchBase-{{ task.task_id }}"
+                          [attr.placeholder]="'Project default: ' + projectBranch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Agent branch</span>
+                        <input
+                          [(ngModel)]="researchBranch"
+                          name="taskMergeResearchBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    }
+                    <p class="task-merge-hint">Clear the branch and save to let Battleplan re-detect from the latest agent run.</p>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="saveTaskMergeOutput()">Save git merge settings</button>
+                  </section>
                 }
               </div>
             }
@@ -1636,6 +1827,21 @@
   </div>
 }
 
+@if (store.taskGraphsFormatUpgradeProjectId()) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-labelledby="task-graph-format-upgrade-title">
+      <header class="panel-head">
+        <h2 id="task-graph-format-upgrade-title">Upgrading to the new project format…</h2>
+        <p>{{ taskGraphsFormatUpgradeBody }}</p>
+        <p class="task-meta-hint">Requires a GitHub token and repository URL on this project. task_graphs.json will be committed and pushed to the Source Branch.</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmTaskGraphsFormatUpgrade()">OK</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (updatePrompt(); as update) {
   <div class="modal-backdrop" role="presentation">
     <section class="modal" role="dialog" aria-labelledby="update-title">
@@ -1650,6 +1856,83 @@
       </div>
     </section>
   </div>
+}
+
+@if (graphRecoveryModalOpen()) {
+  @if (graphRecoverySession()?.pending; as pending) {
+  <div class="modal-backdrop graph-recovery-backdrop" role="presentation">
+    <section class="modal graph-recovery-modal" role="dialog" aria-labelledby="graph-recovery-title">
+      <header class="panel-head">
+        @if (pending.kind === 'orphan' || pending.kind === 'orphan_review') {
+          <h2 id="graph-recovery-title">
+            {{ pending.kind === 'orphan_review' ? 'Orphaned task review' : 'Attach task to project graph' }}
+          </h2>
+          <p>{{ resolveTaskTitle(pending.task_id) }} — connect it to the recovered graph using on-disk details below.</p>
+        } @else {
+          <h2 id="graph-recovery-title">Confirm task graph connection</h2>
+          <p>Recovery paused. The mindmap behind this dialog shows tasks plus links restored so far.</p>
+        }
+      </header>
+      <p class="banner warn" role="alert">{{ pending.issue }}</p>
+      @if (pending.kind === 'orphan' || pending.kind === 'orphan_review') {
+        <label class="field">
+          <span>Connect to task</span>
+          <select [(ngModel)]="graphRecoveryParentDraft" name="graphRecoveryParentDraft">
+            <option value="project">Project root</option>
+            @for (task of store.tasks(); track task.task_id) {
+              @if (graphRecoverySession()?.revealed_task_ids?.includes(task.task_id) && task.task_id !== pending.task_id) {
+                <option [value]="task.task_id">{{ task.title }}</option>
+              }
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>On-disk task / project config (UUIDs shown as titles)</span>
+          <textarea class="graph-recovery-snapshot" readonly rows="14">{{ pending.disk_snapshot }}</textarea>
+        </label>
+        <div class="modal-actions">
+          @if (pending.kind === 'orphan_review') {
+            <button type="button" class="ghost" (click)="discardGraphRecoveryOrphan()">Do Not Add</button>
+          }
+          <button type="button" class="primary" (click)="attachGraphRecoveryOrphan()">Connect and continue</button>
+        </div>
+      } @else {
+        <dl class="graph-recovery-edge">
+          <div><dt>From</dt><dd>{{ resolveTaskTitle(pending.edge.from_task_id) }}</dd></div>
+          <div><dt>To</dt><dd>{{ resolveTaskTitle(pending.edge.to_task_id) }}</dd></div>
+          <div><dt>Stored as</dt><dd>{{ taskEdgeKindLabel(pending.edge.kind) }}</dd></div>
+        </dl>
+        <label class="field">
+          <span>Connection kind</span>
+          <select [(ngModel)]="graphRecoveryDraftKind" name="graphRecoveryDraftKind">
+            @for (kind of taskEdgeKinds; track kind) {
+              <option [value]="kind">{{ taskEdgeKindLabel(kind) }}</option>
+            }
+          </select>
+        </label>
+        @if (graphRecoveryDraftKind === 'cycle') {
+          <label class="field">
+            <span>Break condition</span>
+            <input [(ngModel)]="graphRecoveryBreakCondition" name="graphRecoveryBreakCondition" placeholder="human:REVIEW" />
+          </label>
+        }
+        <p class="eyebrow">Suggestions from storage</p>
+        <div class="graph-recovery-alternatives">
+          @for (alt of pending.alternatives; track alt.edge_id) {
+            <button type="button" class="ghost" (click)="applyGraphRecoveryAlternative(alt)">
+              {{ resolveTaskTitle(alt.from_task_id) }} → {{ resolveTaskTitle(alt.to_task_id) }}
+              ({{ taskEdgeKindLabel(alt.kind) }})
+            </button>
+          }
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost" (click)="skipGraphRecoveryEdge()">Skip this link</button>
+          <button type="button" class="primary" (click)="confirmGraphRecoveryEdge()">Add connection</button>
+        </div>
+      }
+    </section>
+  </div>
+  }
 }
 
 @if (releaseChangesModalOpen()) {
