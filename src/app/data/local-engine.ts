@@ -1647,7 +1647,7 @@ export class LocalEngine {
       : await this.repo.getResearchOutput(taskId);
     const base = agentSyncBaseBranch(project);
     const agentBranch = await this.taskWorkingBranch(task, project);
-    const run = await this.cursor.createRun(agentId, {
+    const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
       mode: task.cursor_agent_id ? 'agent' : 'plan',
     });
@@ -1691,7 +1691,7 @@ export class LocalEngine {
         task.cursor_chat_link = project.cursor_chat_link;
       }
     }
-    const run = await this.cursor.createRun(agentId, {
+    const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
       mode: task.cursor_agent_id ? 'agent' : 'plan',
     });
@@ -1722,7 +1722,7 @@ export class LocalEngine {
       : await this.repo.getResearchOutput(taskId);
     const base = agentSyncBaseBranch(project);
     const agentBranch = await this.taskWorkingBranch(task, project);
-    const run = await this.cursor.createRun(agentId, {
+    const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
       mode: task.cursor_agent_id ? 'agent' : 'plan',
     });
@@ -2088,7 +2088,7 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
-    const run = await this.cursor.createRun(task.cursor_agent_id, {
+    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
       text: wrapAgentRunPromptForProject(body, { baseBranch: base, agentBranch }, project),
       mode: 'agent',
     });
@@ -2159,7 +2159,7 @@ export class LocalEngine {
     }, project);
     try {
       const runMode = options?.mode ?? 'agent';
-      const run = await this.cursor.createRun(agentId, {
+      const run = await this.createCursorRunWithBusySteer(agentId, {
         text: promptText,
         mode: runMode,
         apiKey: launch.apiKey,
@@ -2181,27 +2181,6 @@ export class LocalEngine {
         cursor_run_mode: runMode,
       });
     } catch (error) {
-      if (isCursorAgentBusyError(error)) {
-        const queued = await this.record({
-          scope: 'task',
-          project_id: active.project_id,
-          task_id: taskId,
-          role: 'user',
-          content: feedback,
-          intent: 'feedback',
-        });
-        this.enqueueCursorRun(agentId, {
-          scope: 'task',
-          projectId: active.project_id,
-          taskId,
-          userMessageId: queued.message_id,
-          promptText,
-          mode: 'agent',
-          apiKey: launch.apiKey,
-          delivery: options?.delivery,
-        });
-        throw new CursorAgentBusyError(agentId, error.message, queued);
-      }
       if (active.status === 'DOING') {
         applyTaskStatusTransition(active, 'REVIEW', 'manual');
         active.updated_at = this.now();
@@ -2532,34 +2511,11 @@ export class LocalEngine {
       : wrapAgentRunPromptForProject(content, { baseBranch: base, agentBranch: working }, project);
     const agentId = project.cursor_agent_id;
     const runMode = runOptions?.mode ?? 'plan';
-    let run: CursorRun;
-    try {
-      run = await this.cursor.createRun(agentId, {
-        text: runText,
-        mode: runMode,
-        delivery: runOptions?.delivery,
-      });
-    } catch (error) {
-      if (isCursorAgentBusyError(error)) {
-        const queued = await this.record({
-          scope: 'project',
-          project_id: projectId,
-          role: 'user',
-          content: transcriptContent,
-          intent,
-        });
-        this.enqueueCursorRun(agentId, {
-          scope: 'project',
-          projectId,
-          userMessageId: queued.message_id,
-          promptText: runText,
-          mode: runMode,
-          delivery: runOptions?.delivery,
-        });
-        throw new CursorAgentBusyError(agentId, error.message, queued);
-      }
-      throw error;
-    }
+    const run = await this.createCursorRunWithBusySteer(agentId, {
+      text: runText,
+      mode: runMode,
+      delivery: runOptions?.delivery,
+    });
     project.latest_run_id = run.id;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -2576,6 +2532,33 @@ export class LocalEngine {
     return message;
   }
 
+  /**
+   * Cursor 409 agent_busy: retry once with delivery steer (injects into the active run).
+   * Steer requests omit mode per Cursor API rules.
+   */
+  private async createCursorRunWithBusySteer(
+    agentId: string,
+    input: {
+      text: string;
+      mode?: 'agent' | 'plan';
+      apiKey?: string;
+      delivery?: 'steer';
+    },
+  ): Promise<CursorRun> {
+    try {
+      return await this.cursor.createRun(agentId, input);
+    } catch (error) {
+      if (!isCursorAgentBusyError(error) || input.delivery === 'steer') {
+        throw error;
+      }
+      return await this.cursor.createRun(agentId, {
+        text: input.text,
+        apiKey: input.apiKey,
+        delivery: 'steer',
+      });
+    }
+  }
+
   private enqueueCursorRun(agentId: string, item: QueuedCursorRun): void {
     const queue = this.queuedCursorRuns.get(agentId) ?? [];
     queue.push(item);
@@ -2589,11 +2572,11 @@ export class LocalEngine {
       if (await this.cursorAgentHasActiveRun(agentId)) return;
       const item = queue[0];
       try {
-        const run = await this.cursor.createRun(agentId, {
+        const run = await this.createCursorRunWithBusySteer(agentId, {
           text: item.promptText,
           mode: item.mode,
           apiKey: item.apiKey,
-          delivery: item.delivery,
+          delivery: item.delivery ?? 'steer',
         });
         queue.shift();
         await this.applyQueuedRunDelivery(item, run);
@@ -3338,7 +3321,7 @@ export class LocalEngine {
       return;
     }
     const runText = wrapAgentRunPromptForProject(instructions, { baseBranch, agentBranch }, project);
-    const run = await this.cursor.createRun(project.cursor_agent_id, {
+    const run = await this.createCursorRunWithBusySteer(project.cursor_agent_id, {
       text: runText,
       mode: 'agent',
     });
@@ -3375,7 +3358,7 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
-    const run = await this.cursor.createRun(task.cursor_agent_id, {
+    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
       text: wrapAgentRunPromptForProject(instructions, { baseBranch, agentBranch }, project),
       mode: 'agent',
     });

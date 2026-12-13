@@ -3,6 +3,7 @@ import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
 import { newGraphOrchestrationRun } from '../core/graph-orchestration';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
+import { CursorAgentBusyError } from './cursor-agent-busy';
 import { LocalEngine } from './local-engine';
 import type { BattleplanRepository } from './repository';
 
@@ -634,6 +635,36 @@ describe('LocalEngine', () => {
     const project = await engine.startGraphOrchestration('p1', {});
     expect(project.graph_orchestration?.status).toBe('completed');
     expect(project.graph_orchestration?.transitions.some((row) => row.kind === 'finish')).toBe(true);
+  });
+
+  it('retries Cursor createRun with delivery steer on agent_busy', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    let createCalls = 0;
+    client.createRun = async (_agentId, input) => {
+      createCalls += 1;
+      if (createCalls === 1) {
+        throw new CursorAgentBusyError('agent-task');
+      }
+      expect(input.delivery).toBe('steer');
+      return { id: 'run-steer', agentId: 'agent-task', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-steer');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    await repo.saveTask(task);
+    const sent = await engine.sendTaskMessage(task.task_id, 'Updated instructions please');
+    expect(sent.run_id).toBe('run-steer');
+    expect(createCalls).toBe(2);
   });
 
   it('graph orchestration initializes a TODO task without a Cursor agent', async () => {
