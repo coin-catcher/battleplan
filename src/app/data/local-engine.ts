@@ -1384,6 +1384,13 @@ export class LocalEngine {
   async listProjectMessages(projectId: string, options?: { syncAgent?: boolean }): Promise<ConversationPage> {
     const project = await this.requireProject(projectId);
     if (options?.syncAgent !== false && project.cursor_agent_id) {
+      if (project.latest_run_id) {
+        await this.importActiveRunTranscript(
+          project.cursor_agent_id,
+          project.latest_run_id,
+          { scope: 'project', projectId },
+        );
+      }
       await this.importFinishedRuns(project.cursor_agent_id, { scope: 'project', projectId });
       await this.syncArtifacts(project.cursor_agent_id, { scope: 'project', projectId });
     }
@@ -1601,6 +1608,13 @@ export class LocalEngine {
     const needsLiveAgentSync = task.status === 'DOING' || task.status === 'REVIEW';
     if (options?.syncAgent !== false && needsLiveAgentSync) {
       if (task.cursor_agent_id) {
+        if (task.latest_run_id) {
+          await this.importActiveRunTranscript(
+            task.cursor_agent_id,
+            task.latest_run_id,
+            { scope: 'task', projectId: task.project_id, taskId },
+          );
+        }
         await this.importFinishedRuns(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
         await this.syncArtifacts(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
       }
@@ -2366,6 +2380,48 @@ export class LocalEngine {
     });
     await this.markSubprojectTaskDoing(project, run.id);
     return message;
+  }
+
+  /** Import partial assistant text for RUNNING / WAITING runs via getRun + stream (Cursor v1 API). */
+  private async importActiveRunTranscript(
+    agentId: string,
+    runId: string,
+    target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
+  ): Promise<void> {
+    let run: CursorRun;
+    try {
+      run = await this.cursor.getRun(agentId, runId);
+    } catch {
+      return;
+    }
+    if (TERMINAL_RUN.has(run.status)) return;
+    const existing = target.scope === 'project'
+      ? await this.repo.listProjectMessages(target.projectId)
+      : await this.repo.listTaskMessages(target.taskId);
+    const user = existing.find((message) => message.run_id === runId && message.role === 'user');
+    const assistant = existing.find((message) => message.run_id === runId && message.role === 'assistant');
+    let content = run.result?.trim() ?? '';
+    if (!content) {
+      content = (await this.cursor.streamRunText(agentId, runId))?.trim() ?? '';
+    }
+    if (!content || !isSubstantiveAgentResponse(content, run)) return;
+    if (!assistant) {
+      const saved = await this.record({
+        scope: target.scope,
+        project_id: target.projectId,
+        task_id: target.scope === 'task' ? target.taskId : undefined,
+        role: 'assistant',
+        content,
+        run_id: runId,
+        intent: user?.intent ?? 'chat',
+      });
+      existing.push(saved);
+      return;
+    }
+    if (assistant.content !== content && shouldReplaceAssistantText(assistant.content, content)) {
+      const saved = { ...assistant, content };
+      await this.repo.saveMessage(saved);
+    }
   }
 
   private async importFinishedRuns(
@@ -3590,7 +3646,11 @@ function feedbackPrompt(task: ProjectTask, feedback: string, project?: Project |
 function shouldReplaceAssistantText(previous: string, next: string): boolean {
   if (previous === next) return false;
   if (previous === ASSISTANT_PLACEHOLDER) return true;
-  return !previous.trim() && Boolean(next.trim());
+  if (!previous.trim()) return Boolean(next.trim());
+  const prev = previous.trim();
+  const nxt = next.trim();
+  if (nxt.startsWith(prev)) return true;
+  return nxt.length > prev.length;
 }
 
 function artifactKind(path: string, sizeBytes: number): ChatArtifact['content_type'] {

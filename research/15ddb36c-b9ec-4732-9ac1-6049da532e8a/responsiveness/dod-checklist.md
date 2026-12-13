@@ -15,6 +15,7 @@
 | 4e | Manual root project status ≤1s | **PASS (code)** | Same pattern as 4d; `transitionProject` + `syncAgent: false` |
 | 4f | Manual vs agent status semantics | **PASS (spec)** | Human immediate; agent reconcile on background poll; human may override again |
 | 4g | Orchestration advance on DONE | **PASS (code)** | `autoDispatchReadyTasks` async (non-blocking) |
+| 4h | Cursor Cloud agent audit + P0 fixes | **PASS (code)** | `cursor-cloud-agent-audit.md`; active run stream import; grilling guard |
 | 5 | Async Approve & Release semantics documented | **PASS** | prepare/execute split; Approve registers pending; Release uses project watch |
 | 6 | Open provider matrix (Cursor / OpenAI / Hermes) | **PENDING** | sessionKind stub only |
 | 7 | Human acceptance: manual UX checklist passed on desktop | **PENDING** | Not recorded in repo |
@@ -46,6 +47,8 @@
 1. **Research scope:** Is this folder **done** once specs + checklist pass, or must it include a **code merge checklist** until `cursor/responsiveness-1a9f` is merged?
 2. **Release from project chat:** When user starts **Release** and navigates to a task, should project chat/status get the same “pending until terminal” guarantees as Send/Execute (today: root project poll only)?
 3. **Provider matrix:** For research closure, is a **one-page stub** (Cursor = shipped, OpenAI/Hermes = future, same AgentService API) enough, or do you need dates/owners?
+4. **409 agent_busy:** When Cursor rejects a follow-up run, should Battleplan **steer** the active run (`delivery: "steer"`) or **queue** the user message until the run ends?
+5. **Foreground watch:** OK to **remove** `BattleplanStore.watchTask` polling and rely solely on AgentService + `observeTask` for “Waiting for Cursor…”?
 
 ## History
 
