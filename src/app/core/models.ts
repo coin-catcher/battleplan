@@ -78,6 +78,8 @@ export interface Project {
   default_research_agent_id?: string;
   /** Default code agent from the project library for new tasks. */
   default_code_agent_id?: string;
+  /** Git-syncable prompt overrides (canonical copy in task_graphs.json `prompts`). */
+  prompts?: import('./battleplan-prompt-config').BattleplanPromptValues;
   /** One-time Agent Library migration marker. */
   agent_library_version?: number;
   /** Graph-of-Agents schema generation (brief, connectors, graph-delta). */

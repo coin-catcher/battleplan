@@ -607,22 +607,25 @@
       }
       @case ('project') {
         @if (store.project(); as project) {
-          <section class="panel chat-layout">
-            <div class="chat-editor-chrome">
-              <div class="toolbar">
+          <section class="panel chat-layout project-page">
+            <header class="project-page-header">
+              <nav class="task-page-tabs project-page-tabs" role="tablist" aria-label="Project sections">
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'chat'" (click)="setProjectPageTab('chat')">Chat</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'git'" (click)="setProjectPageTab('git')">Git</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'prompts'" (click)="setProjectPageTab('prompts')">Prompts</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
+              </nav>
+              <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
                 @if (projectRootStatus(project) === 'REVIEW') {
                   <button type="button" class="accent" [disabled]="chatActionsLocked()" (click)="approveProjectRelease()">Approve and merge</button>
                 }
                 <a class="text-link" [href]="project.cursor_chat_link" target="_blank" rel="noopener">Open in Cursor</a>
               </div>
-              <header class="panel-head">
-                <div>
-                  <p class="eyebrow">Project chat · {{ projectRootStatus(project) }}</p>
-                  <h2>{{ project.title }}</h2>
-                </div>
-              </header>
-              <div class="config">
+            </header>
+            @if (projectPageTab() === 'chat') {
+              <div class="chat-editor-chrome project-chat-chrome">
                 <label class="field">
                   <span>Title</span>
                   <input [(ngModel)]="title" name="title" (blur)="onEditorFieldBlur()" />
@@ -635,8 +638,12 @@
                     }
                   </select>
                 </label>
+              </div>
+            }
+            @if (projectPageTab() === 'git') {
+              <div class="project-settings-panel">
                 <label class="field">
-                  <span>Repository</span>
+                  <span>Repository URL</span>
                   <input [(ngModel)]="projectRepo" name="projectRepo" placeholder="https://github.com/org/repo" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
@@ -648,13 +655,44 @@
                   <input [(ngModel)]="projectTargetBranch" name="projectTargetBranch" placeholder="main" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>Project working branch</span>
+                  <span>Working branch</span>
                   <input [(ngModel)]="projectWorkingBranch" name="projectWorkingBranch" placeholder="cursor/…" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>GitHub personal access token</span>
+                  <span>GitHub PAT</span>
                   <input type="password" autocomplete="off" [(ngModel)]="projectGithubPat" name="projectGithubPat" placeholder="ghp_…" (blur)="onEditorFieldBlur()" />
                 </label>
+                <label class="field">
+                  <span>Repo folder (git-relative)</span>
+                  <input [value]="projectGitRepoFolder(project)" name="projectRepoFolder" readonly />
+                </label>
+                <p class="task-meta-hint">Git policy fields sync to <code>task_graphs.json</code> on save. PAT stays in local project config only.</p>
+              </div>
+            }
+            @if (projectPageTab() === 'prompts') {
+              <div class="project-settings-panel project-prompts-panel">
+                @for (def of battleplanPromptDefinitions; track def.id) {
+                  <label class="field">
+                    <span>{{ def.label }}</span>
+                    <p class="task-meta-hint">{{ def.description }}</p>
+                    <textarea
+                      [rows]="def.rows"
+                      [(ngModel)]="battleplanPromptForm[def.id]"
+                      [name]="battleplanPromptFieldName(def.id)"
+                      (blur)="onBattleplanPromptBlur()"
+                    ></textarea>
+                  </label>
+                }
+              </div>
+            }
+            @if (projectPageTab() === 'skills') {
+              <section class="project-settings-panel project-placeholder-panel">
+                <h2 class="task-details-title">Skills library</h2>
+                <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
+              </section>
+            }
+            @if (projectPageTab() === 'agents') {
+              <section class="project-settings-panel">
                 <label class="field">
                   <span>Default research agent</span>
                   <select [(ngModel)]="defaultResearchAgentId" name="defaultResearchAgentId" (change)="onEditorFieldAutoSave()">
@@ -681,30 +719,9 @@
                     }
                   </select>
                 </label>
-                <label class="field">
-                  <span>Post–Release Changes agent message</span>
-                  <textarea
-                    rows="5"
-                    [(ngModel)]="releasePostMergePrompt"
-                    name="releasePostMergePrompt"
-                    placeholder="Sent to the project Cursor agent after Release Changes merges source into target."
-                    (blur)="onEditorFieldBlur()"
-                  ></textarea>
-                </label>
-              </div>
-              <p class="pending">
-                Task agents sync from the Source branch and commit on each task’s working branch (in Task Details).
-                Release Changes merges Source into Target. After Release Changes, Battleplan may message the project agent
-                to bump semver on the project working branch; Approve and merge merges that branch into Source.
-              </p>
-              <details class="editor-disclosure">
-                <summary>Data and Rules</summary>
-                <label class="field">
-                  <span class="sr-only">Data and Rules</span>
-                  <textarea rows="4" [(ngModel)]="projectDar" name="projectDar" placeholder="Persistent context for this project. Not part of chat history." (blur)="onEditorFieldBlur()"></textarea>
-                </label>
-              </details>
-            </div>
+              </section>
+            }
+            @if (projectPageTab() === 'chat') {
             <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
@@ -778,6 +795,7 @@
                 }
               </div>
             </div>
+            }
           </section>
         }
       }
@@ -794,6 +812,16 @@
                   [attr.aria-selected]="taskPageTab() === 'chat'"
                   (click)="setTaskPageTab('chat')"
                 >Chat</button>
+                @if (canShowGraphGapAudit(task)) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="task-page-tab"
+                    [class.active]="taskPageTab() === 'analyze'"
+                    [attr.aria-selected]="taskPageTab() === 'analyze'"
+                    (click)="setTaskPageTab('analyze')"
+                  >Analyze</button>
+                }
                 <button
                   type="button"
                   role="tab"
@@ -845,9 +873,19 @@
               </div>
             }
 
-            @if (canShowGraphGapAudit(task)) {
-              <section class="task-graph-gap-audit task-page-gap-audit" aria-labelledby="graph-gap-audit-heading">
+            <div class="task-page-body">
+            @if (taskPageTab() === 'analyze' && canShowGraphGapAudit(task)) {
+              <section class="task-graph-gap-audit task-analyze-panel" aria-labelledby="graph-gap-audit-heading">
+                <div class="task-analyze-indicators" role="status" aria-live="polite">
+                  <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
+                  <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
+                  <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
+                  @if (store.pendingReply()) {
+                    <span class="task-analyze-indicator pending">Agent working…</span>
+                  }
+                </div>
                 <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
+                <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
                 <ol class="task-workflow-steps">
                   <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
                   <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
@@ -909,8 +947,6 @@
                 </div>
               </section>
             }
-
-            <div class="task-page-body">
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
                   <div class="task-meta-row">
