@@ -257,7 +257,7 @@ export class BattleplanApi {
   sendProjectMessage(
     projectId: string,
     message: string,
-    options?: { delivery?: 'steer' },
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
     return this.engine.sendProjectMessage(projectId, message, options);
   }
@@ -311,7 +311,7 @@ export class BattleplanApi {
   sendTaskMessage(
     taskId: string,
     message: string,
-    options?: { delivery?: 'steer' },
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
     return this.engine.sendTaskMessage(taskId, message, options);
   }

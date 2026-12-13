@@ -212,6 +212,7 @@ export class BattleplanStore {
   readonly pendingReply = computed(() => this.chatAgentWaitMode() !== 'idle');
   readonly editorLoading = signal(false);
   readonly chatAgentSyncing = signal(false);
+  readonly chatLatestAgentRun = signal<import('../core/agent-run-response').AgentRunTextSource | undefined>(undefined);
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
@@ -1342,7 +1343,7 @@ export class BattleplanStore {
     void this.syncProjectPanelAfterOpen(projectId, generation);
   }
 
-  async sendProjectMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
+  async sendProjectMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     let runId: string | undefined;
@@ -2172,6 +2173,7 @@ export class BattleplanStore {
     sibling_dependencies: string[];
     research_agent_id?: string;
     code_agent_id?: string;
+    cursor_chat_link?: string;
     brief?: import('../core/task-brief').TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<void> {
@@ -2364,7 +2366,10 @@ export class BattleplanStore {
 
   async approveAgentBuildSpec(): Promise<void> {
     const steer = this.chatAgentWaitMode() === 'busy';
-    const sendOptions = steer ? { delivery: 'steer' as const } : undefined;
+    const sendOptions = {
+      mode: 'agent' as const,
+      ...(steer ? { delivery: 'steer' as const } : {}),
+    };
     const message = AGENT_BUILD_APPROVE_MESSAGE;
     if (this.selection().kind === 'project') {
       await this.sendProjectMessage(message, sendOptions);
@@ -2798,6 +2803,9 @@ export class BattleplanStore {
   private applyConversation(page: ConversationPage): void {
     this.messages.set(page.messages);
     this.artifacts.set(page.artifacts ?? []);
+    if (this.watchingProjectChat(this.projectId() ?? '')) {
+      this.chatLatestAgentRun.set(page.latestAgentRun);
+    }
     if (page.project) {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project!.project_id ? page.project! : item
@@ -2837,6 +2845,7 @@ export class BattleplanStore {
     if (this.watchingTaskChat(taskId, this.selection())) {
       this.messages.set(result.messages);
       this.artifacts.set(result.artifacts ?? []);
+      this.chatLatestAgentRun.set(result.latestAgentRun);
       this.syncChatAgentWaitForTask(result.task, result.messages, result.latestAgentRun);
     }
   }

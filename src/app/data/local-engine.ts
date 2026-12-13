@@ -114,6 +114,7 @@ import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import { taskHasUnansweredCursorRun } from '../core/task-status-coalesce';
 import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
@@ -1239,6 +1240,7 @@ export class LocalEngine {
     map_y?: number;
     research_agent_id?: string;
     code_agent_id?: string;
+    cursor_chat_link?: string;
     brief?: TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<ProjectTask> {
@@ -1369,6 +1371,11 @@ export class LocalEngine {
       if (next !== (task.code_agent_id ?? '')) changes.push('Code agent updated.');
       task.code_agent_id = next || undefined;
     }
+    if (patch.cursor_chat_link !== undefined) {
+      const next = patch.cursor_chat_link.trim();
+      if (next !== (task.cursor_chat_link ?? '')) changes.push('Cursor agent URL updated.');
+      task.cursor_chat_link = next || undefined;
+    }
     if (patch.node_kind !== undefined && patch.node_kind !== task.node_kind) {
       changes.push(`Node kind: ${patch.node_kind ?? 'default'}`);
       task.node_kind = patch.node_kind;
@@ -1459,7 +1466,7 @@ export class LocalEngine {
   }
 
   async listProjectMessages(projectId: string, options?: { syncAgent?: boolean }): Promise<ConversationPage> {
-    const project = await this.requireProject(projectId);
+    let project = await this.requireProject(projectId);
     if (options?.syncAgent !== false && project.cursor_agent_id) {
       await this.flushQueuedCursorRuns(project.cursor_agent_id);
       if (project.latest_run_id) {
@@ -1472,10 +1479,30 @@ export class LocalEngine {
       await this.importFinishedRuns(project.cursor_agent_id, { scope: 'project', projectId });
       await this.syncArtifacts(project.cursor_agent_id, { scope: 'project', projectId });
     }
+    const messages = await this.repo.listProjectMessages(projectId);
+    project = await this.requireProject(projectId);
+    let latestAgentRun: AgentRunTextSource | undefined;
+    if (project.cursor_agent_id && project.latest_run_id) {
+      try {
+        const live = await this.cursor.getRun(project.cursor_agent_id, project.latest_run_id);
+        const userForRun = messages.find((message) => (
+          message.role === 'user' && message.run_id === project.latest_run_id
+        ));
+        latestAgentRun = {
+          status: normalizeAgentRunStatus(live.status),
+          result: live.result,
+          git: live.git,
+          mode: live.mode ?? userForRun?.cursor_run_mode,
+        };
+      } catch {
+        // Cursor temporarily unavailable.
+      }
+    }
     return {
-      messages: await this.repo.listProjectMessages(projectId),
+      messages,
       artifacts: await this.repo.listArtifacts('project', projectId),
-      project: await this.requireProject(projectId),
+      project,
+      latestAgentRun,
     };
   }
 
@@ -1528,7 +1555,7 @@ export class LocalEngine {
   async sendProjectMessage(
     projectId: string,
     message: string,
-    options?: { delivery?: 'steer' },
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
     const project = await this.requireProject(projectId);
     const content = message.trim();
@@ -1690,7 +1717,10 @@ export class LocalEngine {
     latestAgentRun?: AgentRunTextSource;
   }> {
     const task = await this.requireTaskById(taskId);
-    const needsLiveAgentSync = task.status === 'DOING' || task.status === 'REVIEW';
+    const messagesBeforeSync = await this.repo.listTaskMessages(taskId);
+    const needsLiveAgentSync = task.status === 'DOING'
+      || task.status === 'REVIEW'
+      || (Boolean(task.cursor_agent_id) && taskHasUnansweredCursorRun(messagesBeforeSync, task));
     if (options?.syncAgent !== false && needsLiveAgentSync) {
       if (task.cursor_agent_id) {
         await this.flushQueuedCursorRuns(task.cursor_agent_id);
@@ -1713,14 +1743,20 @@ export class LocalEngine {
       updated = await this.reconcileTaskStatusWithLatestAgentRun(updated, messages);
       messages = await this.repo.listTaskMessages(taskId);
     }
+    const needsLatestRunFetch = needsLiveAgentSync
+      || (Boolean(updated.cursor_agent_id) && taskHasUnansweredCursorRun(messages, updated));
     let latestAgentRun: AgentRunTextSource | undefined;
-    if (needsLiveAgentSync && updated.cursor_agent_id && updated.latest_run_id) {
+    if (needsLatestRunFetch && updated.cursor_agent_id && updated.latest_run_id) {
       try {
         const live = await this.cursor.getRun(updated.cursor_agent_id, updated.latest_run_id);
+        const userForRun = messages.find((message) => (
+          message.role === 'user' && message.run_id === updated.latest_run_id
+        ));
         latestAgentRun = {
           status: normalizeAgentRunStatus(live.status),
           result: live.result,
           git: live.git,
+          mode: live.mode ?? userForRun?.cursor_run_mode,
         };
       } catch {
         // Cursor temporarily unavailable; UI falls back to transcript-only heuristics.
@@ -2011,7 +2047,7 @@ export class LocalEngine {
   async sendTaskMessage(
     taskId: string,
     text: string,
-    options?: { delivery?: 'steer' },
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
     const feedback = text.trim();
@@ -2060,9 +2096,10 @@ export class LocalEngine {
       agentBranch,
     });
     try {
+      const runMode = options?.mode ?? 'agent';
       const run = await this.cursor.createRun(agentId, {
         text: promptText,
-        mode: 'agent',
+        mode: runMode,
         apiKey: launch.apiKey,
         delivery: options?.delivery,
       });
@@ -2078,6 +2115,8 @@ export class LocalEngine {
         content: feedback,
         run_id: run.id,
         intent: 'feedback',
+        cursor_agent_id: agentId,
+        cursor_run_mode: runMode,
       });
     } catch (error) {
       if (isCursorAgentBusyError(error)) {
@@ -2406,7 +2445,7 @@ export class LocalEngine {
     text: string,
     intent: ChatMessage['intent'],
     transcriptContent = text.trim(),
-    runOptions?: { delivery?: 'steer' },
+    runOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
     let project = ensureProjectWorkingBranchField(await this.requireProject(projectId));
     const content = text.trim();
@@ -2420,11 +2459,12 @@ export class LocalEngine {
       ? content
       : wrapAgentRunPrompt(content, { baseBranch: base, agentBranch: working });
     const agentId = project.cursor_agent_id;
+    const runMode = runOptions?.mode ?? 'plan';
     let run: CursorRun;
     try {
       run = await this.cursor.createRun(agentId, {
         text: runText,
-        mode: 'plan',
+        mode: runMode,
         delivery: runOptions?.delivery,
       });
     } catch (error) {
@@ -2441,7 +2481,7 @@ export class LocalEngine {
           projectId,
           userMessageId: queued.message_id,
           promptText: runText,
-          mode: 'plan',
+          mode: runMode,
           delivery: runOptions?.delivery,
         });
         throw new CursorAgentBusyError(agentId, error.message, queued);
@@ -2458,6 +2498,7 @@ export class LocalEngine {
       content: transcriptContent,
       run_id: run.id,
       intent,
+      cursor_run_mode: runMode,
     });
     await this.markSubprojectTaskDoing(project, run.id);
     return message;
@@ -2503,7 +2544,11 @@ export class LocalEngine {
       : await this.repo.listTaskMessages(item.taskId!);
     const user = messages.find((message) => message.message_id === item.userMessageId);
     if (user) {
-      await this.repo.saveMessage({ ...user, run_id: run.id });
+      await this.repo.saveMessage({
+        ...user,
+        run_id: run.id,
+        cursor_run_mode: item.mode,
+      });
     }
     if (item.scope === 'task' && item.taskId) {
       const task = await this.repo.getTask(item.taskId);
@@ -2565,6 +2610,14 @@ export class LocalEngine {
     }
   }
 
+  private importFinishedRunsThrottleKey(
+    agentId: string,
+    target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
+  ): string {
+    if (target.scope === 'task') return `${agentId}:task:${target.taskId}`;
+    return `${agentId}:project:${target.projectId}`;
+  }
+
   private async importFinishedRuns(
     agentId: string,
     target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
@@ -2575,9 +2628,10 @@ export class LocalEngine {
     const pendingRun = existing.some((message) => message.role === 'user'
       && message.run_id
       && !existing.some((item) => item.role === 'assistant' && item.run_id === message.run_id));
-    const lastImport = importFinishedRunsLastAt.get(agentId) ?? 0;
+    const throttleKey = this.importFinishedRunsThrottleKey(agentId, target);
+    const lastImport = importFinishedRunsLastAt.get(throttleKey) ?? 0;
     if (!pendingRun && Date.now() - lastImport < IMPORT_FINISHED_RUNS_MIN_MS) return;
-    importFinishedRunsLastAt.set(agentId, Date.now());
+    importFinishedRunsLastAt.set(throttleKey, Date.now());
     const runs = await this.cursor.listRuns(agentId);
     for (const summary of [...runs].reverse()) {
       const run = await this.resolveTerminalRun(agentId, summary);
@@ -3054,7 +3108,8 @@ export class LocalEngine {
     messages: ChatMessage[],
   ): Promise<ProjectTask> {
     if (task.output_type === 'subproject' || !task.cursor_agent_id || !task.latest_run_id) return task;
-    if (task.status === 'DONE' || task.status === 'ABANDONED') return task;
+    if (task.status === 'ABANDONED') return task;
+    if (task.status === 'DONE' && !taskHasUnansweredCursorRun(messages, task)) return task;
     if (task.status === 'DOING' && task.pending_action === 'merge') return task;
     const userRun = messages.some(
       (message) => message.scope === 'task'
@@ -3108,7 +3163,7 @@ export class LocalEngine {
   }
 
   private markTaskDoingOnAgentChat(task: ProjectTask): void {
-    if (task.status === 'DONE' || task.status === 'ABANDONED' || task.status === 'DOING') return;
+    if (task.status === 'ABANDONED' || task.status === 'DOING') return;
     try {
       applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
     } catch {
@@ -3274,6 +3329,7 @@ export class LocalEngine {
       content: userMessage,
       run_id: created.run.id,
       intent: 'chat',
+      cursor_run_mode: launch.mode,
     });
   }
 

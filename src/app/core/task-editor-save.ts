@@ -18,6 +18,7 @@ export interface TaskEditorSaveInput {
   repo_path: string;
   brief: TaskBrief;
   execute_config?: ExecuteTaskConfig;
+  cursor_chat_link?: string;
 }
 
 /** Patch for updateTask; omits initial_prompt when a Cursor agent has already started. */
@@ -36,6 +37,7 @@ export function buildTaskEditorSavePatch(
   sibling_dependencies: string[];
   research_agent_id?: string;
   code_agent_id?: string;
+  cursor_chat_link?: string;
   brief: TaskBrief;
 } {
   const kindFields = fieldsFromTaskEditorKind(input.editor_kind);
@@ -52,6 +54,8 @@ export function buildTaskEditorSavePatch(
     code_agent_id: input.code_agent_id || undefined,
     brief: input.brief,
   };
+  const chatLink = input.cursor_chat_link?.trim();
+  if (chatLink) patch.cursor_chat_link = chatLink;
   if (!task.cursor_agent_id) {
     patch.initial_prompt = input.initial_prompt;
   }
