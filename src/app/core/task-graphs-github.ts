@@ -1,4 +1,5 @@
 import { fetchGithubRepositoryFile } from './discovery-git-import';
+import { sourceBranch } from './git-branch-policy';
 import { requireProjectGithubPat, repoSlugFromProject } from './github-client';
 import { battleplanTaskGraphsGitRelativePath } from './task-graphs-document';
 import type { Project } from './models';
@@ -94,7 +95,8 @@ export async function upsertGithubRepositoryFile(input: {
 }
 
 export function resolveProjectSourceBranch(project: Project, fallback = 'develop'): string {
-  return project.starting_ref?.trim() || fallback;
+  const resolved = sourceBranch(project);
+  return resolved || fallback;
 }
 
 export async function pushTaskGraphsDocumentToSourceBranch(

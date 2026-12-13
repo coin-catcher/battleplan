@@ -1,3 +1,4 @@
+import { sourceBranch } from './git-branch-policy';
 import { projectRepoSlug } from './pending-changes';
 
 export interface GithubAuth {
@@ -121,13 +122,13 @@ export function resolveApprovePullRequestRepo(
 }
 
 export function resolveTaskMergeBase(
-  project: { starting_ref?: string },
+  project: import('./models').Project,
   output?: { merge_base_ref?: string },
   fallback = 'develop',
 ): string {
   const taskBase = output?.merge_base_ref?.trim();
   if (taskBase) return taskBase;
-  return project.starting_ref?.trim() || fallback;
+  return sourceBranch(project) || fallback;
 }
 
 export function parsePullRequestHeadBranch(headRef: string, headRepo: RepoSlug): { repo: RepoSlug; branch: string } {

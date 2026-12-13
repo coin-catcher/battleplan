@@ -5,16 +5,35 @@ import type { TaskBrief } from './task-brief';
 import type { TaskGraphEdge } from './task-graph';
 import { applyGraphEdgesToLegacyFields } from './task-graph';
 import type { TaskNodeKind } from './task-node-kind';
+import { emptyTaskBrief } from './task-brief';
+import {
+  buildTaskGraphsGitFromProject,
+  defaultWorkingBranchName,
+  ensureTaskBriefWorkingBranch,
+  hydrateProjectGitFields,
+} from './git-branch-policy';
 import { battleplanProjectTaskGraphsPath } from './battleplan-storage';
 
 export const TASK_GRAPHS_LOCAL_FILE = 'task_graphs.json';
 export const TASK_GRAPHS_DOCUMENT_VERSION = 1;
+/** Document version when `git` block and brief.git are canonical for branch policy. */
+export const TASK_GRAPHS_GIT_POLICY_VERSION = 2;
+
+/** Project-level git config in task_graphs.json (no PAT). */
+export interface TaskGraphsProjectGit {
+  repository_url?: string;
+  source_branch?: string;
+  target_branch?: string;
+  /** Root project Cursor agent working branch. */
+  project_working_branch?: string;
+}
 
 /** Git-syncable task graph state (no secrets, no chat). */
 export interface TaskGraphsDocument {
   version: number;
   project_id: string;
   updated_at: string;
+  git?: TaskGraphsProjectGit;
   mindmap: {
     project_map_x?: number;
     project_map_y?: number;
@@ -57,12 +76,20 @@ export function battleplanTaskGraphsGitRelativePath(projectId: string): string {
   return battleplanProjectTaskGraphsPath(projectId);
 }
 
-export function buildTaskGraphsDocument(project: Project, tasks: ProjectTask[]): TaskGraphsDocument {
+export function buildTaskGraphsDocument(
+  project: Project,
+  tasks: ProjectTask[],
+  options?: { existingGit?: TaskGraphsProjectGit },
+): TaskGraphsDocument {
   const timestamp = new Date().toISOString();
+  const version = project.task_graphs_format_version && project.task_graphs_format_version >= TASK_GRAPHS_GIT_POLICY_VERSION
+    ? TASK_GRAPHS_GIT_POLICY_VERSION
+    : TASK_GRAPHS_DOCUMENT_VERSION;
   return {
-    version: TASK_GRAPHS_DOCUMENT_VERSION,
+    version,
     project_id: project.project_id,
     updated_at: timestamp,
+    git: buildTaskGraphsGitFromProject(project, options?.existingGit),
     mindmap: {
       project_map_x: project.map_x,
       project_map_y: project.map_y,
@@ -99,7 +126,12 @@ function taskGraphsNodeFromTask(task: ProjectTask): TaskGraphsNodeRecord {
     sibling_dependencies: task.sibling_dependencies?.length ? [...task.sibling_dependencies] : undefined,
     discovery_task_slug: task.discovery_task_slug,
     repo_path: task.repo_path,
-    brief: task.brief ? { ...task.brief } : undefined,
+    brief: task.brief
+      ? {
+        ...task.brief,
+        git: task.brief.git ? { ...task.brief.git } : undefined,
+      }
+      : undefined,
     initial_prompt: task.initial_prompt,
     brainstorming_abandoned: task.brainstorming_abandoned,
   };
@@ -114,13 +146,61 @@ export function stripGraphFieldsFromProject(project: Project): Project {
   delete next.map_x;
   delete next.map_y;
   delete next.mindmap_placement_version;
+  if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_GIT_POLICY_VERSION) {
+    delete next.repo_url;
+    delete next.starting_ref;
+    delete next.release_source_ref;
+    delete next.release_target_ref;
+    delete next.release_version_branch;
+  }
   return next;
+}
+
+export function migrateTaskGraphsDocumentGitPolicy(
+  project: Project,
+  tasks: ProjectTask[],
+  doc: TaskGraphsDocument,
+  options?: { codeOutputBranchByTaskId?: Record<string, string | undefined> },
+): TaskGraphsDocument {
+  const nodeByTask = new Map(doc.nodes.map((node) => [node.task_id, node]));
+  const nodes = tasks.map((task) => {
+    const existing = nodeByTask.get(task.task_id);
+    const withWorking = ensureTaskBriefWorkingBranch(task, project);
+    let brief = existing?.brief
+      ? {
+        ...existing.brief,
+        ...withWorking.brief,
+        git: withWorking.brief?.git ?? existing.brief.git,
+      }
+      : withWorking.brief;
+    const legacyBranch = options?.codeOutputBranchByTaskId?.[task.task_id]?.trim();
+    if (legacyBranch && !brief?.git?.working_branch?.trim()) {
+      const base = brief ?? emptyTaskBrief();
+      brief = { ...base, git: { working_branch: legacyBranch } };
+    }
+    return taskGraphsNodeFromTask({ ...task, brief: brief ?? task.brief });
+  });
+  const withProjectWorking = project.release_version_branch?.trim()
+    || doc.git?.project_working_branch?.trim()
+    || defaultWorkingBranchName({ kind: 'project', project });
+  const projectForGit: Project = {
+    ...project,
+    release_version_branch: withProjectWorking,
+  };
+  return {
+    ...doc,
+    version: TASK_GRAPHS_GIT_POLICY_VERSION,
+    git: buildTaskGraphsGitFromProject(projectForGit, doc.git),
+    nodes,
+    updated_at: new Date().toISOString(),
+  };
 }
 
 export function hydrateProjectFromTaskGraphs(project: Project, doc: TaskGraphsDocument | null): Project {
   if (!doc || doc.project_id !== project.project_id) return project;
+  const withGit = hydrateProjectGitFields(project, doc.git);
   return {
-    ...project,
+    ...withGit,
     map_x: doc.mindmap.project_map_x ?? project.map_x,
     map_y: doc.mindmap.project_map_y ?? project.map_y,
     mindmap_theme: (doc.mindmap.mindmap_theme as Project['mindmap_theme']) ?? project.mindmap_theme,
@@ -148,7 +228,12 @@ export function applyTaskGraphsNodeOverlay(task: ProjectTask, node: TaskGraphsNo
     sibling_dependencies: node.sibling_dependencies ? [...node.sibling_dependencies] : undefined,
     discovery_task_slug: node.discovery_task_slug,
     repo_path: node.repo_path,
-    brief: node.brief ? { ...node.brief } : task.brief,
+    brief: node.brief
+      ? {
+        ...node.brief,
+        git: node.brief.git ? { ...node.brief.git } : undefined,
+      }
+      : task.brief,
     initial_prompt: node.initial_prompt ?? task.initial_prompt,
     brainstorming_abandoned: node.brainstorming_abandoned,
   };
@@ -178,10 +263,26 @@ export function parseTaskGraphsDocument(raw: unknown): TaskGraphsDocument {
   const nodes = Array.isArray(record['nodes'])
     ? (record['nodes'] as TaskGraphsNodeRecord[])
     : [];
+  const gitRaw = record['git'];
+  let git: TaskGraphsProjectGit | undefined;
+  if (gitRaw && typeof gitRaw === 'object' && !Array.isArray(gitRaw)) {
+    const g = gitRaw as Record<string, unknown>;
+    git = {
+      repository_url: typeof g['repository_url'] === 'string' ? g['repository_url'].trim() : undefined,
+      source_branch: typeof g['source_branch'] === 'string' ? g['source_branch'].trim() : undefined,
+      target_branch: typeof g['target_branch'] === 'string' ? g['target_branch'].trim() : undefined,
+      project_working_branch: typeof g['project_working_branch'] === 'string'
+        ? g['project_working_branch'].trim()
+        : undefined,
+    };
+    const empty = !git.repository_url && !git.source_branch && !git.target_branch && !git.project_working_branch;
+    if (empty) git = undefined;
+  }
   return {
     version: typeof record['version'] === 'number' ? record['version'] : TASK_GRAPHS_DOCUMENT_VERSION,
     project_id: projectId,
     updated_at: typeof record['updated_at'] === 'string' ? record['updated_at'] : new Date().toISOString(),
+    git,
     mindmap: typeof record['mindmap'] === 'object' && record['mindmap'] !== null
       ? record['mindmap'] as TaskGraphsDocument['mindmap']
       : {},

@@ -55,6 +55,42 @@ describe('task-graphs-document', () => {
     expect(applied.project.map_x).toBe(10);
   });
 
+  it('round-trips git block and brief.git on nodes', () => {
+    const tasks = [
+      task({
+        task_id: 'a',
+        brief: {
+          goal: 'g',
+          scope: 's',
+          context: 'c',
+          acceptance: 'a',
+          verify: 'v',
+          timebox: 't',
+          forbidden: 'f',
+          report: 'r',
+          standing: 'st',
+          git: { working_branch: 'cursor/work-a' },
+        },
+      }),
+    ];
+    const doc = buildTaskGraphsDocument(
+      project({
+        repo_url: 'https://github.com/o/r',
+        release_source_ref: 'develop',
+        release_target_ref: 'main',
+        release_version_branch: 'cursor/project',
+      }),
+      tasks,
+    );
+    expect(doc.git?.repository_url).toContain('github.com');
+    expect(doc.git?.source_branch).toBe('develop');
+    expect(doc.git?.project_working_branch).toBe('cursor/project');
+    expect(doc.nodes[0]?.brief?.git?.working_branch).toBe('cursor/work-a');
+    const applied = applyTaskGraphsDocument(project(), tasks, doc);
+    expect(applied.project.release_source_ref).toBe('develop');
+    expect(applied.tasks[0]?.brief?.git?.working_branch).toBe('cursor/work-a');
+  });
+
   it('filters scope by graph_id and excludes DONE', () => {
     const tasks = [
       task({ task_id: '1', graph_id: 'g-open', status: 'TODO' }),

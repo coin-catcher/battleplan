@@ -62,6 +62,32 @@ export function isTerminalAgentRunStatus(status?: string): boolean {
   return Boolean(normalized && TERMINAL_AGENT_RUN_STATUSES.has(normalized));
 }
 
+/** Agent is asking the human to choose (grilling); not a workflow-complete turn. */
+export function looksLikeGrillingAwaitingHuman(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (agentDeclaresNoHumanReviewNeeded(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  const grillingHints = [
+    'decisions we need',
+    'need to make first',
+    'which option',
+    'which of these',
+    'please choose',
+    'pick one',
+    'your preference',
+    'clarif',
+    'before i proceed',
+    'before we proceed',
+    'open questions',
+  ];
+  const hasHint = grillingHints.some((hint) => lower.includes(hint));
+  const hasQuestion = trimmed.includes('?');
+  if (hasHint && hasQuestion) return true;
+  if (hasHint && lower.length < 400) return true;
+  return false;
+}
+
 function looksLikeInterimAcknowledgment(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
@@ -106,15 +132,22 @@ export function isWorkflowTerminalAgentReply(content: string, run?: AgentRunText
   const result = run?.result?.trim() ?? '';
   const body = (result || content).trim();
 
-  const runStatus = (run?.status ?? '').trim().toUpperCase();
-  if (isTerminalAgentRunStatus(runStatus)) {
-    return true;
-  }
-
   if (looksLikeInterimAcknowledgment(body)) return false;
+  if (looksLikeGrillingAwaitingHuman(body)) return false;
+
   const branches = run?.git?.branches;
   if (Array.isArray(branches) && branches.length > 0) return true;
-  if (result && !looksLikeInterimAcknowledgment(result)) return true;
+  if (agentDeclaresNoHumanReviewNeeded(body)) return true;
+
+  if (isTerminalAgentRunStatus(run?.status)) {
+    if (result && !looksLikeInterimAcknowledgment(result) && !looksLikeGrillingAwaitingHuman(result)) {
+      return true;
+    }
+    if (body.length >= 160 && !looksLikeGrillingAwaitingHuman(body)) return true;
+    return false;
+  }
+
+  if (result && !looksLikeInterimAcknowledgment(result) && !looksLikeGrillingAwaitingHuman(result)) return true;
   if (body.length >= 160) return true;
   return body.length >= 40 && !looksLikeInterimAcknowledgment(body);
 }

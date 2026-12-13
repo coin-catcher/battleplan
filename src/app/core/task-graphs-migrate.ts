@@ -2,6 +2,9 @@ import type { Project } from './models';
 
 export const TASK_GRAPHS_FORMAT_VERSION = 1;
 
+/** task_graphs.json carries canonical git policy (`git` block + brief.git). */
+export const TASK_GRAPHS_GIT_POLICY_FORMAT_VERSION = 2;
+
 /** Legacy projects stored graph edges and mindmap pins inside project_config.json. */
 export function projectNeedsTaskGraphsFormatUpgrade(
   project: Project,

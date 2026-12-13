@@ -1,4 +1,5 @@
 import { scheduleCursorGetRun } from '../core/cursor-get-run-scheduler';
+import { CursorAgentBusyError, isCursorAgentBusyMessage } from './cursor-agent-busy';
 
 export interface CursorAgent {
   id: string;
@@ -61,7 +62,12 @@ export interface CreateAgentInput {
 export interface CursorClient {
   createAgent(input: CreateAgentInput): Promise<{ agent: CursorAgent; run: CursorRun }>;
   archiveAgent(agentId: string): Promise<void>;
-  createRun(agentId: string, input: { text: string; mode?: 'agent' | 'plan'; apiKey?: string }): Promise<CursorRun>;
+  createRun(agentId: string, input: {
+    text: string;
+    mode?: 'agent' | 'plan';
+    apiKey?: string;
+    delivery?: 'steer';
+  }): Promise<CursorRun>;
   listRuns(agentId: string): Promise<CursorRun[]>;
   getRun(agentId: string, runId: string): Promise<CursorRun>;
   streamRunText(agentId: string, runId: string): Promise<string | undefined>;
@@ -82,6 +88,11 @@ function mapAgent(value: unknown): CursorAgent {
     url: String(record['url'] ?? ''),
     latestRunId: typeof record['latestRunId'] === 'string' ? record['latestRunId'] : undefined,
   };
+}
+
+function extractAgentIdFromPath(path: string): string | undefined {
+  const match = path.match(/\/v1\/agents\/([^/]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 }
 
 function mapRun(value: unknown): CursorRun {
@@ -133,9 +144,15 @@ export class BrowserCursor implements CursorClient {
     await this.request('POST', `/v1/agents/${encodeURIComponent(agentId)}/archive`);
   }
 
-  async createRun(agentId: string, input: { text: string; mode?: 'agent' | 'plan'; apiKey?: string }): Promise<CursorRun> {
+  async createRun(agentId: string, input: {
+    text: string;
+    mode?: 'agent' | 'plan';
+    apiKey?: string;
+    delivery?: 'steer';
+  }): Promise<CursorRun> {
     const body: Record<string, unknown> = { prompt: { text: input.text } };
     if (input.mode) body['mode'] = input.mode;
+    if (input.delivery) body['delivery'] = input.delivery;
     const payload = await this.request<Record<string, unknown>>(
       'POST',
       `/v1/agents/${encodeURIComponent(agentId)}/runs`,
@@ -260,6 +277,10 @@ export class BrowserCursor implements CursorClient {
       const message = typeof record['message'] === 'string' && record['message']
         ? record['message']
         : text || response.statusText;
+      if (response.status === 409 || isCursorAgentBusyMessage(message)) {
+        const agentId = extractAgentIdFromPath(path);
+        throw new CursorAgentBusyError(agentId ?? 'unknown', message);
+      }
       throw new Error(`Cursor API error: ${message}`);
     }
     return parsed as T;
