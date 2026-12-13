@@ -63,8 +63,13 @@ describe('isWorkflowTerminalAgentReply', () => {
     expect(isWorkflowTerminalAgentReply('Done', { git: { branches: [{ branch: 'feat/x' }] } })).toBe(true);
   });
 
-  it('accepts any substantive reply when the run is terminal', () => {
+  it('accepts substantive completion when the run is terminal', () => {
     expect(isWorkflowTerminalAgentReply('Fixed the bug.', { status: 'FINISHED', result: 'Fixed the bug.' })).toBe(true);
-    expect(isWorkflowTerminalAgentReply('Short fix.', { status: 'FINISHED' })).toBe(true);
+    expect(isWorkflowTerminalAgentReply('Short fix.', { status: 'FINISHED', result: 'Short fix.' })).toBe(true);
+  });
+
+  it('rejects grilling prompts even when Cursor marks the run FINISHED', () => {
+    const grilling = 'There are multiple decisions we need to make first: should we use A or B?';
+    expect(isWorkflowTerminalAgentReply(grilling, { status: 'FINISHED', result: grilling })).toBe(false);
   });
 });
