@@ -191,6 +191,86 @@ async function compareBranchesTwoDot(
   };
 }
 
+export class BranchNotSyncedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BranchNotSyncedError';
+  }
+}
+
+export function isBranchNotSyncedError(error: unknown): error is BranchNotSyncedError {
+  return error instanceof BranchNotSyncedError;
+}
+
+export function formatBranchNotSyncedError(input: {
+  headLabel: string;
+  base: string;
+  owner: string;
+  repo: string;
+  behindBy: number;
+}): string {
+  return [
+    `Branch "${input.headLabel}" is ${input.behindBy} commit(s) behind "${input.base}" on ${input.owner}/${input.repo}.`,
+    'Merge the latest base branch into the working branch and push before Approve and merge.',
+    BRANCH_SYNC_AGENT_SENTINEL,
+  ].join(' ');
+}
+
+export const BRANCH_SYNC_AGENT_SENTINEL =
+  'sent the Cursor agent to merge the base branch into the working branch';
+
+export function assessBranchMergeReadiness(measured: {
+  aheadBy: number;
+  behindBy: number;
+}): {
+  aheadBy: number;
+  behindBy: number;
+  diverged: boolean;
+  mergeableWithoutSync: boolean;
+} {
+  return {
+    aheadBy: measured.aheadBy,
+    behindBy: measured.behindBy,
+    diverged: measured.behindBy > 0 && measured.aheadBy > 0,
+    mergeableWithoutSync: measured.behindBy === 0 && measured.aheadBy > 0,
+  };
+}
+
+export function assertHeadReadyForMerge(input: {
+  headLabel: string;
+  base: string;
+  owner: string;
+  repo: string;
+  aheadBy: number;
+  behindBy: number;
+  status?: string;
+  baseTip?: string;
+  headTip?: string;
+}): void {
+  if (input.aheadBy <= 0) {
+    throw new Error(formatBranchAheadError({
+      headLabel: input.headLabel,
+      base: input.base,
+      owner: input.owner,
+      repo: input.repo,
+      aheadBy: input.aheadBy,
+      behindBy: input.behindBy,
+      status: input.status,
+      baseTip: input.baseTip,
+      headTip: input.headTip,
+    }));
+  }
+  if (input.behindBy > 0) {
+    throw new BranchNotSyncedError(formatBranchNotSyncedError({
+      headLabel: input.headLabel,
+      base: input.base,
+      owner: input.owner,
+      repo: input.repo,
+      behindBy: input.behindBy,
+    }));
+  }
+}
+
 export function formatBranchAheadError(input: {
   headLabel: string;
   base: string;
@@ -467,28 +547,26 @@ export async function createPullRequest(input: {
   token: string;
 }): Promise<GithubPullRequestRef> {
   const measured = await measureBranchAhead(input.owner, input.repo, input.base, input.head, input.token);
-  if (measured.aheadBy <= 0) {
-    let baseTip: string | undefined;
-    let headTip: string | undefined;
-    try {
-      baseTip = (await fetchBranchHeadSha(input.owner, input.repo, input.base, input.token)) ?? undefined;
-      const headName = input.head.includes(':') ? input.head.split(':').pop()! : input.head;
-      headTip = (await fetchBranchHeadSha(input.owner, input.repo, headName, input.token)) ?? undefined;
-    } catch {
-      // optional diagnostics
-    }
-    throw new Error(formatBranchAheadError({
-      headLabel: input.head,
-      base: input.base,
-      owner: input.owner,
-      repo: input.repo,
-      aheadBy: measured.aheadBy,
-      behindBy: measured.behindBy,
-      status: measured.status,
-      baseTip,
-      headTip,
-    }));
+  let baseTip: string | undefined;
+  let headTip: string | undefined;
+  try {
+    baseTip = (await fetchBranchHeadSha(input.owner, input.repo, input.base, input.token)) ?? undefined;
+    const headName = input.head.includes(':') ? input.head.split(':').pop()! : input.head;
+    headTip = (await fetchBranchHeadSha(input.owner, input.repo, headName, input.token)) ?? undefined;
+  } catch {
+    // optional diagnostics
   }
+  assertHeadReadyForMerge({
+    headLabel: input.head,
+    base: input.base,
+    owner: input.owner,
+    repo: input.repo,
+    aheadBy: measured.aheadBy,
+    behindBy: measured.behindBy,
+    status: measured.status,
+    baseTip,
+    headTip,
+  });
   const existing = await findOpenPullRequest(input.owner, input.repo, input.head, input.base, input.token);
   if (existing) return existing;
   const data = await githubJson<{ number: number; html_url: string }>(
@@ -525,6 +603,65 @@ function isGithubMergeConflictMessage(status: number | undefined, message: strin
 
 export const MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL = 'sent the Cursor agent instructions to merge the base branch';
 
+async function fetchPullMergeableState(
+  owner: string,
+  repo: string,
+  number: number,
+  token: string,
+): Promise<{ mergeable: boolean | null; mergeable_state?: string }> {
+  const data = await githubJson<{ mergeable?: boolean | null; mergeable_state?: string }>(
+    token,
+    `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
+  );
+  return { mergeable: data.mergeable ?? null, mergeable_state: data.mergeable_state };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Poll until GitHub computes mergeability or timeout. */
+export async function waitForPullMergeable(
+  owner: string,
+  repo: string,
+  number: number,
+  token: string,
+  options?: { attempts?: number; delayMs?: number },
+): Promise<{ mergeable: boolean }> {
+  const attempts = options?.attempts ?? 12;
+  const delayMs = options?.delayMs ?? 500;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const state = await fetchPullMergeableState(owner, repo, number, token);
+    if (state.mergeable === true) return { mergeable: true };
+    if (state.mergeable === false) {
+      const dirty = (state.mergeable_state ?? '').toLowerCase();
+      if (dirty === 'dirty' || dirty === 'conflicting') return { mergeable: false };
+    }
+    if (attempt < attempts - 1) await sleep(delayMs);
+  }
+  const finalState = await fetchPullMergeableState(owner, repo, number, token);
+  if (finalState.mergeable === true) return { mergeable: true };
+  if (finalState.mergeable === false) return { mergeable: false };
+  return { mergeable: true };
+}
+
+export async function updatePullRequestBranch(
+  owner: string,
+  repo: string,
+  number: number,
+  token: string,
+): Promise<void> {
+  await githubJson(
+    token,
+    `https://api.github.com/repos/${owner}/${repo}/pulls/${number}/update-branch`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    },
+  );
+}
+
 export async function mergePullRequest(
   owner: string,
   repo: string,
@@ -542,6 +679,28 @@ export async function mergePullRequest(
   );
 }
 
+export async function mergePullRequestWhenReady(
+  owner: string,
+  repo: string,
+  number: number,
+  token: string,
+): Promise<void> {
+  try {
+    await updatePullRequestBranch(owner, repo, number, token);
+  } catch {
+    // Conflicts or policy may block update-branch; merge attempt still decides.
+  }
+  const ready = await waitForPullMergeable(owner, repo, number, token);
+  if (!ready.mergeable) {
+    const error = new Error(
+      'Pull request has merge conflicts. Resolve them on GitHub or ask the agent to update the branch.',
+    );
+    error.name = 'GithubMergeConflictError';
+    throw error;
+  }
+  await mergePullRequest(owner, repo, number, token);
+}
+
 export async function createAndMergePullRequest(input: {
   owner: string;
   repo: string;
@@ -552,7 +711,7 @@ export async function createAndMergePullRequest(input: {
   token: string;
 }): Promise<{ pull: GithubPullRequestRef; commits: GithubCompareCommit[] }> {
   const pull = await createPullRequest(input);
-  await mergePullRequest(input.owner, input.repo, pull.number, input.token);
+  await mergePullRequestWhenReady(input.owner, input.repo, pull.number, input.token);
   const commits = await listPullCommits(input.owner, input.repo, pull.number, input.token);
   return { pull, commits };
 }

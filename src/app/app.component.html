@@ -618,6 +618,9 @@
               </nav>
               <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
+                @if (planBuildEligible()) {
+                  <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                }
                 @if (projectRootStatus(project) === 'REVIEW') {
                   <button type="button" class="accent" [disabled]="chatActionsLocked()" (click)="approveProjectRelease()">Approve and merge</button>
                 }
@@ -727,7 +730,7 @@
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                    <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
                   </article>
                 } @else {
                   <article class="artifact">
@@ -757,9 +760,6 @@
                 </header>
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
-                  <div class="agent-interaction-actions">
-                    <button type="button" class="primary" [attr.aria-label]="'Approve build and implement plan'" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
-                  </div>
                 } @else if (prompt.questions.length > 0) {
                   <ol class="grilling-questions">
                     @for (q of prompt.questions; track q.id) {
@@ -857,6 +857,9 @@
                   </svg>
                 </button>
                 <div class="task-page-action-group">
+                  @if (planBuildEligible() && taskPageTab() === 'chat') {
+                    <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                  }
                   @if (task.status === 'REVIEW') {
                     <button type="button" class="accent" [disabled]="chatActionsLocked()" (click)="approveTask()">Approve</button>
                   }
@@ -1111,7 +1114,7 @@
                       @if (item.kind === 'message') {
                         <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                           <p class="who">{{ speaker(item.message) }}</p>
-                          <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                          <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
                         </article>
                       } @else {
                         <article class="artifact">
@@ -1142,9 +1145,6 @@
                     </header>
                     @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                       <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
-                      <div class="agent-interaction-actions">
-                        <button type="button" class="primary" [attr.aria-label]="'Approve build and implement plan'" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
-                      </div>
                     } @else if (prompt.questions.length > 0) {
                       <ol class="grilling-questions">
                         @for (q of prompt.questions; track q.id) {
@@ -1409,6 +1409,9 @@
             <div class="chat-editor-chrome">
               <div class="toolbar">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteTask(task)">Delete</button>
+                @if (planBuildEligible()) {
+                  <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                }
                 @if (subproject.cursor_chat_link) {
                   <a class="text-link" [href]="subproject.cursor_chat_link" target="_blank" rel="noopener">Open in Cursor</a>
                 }
@@ -1463,7 +1466,7 @@
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                    <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
                   </article>
                 } @else {
                   <article class="artifact">
@@ -1493,9 +1496,6 @@
                 </header>
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
-                  <div class="agent-interaction-actions">
-                    <button type="button" class="primary" [attr.aria-label]="'Approve build and implement plan'" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
-                  </div>
                 } @else if (prompt.questions.length > 0) {
                   <ol class="grilling-questions">
                     @for (q of prompt.questions; track q.id) {

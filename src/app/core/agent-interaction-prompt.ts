@@ -1,6 +1,5 @@
 import type { ChatArtifact, ChatMessage } from './models';
 import {
-  isSubstantiveAgentResponse,
   isTerminalAgentRunStatus,
   looksLikeGrillingAwaitingHuman,
   type AgentRunTextSource,
@@ -28,6 +27,23 @@ export interface AgentInteractionPrompt {
   artifactName?: string;
 }
 
+export interface PlanBuildEligibility {
+  title: string;
+  planMarkdown: string;
+  assistantMessageId: string;
+  runId?: string;
+  artifactName?: string;
+}
+
+export type AgentInteractionInput = {
+  messages: ChatMessage[];
+  artifacts?: ChatArtifact[];
+  projectId?: string;
+  taskId?: string;
+  taskStatus?: string;
+  latestAgentRun?: AgentRunTextSource;
+};
+
 const Q_BLOCK_RE = /❓\s*\*\*Q(\d+)\**\s*-\s*\*\*([^*\n]+)\*\*:([\s\S]*?)(?=❓\s*\*\*Q\d+|---\s*$|$)/g;
 const RECOMMENDED_RE = /➡️\s*(.+?)(?=\n\n|$)/s;
 
@@ -37,6 +53,11 @@ const PLAN_HEADER_RE = /(^|\n)#+\s*(plan|implementation\s+plan|proposed\s+plan)(
 const PLAN_OVERVIEW_RE = /(^|\n)#+\s*plan\s+overview\b/im;
 const PLAN_READY_RE = /\b(ready to build|approve the plan|proceed with (the )?implementation|start (building|implementing)|switch to agent)\b/i;
 const PLAN_APPROVE_RE = /\b(click|press|select)\s+[`"']?build[`"']?\b|\bapprove\s+(the\s+)?(build|plan)\b/i;
+const PLAN_LINK_IN_TEXT_RE = /artifacts\/plans\/|\.plan\.md(?:\b|$)|\/plans\/|\.cursor\/plans?/i;
+const PLAN_CREATED_RE = /\bcreated (a |the )?plan\b/i;
+
+export const PLAN_ARTIFACT_PATH_RE =
+  /(?:^|\/)plan\.md$|\.plan\.md$|(?:^|\/)plans\/|artifacts\/plans|implementation[-_]?plan|\.cursor\/plans?|build[-_]?spec|BUILD_SPEC/i;
 
 export function parseGrillingQuestions(content: string): GrillingQuestion[] {
   const questions: GrillingQuestion[] = [];
@@ -88,11 +109,21 @@ export function extractPlanOrBuildMarkdown(content: string): string | undefined 
   return extractBuildSpecMarkdown(content) ?? extractCursorPlanMarkdown(content);
 }
 
-function planArtifactFromList(artifacts: ChatArtifact[]): { markdown: string; name: string } | undefined {
+function planArtifactLooksSubstantive(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 120) return false;
+  return /^#|\n#/.test(trimmed);
+}
+
+export function planArtifactFromList(artifacts: ChatArtifact[]): { markdown: string; name: string } | undefined {
   const candidate = artifacts.find((item) => {
     const path = item.path ?? item.name ?? '';
-    return /(?:^|\/)plan\.md$|implementation[-_]?plan|\.cursor\/plan|build[-_]?spec|BUILD_SPEC/i.test(path)
-      && (item.content_type === 'text' || Boolean(item.text));
+    if (!PLAN_ARTIFACT_PATH_RE.test(path)) return false;
+    if (item.content_type !== 'text' && !item.text) return false;
+    const body = item.text?.trim() ?? '';
+    if (!body) return false;
+  if (/\.plan\.md$|(?:^|\/)plans\//i.test(path) || /(?:^|\/)plan\.md$/i.test(path)) return true;
+    return planArtifactLooksSubstantive(body);
   });
   if (!candidate?.text?.trim()) return undefined;
   const name = candidate.name ?? candidate.path ?? 'Plan';
@@ -137,7 +168,7 @@ function userRunModeForAssistant(
   return user?.cursor_run_mode;
 }
 
-function buildAlreadyAcknowledged(
+export function buildAlreadyAcknowledged(
   messages: ChatMessage[],
   assistant: ChatMessage,
   scope: { projectId?: string; taskId?: string },
@@ -148,22 +179,26 @@ function buildAlreadyAcknowledged(
   const tail = scoped.slice(index + 1);
   return tail.some((message) => message.role === 'user' && (
     message.content.includes(AGENT_BUILD_APPROVE_MESSAGE)
+    || message.content.trim().toLowerCase() === CURSOR_EXECUTE_PLAN_USER_MESSAGE.trim().toLowerCase()
+    || /\bbuild the plan\b/i.test(message.content)
     || /\bproceed with the build\b/i.test(message.content)
     || /\bimplement the plan\b/i.test(message.content)
+    || /\bstart building\b/i.test(message.content)
   ));
 }
 
-function planFinishedWithoutGitPush(
+function planRunFinishedWithoutImplementation(
   latestRun: AgentRunTextSource | undefined,
-  content: string,
 ): boolean {
   if (!latestRun) return false;
   const status = normalizeAgentRunStatus(latestRun.status);
   if (!isTerminalAgentRunStatus(status) || status !== 'FINISHED') return false;
   const branches = latestRun.git?.branches;
-  if (Array.isArray(branches) && branches.length > 0) return false;
-  const body = (latestRun.result?.trim() || content.trim());
-  return isSubstantiveAgentResponse(body, latestRun);
+  return !(Array.isArray(branches) && branches.length > 0);
+}
+
+function planLinkCueInText(content: string): boolean {
+  return PLAN_LINK_IN_TEXT_RE.test(content) || PLAN_CREATED_RE.test(content);
 }
 
 function statusAllowsInteraction(
@@ -174,56 +209,111 @@ function statusAllowsInteraction(
   return planOrBuildPrompt;
 }
 
-/**
- * Detect grilling or Cursor plan/build-spec prompts from the latest assistant turn.
- * Shown in Battleplan when the task is awaiting human input (typically REVIEW).
- */
-export function resolveAgentInteractionPrompt(input: {
-  messages: ChatMessage[];
-  artifacts?: ChatArtifact[];
-  projectId?: string;
-  taskId?: string;
-  taskStatus?: string;
-  latestAgentRun?: AgentRunTextSource;
-}): AgentInteractionPrompt | null {
+function resolvePlanEvidence(input: AgentInteractionInput, assistant: ChatMessage): {
+  artifactSpec?: { markdown: string; name: string };
+  inlineSpec?: string;
+  planMarkdown: string;
+  title: string;
+  allowed: boolean;
+} | null {
+  const content = assistant.content;
+  const runResult = input.latestAgentRun?.result?.trim() ?? '';
+  const artifactSpec = input.artifacts ? planArtifactFromList(input.artifacts) : undefined;
+  const inlineSpec = extractPlanOrBuildMarkdown(content) ?? extractPlanOrBuildMarkdown(runResult);
+  const scope = { projectId: input.projectId, taskId: input.taskId };
+  const runMode = userRunModeForAssistant(input.messages, assistant, scope)
+    ?? input.latestAgentRun?.mode;
+  const planHeadersInBody = PLAN_HEADER_RE.test(content)
+    || PLAN_OVERVIEW_RE.test(content)
+    || PLAN_HEADER_RE.test(runResult)
+    || PLAN_OVERVIEW_RE.test(runResult);
+  const planCuesInBody = PLAN_READY_RE.test(content)
+    || PLAN_APPROVE_RE.test(content)
+    || planLinkCueInText(content)
+    || planLinkCueInText(runResult);
+  const planRunEvidence = planRunFinishedWithoutImplementation(input.latestAgentRun)
+    && runMode === 'plan'
+    && (Boolean(artifactSpec) || Boolean(inlineSpec) || planHeadersInBody || planCuesInBody);
+
+  const hasEvidence = Boolean(artifactSpec || inlineSpec || planRunEvidence
+    || (planHeadersInBody && extractPlanOrBuildMarkdown(content))
+    || (planCuesInBody && (artifactSpec || inlineSpec)));
+
+  if (!hasEvidence) return null;
+
+  const title = artifactSpec?.name
+    ?? (inlineSpec && extractCursorPlanMarkdown(content) ? 'Plan' : 'Build spec');
+  const planMarkdown = artifactSpec?.markdown ?? inlineSpec ?? content;
+
+  return {
+    artifactSpec,
+    inlineSpec,
+    planMarkdown,
+    title,
+    allowed: true,
+  };
+}
+
+/** When the UI may show Build and execute plan → agent transition. */
+export function resolvePlanBuildEligibility(input: AgentInteractionInput): PlanBuildEligibility | null {
   const status = input.taskStatus ?? 'REVIEW';
   const scope = { projectId: input.projectId, taskId: input.taskId };
-
   const assistant = latestAssistantForScope(input.messages, scope);
   if (!assistant?.content?.trim()) return null;
   if (buildAlreadyAcknowledged(input.messages, assistant, scope)) return null;
 
-  const content = assistant.content;
-  const artifactSpec = input.artifacts ? planArtifactFromList(input.artifacts) : undefined;
-  const inlineSpec = extractPlanOrBuildMarkdown(content);
-  const runMode = userRunModeForAssistant(input.messages, assistant, scope)
-    ?? input.latestAgentRun?.mode;
-  const runPlanReady = planFinishedWithoutGitPush(input.latestAgentRun, content)
-    && (runMode === 'plan'
-      || PLAN_HEADER_RE.test(content)
-      || PLAN_OVERVIEW_RE.test(content)
-      || PLAN_READY_RE.test(content));
-  const planOrBuild = Boolean(artifactSpec || inlineSpec || runPlanReady);
+  const branches = input.latestAgentRun?.git?.branches;
+  if (Array.isArray(branches) && branches.length > 0) return null;
 
-  if (!statusAllowsInteraction(status, planOrBuild)) return null;
+  const evidence = resolvePlanEvidence(input, assistant);
+  if (!evidence?.allowed) return null;
 
-  if (planOrBuild) {
-    const title = artifactSpec?.name
-      ?? (inlineSpec && extractCursorPlanMarkdown(content) ? 'Plan' : 'Build spec');
+  const questions = parseGrillingQuestions(assistant.content);
+  const grillingOnly = questions.length > 0
+    || looksLikeGrillingAwaitingHuman(assistant.content);
+  const hasPlanMd = Boolean(extractPlanOrBuildMarkdown(evidence.planMarkdown) || evidence.artifactSpec);
+  if (grillingOnly && !hasPlanMd && !evidence.artifactSpec) return null;
+
+  if (!statusAllowsInteraction(status, true)) return null;
+
+  return {
+    title: evidence.title,
+    planMarkdown: evidence.planMarkdown,
+    assistantMessageId: assistant.message_id,
+    runId: assistant.run_id,
+    artifactName: evidence.artifactSpec?.name,
+  };
+}
+
+/**
+ * Detect grilling or Cursor plan/build-spec prompts from the latest assistant turn.
+ * Shown in Battleplan when the task is awaiting human input (typically REVIEW).
+ */
+export function resolveAgentInteractionPrompt(input: AgentInteractionInput): AgentInteractionPrompt | null {
+  const status = input.taskStatus ?? 'REVIEW';
+  const scope = { projectId: input.projectId, taskId: input.taskId };
+  const assistant = latestAssistantForScope(input.messages, scope);
+  if (!assistant?.content?.trim()) return null;
+  if (buildAlreadyAcknowledged(input.messages, assistant, scope)) return null;
+
+  const planBuild = resolvePlanBuildEligibility(input);
+  if (planBuild && statusAllowsInteraction(status, true)) {
     return {
       kind: 'build_spec',
-      messageId: assistant.message_id,
-      runId: assistant.run_id,
-      title,
-      summaryMarkdown: content,
+      messageId: planBuild.assistantMessageId,
+      runId: planBuild.runId,
+      title: planBuild.title,
+      summaryMarkdown: assistant.content,
       questions: [],
-      buildSpecMarkdown: artifactSpec?.markdown ?? inlineSpec ?? content,
-      artifactName: artifactSpec?.name,
+      buildSpecMarkdown: planBuild.planMarkdown,
+      artifactName: planBuild.artifactName,
     };
   }
 
-  const questions = parseGrillingQuestions(content);
-  const isGrilling = questions.length > 0 || looksLikeGrillingAwaitingHuman(content);
+  if (!statusAllowsInteraction(status, false)) return null;
+
+  const questions = parseGrillingQuestions(assistant.content);
+  const isGrilling = questions.length > 0 || looksLikeGrillingAwaitingHuman(assistant.content);
   if (!isGrilling) return null;
 
   return {
@@ -231,7 +321,7 @@ export function resolveAgentInteractionPrompt(input: {
     messageId: assistant.message_id,
     runId: assistant.run_id,
     title: questions.length > 0 ? 'Agent questions' : 'Your input needed',
-    summaryMarkdown: content,
+    summaryMarkdown: assistant.content,
     questions,
   };
 }
@@ -247,5 +337,13 @@ export function formatGrillingReplyAcceptRecommendations(questions: GrillingQues
   return ['My answers:', ...lines].join('\n');
 }
 
+/** Transcript text when the user clicks Build (API uses mode: agent on a follow-up run). */
+export const CURSOR_EXECUTE_PLAN_USER_MESSAGE = 'Approved — implement the plan above.';
+
+/** Steer-only prompt when the agent is busy (API allows prompt + delivery only). */
+export const CURSOR_EXECUTE_PLAN_STEER_MESSAGE =
+  'Approved — stop planning and implement the plan above. Switch to implementation now.';
+
+/** @deprecated Prefer {@link CURSOR_EXECUTE_PLAN_USER_MESSAGE}. */
 export const AGENT_BUILD_APPROVE_MESSAGE =
   'Approved — proceed with the build as specified in the build spec. Implement the plan.';
