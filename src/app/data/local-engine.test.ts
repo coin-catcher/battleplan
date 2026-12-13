@@ -589,7 +589,7 @@ describe('LocalEngine', () => {
     expect(project.graph_orchestration?.transitions.some((row) => row.kind === 'finish')).toBe(true);
   });
 
-  it('executes available child tasks in parallel batches', async () => {
+  it('executeChildren dispatches one child per orchestration advance', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
     let tick = 0;
@@ -618,8 +618,8 @@ describe('LocalEngine', () => {
       initial_prompt: 'Right go',
     });
     const started = await engine.executeChildren('p1', parent.task_id);
-    expect(started.map((task) => task.task_id).sort()).toEqual([left.task_id, right.task_id].sort());
-    expect(client.prompts.length).toBe(2);
+    expect(started.map((task) => task.task_id)).toEqual([left.task_id]);
+    expect(client.prompts.length).toBe(1);
   });
 
   it('allows chat after Start Discovery without Execute', async () => {

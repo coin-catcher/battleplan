@@ -129,6 +129,26 @@ export function isOrchestrationDispatchCandidate(
   return true;
 }
 
+function orchestrationDispatchOrder(a: ProjectTask, b: ProjectTask): number {
+  return (a.order ?? 0) - (b.order ?? 0)
+    || a.title.localeCompare(b.title)
+    || a.task_id.localeCompare(b.task_id);
+}
+
+/** One Cursor agent interaction per orchestration step (play root first when applicable). */
+function pickSingleOrchestrationDispatch(
+  candidates: ProjectTask[],
+  run: GraphOrchestrationRunState,
+): ProjectTask[] {
+  if (candidates.length === 0) return [];
+  if (run.root_task_id && !run.descendants_only) {
+    const root = candidates.find((task) => task.task_id === run.root_task_id);
+    if (root) return [root];
+  }
+  const sorted = [...candidates].sort(orchestrationDispatchOrder);
+  return [sorted[0]!];
+}
+
 export function orchestrationDispatchBatch(
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
@@ -136,11 +156,13 @@ export function orchestrationDispatchBatch(
 ): ProjectTask[] {
   const scope = orchestrationScopeForRun(run, tasks);
   const scopedTasks = tasksInOrchestrationScope(tasks, scope);
+  if (orchestrationScopeInFlight(scopedTasks, run)) return [];
   const ready = scopedTasks.filter(
     (task) => isOrchestrationDispatchCandidate(task, tasks, edges, run)
       && !run.paused_task_ids.includes(task.task_id),
   );
-  return independentBatch(ready, tasks);
+  const batch = independentBatch(ready, tasks);
+  return pickSingleOrchestrationDispatch(batch, run);
 }
 
 export function terminalTaskIds(

@@ -65,6 +65,14 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationDispatchCandidate(a, [a], [], run)).toBe(true);
   });
 
+  it('dispatches at most one ready task per advance (serial Cursor interaction)', () => {
+    const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go', order: 1 });
+    const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([a, b], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
   it('dispatches ready parallel tasks respecting pause list', () => {
     const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go' });
     const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
@@ -73,6 +81,24 @@ describe('graph-orchestration', () => {
     run.paused_task_ids = ['b'];
     const batch = orchestrationDispatchBatch([a, b], edges, run);
     expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
+  it('does not dispatch while a scoped task is in flight with the agent', () => {
+    const doing = task({ task_id: 'a', title: 'A', status: 'DOING', cursor_agent_id: 'agent-1' });
+    const ready = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationDispatchBatch([doing, ready], [], run)).toEqual([]);
+  });
+
+  it('prioritizes the play root task when it is ready to start', () => {
+    const root = task({ task_id: 'root', title: 'Root', initial_prompt: 'go', order: 99 });
+    const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go', order: 0 });
+    const edges: TaskGraphEdge[] = [
+      { edge_id: 't', from_task_id: 'root', to_task_id: 'child', kind: 'tree' },
+    ];
+    const run = newGraphOrchestrationRun('root', 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([root, child], edges, run);
+    expect(batch.map((item) => item.task_id)).toEqual(['root']);
   });
 
   it('finds terminal nodes in scope', () => {
