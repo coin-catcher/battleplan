@@ -124,7 +124,7 @@ import {
   isBrainstormingAbandoned,
 } from './core/brainstorm-session';
 import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
-import { resolveAgentInteractionPrompt } from './core/agent-interaction-prompt';
+import { resolveAgentInteractionPrompt, resolvePlanBuildEligibility } from './core/agent-interaction-prompt';
 
 @Component({
   selector: 'app-root',
@@ -326,6 +326,48 @@ export class AppComponent implements OnInit {
     }
     return null;
   });
+
+  readonly planBuildEligible = computed(() => {
+    const selection = this.store.selection();
+    const messages = this.store.messages();
+    const artifacts = this.store.artifacts();
+    const latestAgentRun = this.store.chatLatestAgentRun();
+    if (selection.kind === 'subproject') {
+      const task = this.store.selectedTask();
+      if (!task?.subproject_id) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        projectId: task.subproject_id,
+        taskStatus: task.status,
+        latestAgentRun,
+      });
+    }
+    if (selection.kind === 'task') {
+      const task = this.store.selectedTask();
+      if (!task) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun,
+      });
+    }
+    if (selection.kind === 'project') {
+      const project = this.store.project();
+      if (!project) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        projectId: project.project_id,
+        taskStatus: project.status ?? 'REVIEW',
+        latestAgentRun,
+      });
+    }
+    return null;
+  });
+
   subprojectInitialPrompt = '';
   outputType: OutputType = 'code';
   taskEditorKind: TaskEditorKind = 'code';
@@ -1370,6 +1412,30 @@ export class AppComponent implements OnInit {
 
   planMarkdown(value: string | undefined): string {
     return prepareMarkdown(value ?? '');
+  }
+
+  chatMessageMarkdown(message: ChatMessage): string {
+    const eligibility = this.planBuildEligible();
+    const prompt = this.agentInteractionPrompt();
+    if (
+      message.role === 'assistant'
+      && eligibility
+      && message.message_id === eligibility.assistantMessageId
+    ) {
+      const content = message.content?.trim() ?? '';
+      const plan = eligibility.planMarkdown.trim();
+      if (plan && (!content || (plan.length > content.length + 40 && !content.includes(plan.slice(0, Math.min(80, plan.length)))))) {
+        return content ? `${content}\n\n---\n\n${plan}` : plan;
+      }
+    }
+    if (message.role === 'assistant' && prompt?.kind === 'build_spec' && message.message_id === prompt.messageId) {
+      const plan = prompt.buildSpecMarkdown?.trim();
+      const content = message.content?.trim() ?? '';
+      if (plan && plan !== content && !content.includes(plan.slice(0, Math.min(80, plan.length)))) {
+        return content ? `${content}\n\n---\n\n${plan}` : plan;
+      }
+    }
+    return message.content ?? '';
   }
 
   otherTasks(): ProjectTask[] {

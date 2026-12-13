@@ -103,7 +103,10 @@ import {
   validateAndRepairGeneratedTasks,
 } from '../core/validate-generated-tasks';
 import { buildTaskForest, reorderTaskIds, type TaskNode } from '../core/task-tree';
-import { MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL } from '../core/github-client';
+import {
+  BRANCH_SYNC_AGENT_SENTINEL,
+  MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+} from '../core/github-client';
 import {
   cloneProjectTask,
   coalesceCachedTaskStatus,
@@ -118,7 +121,8 @@ import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/a
 import { AgentCommunicationsService } from './agent-communications.service';
 import { isCursorAgentBusyError } from '../data/cursor-agent-busy';
 import {
-  AGENT_BUILD_APPROVE_MESSAGE,
+  CURSOR_EXECUTE_PLAN_STEER_MESSAGE,
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   formatGrillingReplyAcceptRecommendations,
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
@@ -1150,13 +1154,27 @@ export class BattleplanStore {
     if (!project) return;
     const projectId = project.project_id;
     await this.run(async () => {
-      const updated = await this.api.approveProjectRelease(projectId);
-      this.projects.update((projects) => projects.map((item) => (
-        item.project_id === updated.project_id ? updated : item
-      )));
-      this.applyConversation(await this.api.listProjectMessages(projectId));
-      this.notice.set('Version branch merged into develop.');
-      await this.refreshPendingChanges();
+      try {
+        const updated = await this.api.approveProjectRelease(projectId);
+        this.projects.update((projects) => projects.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.applyConversation(await this.api.listProjectMessages(projectId));
+        this.notice.set('Version branch merged into develop.');
+        await this.refreshPendingChanges();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Merge failed.';
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+          this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
+          this.agentComms.ensureProjectWatch(projectId);
+        } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId));
+          this.notice.set('Merge conflict — the project agent is resolving it.');
+          this.agentComms.ensureProjectWatch(projectId);
+        }
+        throw error;
+      }
     });
   }
 
@@ -2366,17 +2384,75 @@ export class BattleplanStore {
   }
 
   async approveAgentBuildSpec(): Promise<void> {
-    const steer = this.chatAgentWaitMode() === 'busy';
-    const sendOptions = {
-      mode: 'agent' as const,
-      ...(steer ? { delivery: 'steer' as const } : {}),
-    };
-    const message = AGENT_BUILD_APPROVE_MESSAGE;
-    if (this.selection().kind === 'project') {
-      await this.sendProjectMessage(message, sendOptions);
+    const selection = this.selection().kind;
+    const agentId = selection === 'project'
+      ? this.project()?.cursor_agent_id
+      : selection === 'subproject'
+        ? this.editorProject()?.cursor_agent_id
+        : this.selectedTask()?.cursor_agent_id;
+    const queued = agentId ? this.api.agentHasQueuedCursorRuns(agentId) : false;
+    const steer = this.chatAgentWaitMode() === 'busy' || queued;
+    const steerMessage = CURSOR_EXECUTE_PLAN_STEER_MESSAGE;
+    const buildMessage = CURSOR_EXECUTE_PLAN_USER_MESSAGE;
+    if (steer) {
+      if (selection === 'project') {
+        await this.sendProjectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      if (selection === 'subproject') {
+        await this.sendSubprojectMessage(steerMessage, { delivery: 'steer' });
+        return;
+      }
+      await this.sendTaskMessage(steerMessage, { delivery: 'steer' });
       return;
     }
-    await this.sendTaskMessage(message, sendOptions);
+    if (selection === 'project') {
+      await this.sendProjectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    if (selection === 'subproject') {
+      await this.sendSubprojectMessage(buildMessage, { mode: 'agent' });
+      return;
+    }
+    await this.sendTaskMessage(buildMessage, { mode: 'agent' });
+  }
+
+  private async sendSubprojectMessage(
+    message: string,
+    sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<void> {
+    const editor = this.editorProject();
+    if (!editor) return;
+    const projectId = editor.project_id;
+    let runId: string | undefined;
+    let cursorQueued = false;
+    this.chatAgentWaitMode.set('waiting');
+    await this.run(async () => {
+      try {
+        const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
+        runId = sent.run_id;
+        this.rememberMessage(sent);
+        await this.reloadProjects();
+        this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) {
+          if (error.queuedUserMessage) this.rememberMessage(error.queuedUserMessage);
+          cursorQueued = true;
+          return;
+        }
+        throw error;
+      }
+    });
+    if (cursorQueued) {
+      this.chatAgentWaitMode.set('busy');
+      this.agentComms.ensureProjectWatch(projectId);
+      return;
+    }
+    if (runId && !this.error()) {
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
+    }
   }
 
   async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
@@ -2388,7 +2464,7 @@ export class BattleplanStore {
     await this.sendTaskMessage(message);
   }
 
-  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
+  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
     let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
@@ -2691,7 +2767,13 @@ export class BattleplanStore {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Merge failed.';
-      if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const refreshed = await this.api.listTaskMessages(taskId, { syncAgent: false });
+        this.applyTaskConversation(refreshed);
+        this.continueTaskWatch(taskId);
+        this.agentComms.ensureTaskWatch(taskId);
+        this.notice.set('Working branch is behind the source branch — the task agent is syncing. Retry Approve after the push.');
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         const refreshed = await this.api.listTaskMessages(taskId);
         this.applyTaskConversation(refreshed);
         this.continueTaskWatch(taskId);
