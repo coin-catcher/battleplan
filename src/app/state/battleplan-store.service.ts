@@ -117,6 +117,11 @@ import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/a
 import { AgentCommunicationsService } from './agent-communications.service';
 import { isCursorAgentBusyError } from '../data/cursor-agent-busy';
 import {
+  AGENT_BUILD_APPROVE_MESSAGE,
+  formatGrillingReplyAcceptRecommendations,
+  type GrillingQuestion,
+} from '../core/agent-interaction-prompt';
+import {
   isOrchestrationRunActive,
   orchestrationRunLabel,
   orchestrationScopeForRun,
@@ -1327,7 +1332,7 @@ export class BattleplanStore {
     void this.syncProjectPanelAfterOpen(projectId, generation);
   }
 
-  async sendProjectMessage(message: string): Promise<void> {
+  async sendProjectMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     let runId: string | undefined;
@@ -1335,7 +1340,7 @@ export class BattleplanStore {
     this.chatAgentWaitMode.set('waiting');
     await this.run(async () => {
       try {
-        const sent = await this.api.sendProjectMessage(projectId, message);
+        const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
         runId = sent.run_id;
         this.rememberMessage(sent);
         await this.reloadProjects();
@@ -2347,7 +2352,27 @@ export class BattleplanStore {
     }
   }
 
-  async sendTaskMessage(message: string): Promise<void> {
+  async approveAgentBuildSpec(): Promise<void> {
+    const steer = this.chatAgentWaitMode() === 'busy';
+    const sendOptions = steer ? { delivery: 'steer' as const } : undefined;
+    const message = AGENT_BUILD_APPROVE_MESSAGE;
+    if (this.selection().kind === 'project') {
+      await this.sendProjectMessage(message, sendOptions);
+      return;
+    }
+    await this.sendTaskMessage(message, sendOptions);
+  }
+
+  async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
+    const message = formatGrillingReplyAcceptRecommendations(questions);
+    if (this.selection().kind === 'project') {
+      await this.sendProjectMessage(message);
+      return;
+    }
+    await this.sendTaskMessage(message);
+  }
+
+  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer' }): Promise<void> {
     let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
@@ -2386,7 +2411,7 @@ export class BattleplanStore {
     let cursorQueued = false;
     await this.run(async () => {
       try {
-        const sent = await this.api.sendTaskMessage(taskId, message);
+        const sent = await this.api.sendTaskMessage(taskId, message, sendOptions);
         runId = sent.run_id;
         this.rememberMessage(sent);
       } catch (error) {

@@ -62,7 +62,12 @@ export interface CreateAgentInput {
 export interface CursorClient {
   createAgent(input: CreateAgentInput): Promise<{ agent: CursorAgent; run: CursorRun }>;
   archiveAgent(agentId: string): Promise<void>;
-  createRun(agentId: string, input: { text: string; mode?: 'agent' | 'plan'; apiKey?: string }): Promise<CursorRun>;
+  createRun(agentId: string, input: {
+    text: string;
+    mode?: 'agent' | 'plan';
+    apiKey?: string;
+    delivery?: 'steer';
+  }): Promise<CursorRun>;
   listRuns(agentId: string): Promise<CursorRun[]>;
   getRun(agentId: string, runId: string): Promise<CursorRun>;
   streamRunText(agentId: string, runId: string): Promise<string | undefined>;
@@ -139,9 +144,15 @@ export class BrowserCursor implements CursorClient {
     await this.request('POST', `/v1/agents/${encodeURIComponent(agentId)}/archive`);
   }
 
-  async createRun(agentId: string, input: { text: string; mode?: 'agent' | 'plan'; apiKey?: string }): Promise<CursorRun> {
+  async createRun(agentId: string, input: {
+    text: string;
+    mode?: 'agent' | 'plan';
+    apiKey?: string;
+    delivery?: 'steer';
+  }): Promise<CursorRun> {
     const body: Record<string, unknown> = { prompt: { text: input.text } };
     if (input.mode) body['mode'] = input.mode;
+    if (input.delivery) body['delivery'] = input.delivery;
     const payload = await this.request<Record<string, unknown>>(
       'POST',
       `/v1/agents/${encodeURIComponent(agentId)}/runs`,

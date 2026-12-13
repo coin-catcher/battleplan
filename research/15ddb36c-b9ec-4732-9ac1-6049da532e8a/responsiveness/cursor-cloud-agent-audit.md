@@ -58,7 +58,7 @@ flowchart LR
 Public Cloud Agents API (beta):
 
 - New active status **`WAITING_FOR_BACKGROUND_WORK`** (not in `TERMINAL_RUN` — OK).
-- **One active run per agent**; follow-up without `delivery: "steer"` → **409 agent_busy** — Battleplan does not handle steer/busy yet (can fail `createRun` silently in UI).
+- **One active run per agent**; follow-up without `delivery: "steer"` → **409 agent_busy** — Battleplan queues the user message, shows **Cursor Busy...waiting**, and uses **`delivery: "steer"`** for approve/build follow-ups while busy.
 - Coordinator agents may emit **multiple assistant segments per run** (`turn-ended` / `interaction_update`) — polling + stream per tick is minimum; ideal: long-lived **agent-level stream** (SDK).
 
 ### 5. Duplicate polling (open)
@@ -77,6 +77,7 @@ Public Cloud Agents API (beta):
 | P1 | Handle **409 agent_busy** — queue user message, show **Cursor Busy...waiting** | **Implemented** |
 | P2 | Consolidate foreground watch into AgentService; `chatAgentWaitMode` | **Implemented** |
 | P2 | Subscribe to agent-level SSE for coordinator multi-turn | **Not implemented** |
+| P1 | Surface grilling / build-spec in Battleplan (`agent-interaction-prompt`, Approve build) | **Implemented** |
 | P3 | Provider matrix doc (Cursor shipped, others via same AgentService API) | Research pending |
 
 ---

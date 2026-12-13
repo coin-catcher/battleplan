@@ -301,6 +301,7 @@ type QueuedCursorRun = {
   promptText: string;
   mode: 'agent' | 'plan';
   apiKey?: string;
+  delivery?: 'steer';
 };
 
 export class LocalEngine {
@@ -1465,7 +1466,11 @@ export class LocalEngine {
     });
   }
 
-  async sendProjectMessage(projectId: string, message: string): Promise<ChatMessage> {
+  async sendProjectMessage(
+    projectId: string,
+    message: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
     const project = await this.requireProject(projectId);
     const content = message.trim();
     if (!content) throw new Error('message is required.');
@@ -1473,7 +1478,7 @@ export class LocalEngine {
       throw new Error('Execute the subproject with its Initial Prompt before sending chat messages.');
     }
     await this.markProjectDoingOnAgentChat(project);
-    return this.dispatchProject(projectId, content, 'chat');
+    return this.dispatchProject(projectId, content, 'chat', content, options);
   }
 
   generateTasks(projectId: string): Promise<ChatMessage> {
@@ -1940,7 +1945,11 @@ export class LocalEngine {
     });
   }
 
-  async sendTaskMessage(taskId: string, text: string): Promise<ChatMessage> {
+  async sendTaskMessage(
+    taskId: string,
+    text: string,
+    options?: { delivery?: 'steer' },
+  ): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
     const feedback = text.trim();
     if (!feedback) throw new Error('message is required.');
@@ -1991,6 +2000,7 @@ export class LocalEngine {
         text: promptText,
         mode: 'agent',
         apiKey: launch.apiKey,
+        delivery: options?.delivery,
       });
       if (codeAgent) await this.bumpAgentUsage(active.project_id, codeAgent.agent_id);
       active.latest_run_id = run.id;
@@ -2023,6 +2033,7 @@ export class LocalEngine {
           promptText,
           mode: 'agent',
           apiKey: launch.apiKey,
+          delivery: options?.delivery,
         });
         throw new CursorAgentBusyError(agentId, error.message, queued);
       }
@@ -2400,6 +2411,7 @@ export class LocalEngine {
     text: string,
     intent: ChatMessage['intent'],
     transcriptContent = text.trim(),
+    runOptions?: { delivery?: 'steer' },
   ): Promise<ChatMessage> {
     const project = await this.requireProject(projectId);
     const content = text.trim();
@@ -2410,7 +2422,11 @@ export class LocalEngine {
     const agentId = project.cursor_agent_id;
     let run: CursorRun;
     try {
-      run = await this.cursor.createRun(agentId, { text: content, mode: 'plan' });
+      run = await this.cursor.createRun(agentId, {
+        text: content,
+        mode: 'plan',
+        delivery: runOptions?.delivery,
+      });
     } catch (error) {
       if (isCursorAgentBusyError(error)) {
         const queued = await this.record({
@@ -2426,6 +2442,7 @@ export class LocalEngine {
           userMessageId: queued.message_id,
           promptText: content,
           mode: 'plan',
+          delivery: runOptions?.delivery,
         });
         throw new CursorAgentBusyError(agentId, error.message, queued);
       }
@@ -2463,6 +2480,7 @@ export class LocalEngine {
           text: item.promptText,
           mode: item.mode,
           apiKey: item.apiKey,
+          delivery: item.delivery,
         });
         queue.shift();
         await this.applyQueuedRunDelivery(item, run);
