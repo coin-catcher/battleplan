@@ -550,7 +550,7 @@ export class BattleplanStore {
       'Human context: run a scoped gap audit. Search graphs for context; amend only the writable list.',
       `Search graph_id: ${searchGraphIds.join(', ')}`,
       `Amend graph_id: ${amendGraphIds.join(', ')}`,
-      `Source branch: ${sourceBranch}`,
+      `Source branch: ${srcBranch}`,
     ].join(' ');
     await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
     if (!this.error()) {
@@ -667,6 +667,7 @@ export class BattleplanStore {
   private orchestrationRefreshGeneration = 0;
   private readonly tabSnapshots = new Map<string, ProjectTabSnapshot>();
   private readonly taskChatCache = new Map<string, { messages: ChatMessage[]; artifacts: ChatArtifact[]; task: ProjectTask }>();
+  private readonly projectChatCache = new Map<string, { messages: ChatMessage[]; artifacts: ChatArtifact[] }>();
   async loadProjects(): Promise<ProjectTabRestore | null> {
     let restored: ProjectTabRestore | null = null;
     await this.run(async () => {
@@ -778,6 +779,7 @@ export class BattleplanStore {
     for (const task of this.tasks()) {
       if (task.project_id === closingId) this.taskChatCache.delete(task.task_id);
     }
+    this.projectChatCache.delete(closingId);
     const tabs = this.openTabs();
     const closedIndex = tabs.indexOf(closingId);
     const remaining = tabs.filter((projectId) => projectId !== closingId);
@@ -1328,17 +1330,16 @@ export class BattleplanStore {
   async openProjectChat(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
-    this.stopWatch();
     this.selection.set({ kind: 'project' });
     const generation = ++this.panelRefreshGeneration;
-    try {
-      const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
-      if (generation !== this.panelRefreshGeneration) return;
-      this.applyConversation(page);
-      await this.refreshPendingChanges();
-    } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Could not load project chat.');
+    this.beginMindmapPanelNavigation();
+    const cached = this.projectChatCache.get(projectId);
+    if (cached) {
+      this.applyPanelChatTranscript(cached.messages, cached.artifacts);
+    } else {
+      this.clearPanelChatTranscript();
     }
+    void this.loadProjectPanelChatInitial(projectId, generation);
     void this.syncProjectPanelAfterOpen(projectId, generation);
   }
 
@@ -1921,36 +1922,22 @@ export class BattleplanStore {
   }
 
   async openTask(taskId: string): Promise<void> {
-    this.stopWatch();
     this.error.set(null);
     const existing = this.tasks().find((item) => item.task_id === taskId);
     const kind = existing?.output_type === 'subproject' ? 'subproject' : 'task';
     this.selection.set({ kind, taskId });
     this.hydrateDiscoverySessionFromProject(taskId);
     const generation = ++this.panelRefreshGeneration;
+    this.beginMindmapPanelNavigation();
     const cached = this.taskChatCache.get(taskId);
     if (cached) {
-      this.messages.set(cached.messages);
-      this.artifacts.set(cached.artifacts);
+      this.applyPanelChatTranscript(cached.messages, cached.artifacts);
       this.applyCachedTaskSnapshot(taskId, cached.task);
+      const live = this.tasks().find((item) => item.task_id === taskId) ?? cached.task;
+      this.syncChatAgentWaitForTask(live, cached.messages);
     } else {
-      try {
-        if (kind === 'subproject' && existing?.subproject_id) {
-          const page = await this.api.listProjectMessages(existing.subproject_id, { syncAgent: false });
-          if (generation !== this.panelRefreshGeneration) return;
-          this.cacheSubprojectTaskChat(taskId, page, existing);
-          this.applyConversation(page);
-        } else {
-          const result = await this.api.listTaskMessages(taskId, { syncAgent: false });
-          if (generation !== this.panelRefreshGeneration) return;
-          this.applyTaskConversation(result);
-        }
-      } catch (error) {
-        this.setTaskPanelError(taskId, {
-          message: error instanceof Error ? error.message : 'Could not load task chat.',
-          connectionFailed: true,
-        });
-      }
+      this.clearPanelChatTranscript();
+      void this.loadTaskPanelChatInitial(taskId, kind, existing, generation);
     }
     void this.syncTaskPanelAfterOpen(taskId, kind, existing, generation);
   }
@@ -2605,6 +2592,46 @@ export class BattleplanStore {
     );
   }
 
+  private async loadProjectPanelChatInitial(projectId: string, generation: number): Promise<void> {
+    try {
+      const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
+      if (generation !== this.panelRefreshGeneration) return;
+      this.applyConversation(page);
+      await this.refreshPendingChanges();
+    } catch (error) {
+      if (generation === this.panelRefreshGeneration) {
+        this.error.set(error instanceof Error ? error.message : 'Could not load project chat.');
+      }
+    }
+  }
+
+  private async loadTaskPanelChatInitial(
+    taskId: string,
+    kind: 'task' | 'subproject',
+    existing: ProjectTask | undefined,
+    generation: number,
+  ): Promise<void> {
+    try {
+      if (kind === 'subproject' && existing?.subproject_id) {
+        const page = await this.api.listProjectMessages(existing.subproject_id, { syncAgent: false });
+        if (generation !== this.panelRefreshGeneration) return;
+        this.cacheSubprojectTaskChat(taskId, page, existing);
+        this.applyConversation(page);
+        return;
+      }
+      const result = await this.api.listTaskMessages(taskId, { syncAgent: false });
+      if (generation !== this.panelRefreshGeneration) return;
+      this.applyTaskConversation(result);
+    } catch (error) {
+      if (generation === this.panelRefreshGeneration) {
+        this.setTaskPanelError(taskId, {
+          message: error instanceof Error ? error.message : 'Could not load task chat.',
+          connectionFailed: true,
+        });
+      }
+    }
+  }
+
   private async syncTaskPanelAfterOpen(
     taskId: string,
     kind: 'task' | 'subproject',
@@ -2795,6 +2822,25 @@ export class BattleplanStore {
     this.chatAgentWaitMode.set('idle');
   }
 
+  private beginMindmapPanelNavigation(): void {
+    this.stopWatch();
+    this.chatAgentSyncing.set(true);
+  }
+
+  private clearPanelChatTranscript(): void {
+    this.messages.set([]);
+    this.artifacts.set([]);
+  }
+
+  private applyPanelChatTranscript(messages: ChatMessage[], artifacts: ChatArtifact[]): void {
+    this.messages.set(messages);
+    this.artifacts.set(artifacts);
+  }
+
+  private rememberProjectChatCache(projectId: string, messages: ChatMessage[], artifacts: ChatArtifact[]): void {
+    this.projectChatCache.set(projectId, { messages, artifacts });
+  }
+
   private applyConversation(page: ConversationPage): void {
     this.messages.set(page.messages);
     this.artifacts.set(page.artifacts ?? []);
@@ -2802,6 +2848,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project!.project_id ? page.project! : item
       )));
+      const selection = this.selection();
+      if (selection.kind === 'project' && page.project.project_id === this.projectId()) {
+        this.rememberProjectChatCache(page.project.project_id, page.messages, page.artifacts ?? []);
+      }
     }
   }
 

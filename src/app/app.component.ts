@@ -411,6 +411,7 @@ export class AppComponent implements OnInit {
   private chatTranscriptScrollObserver: ResizeObserver | undefined;
   private chatTranscriptScrollTimer: ReturnType<typeof setTimeout> | undefined;
   private lastChatPanelScrollKey = '';
+  private lastChatDraftPanelKey = '';
   private chatScrollSignature = '';
   private readonly onMapWheelCapture = (event: WheelEvent): void => {
     this.onMapWheel(event);
@@ -532,9 +533,17 @@ export class AppComponent implements OnInit {
     });
 
     effect(() => {
+      const key = this.chatPanelScrollKey();
+      if (key && key !== this.lastChatDraftPanelKey) {
+        this.lastChatDraftPanelKey = key;
+        this.chatDraft = '';
+      }
+    });
+
+    effect(() => {
       const selection = this.store.selection();
       const task = this.store.selectedTask();
-      if (selection.kind !== 'task' || !task) {
+      if ((selection.kind !== 'task' && selection.kind !== 'subproject') || !task) {
         this.boundTaskFormId = '';
         return;
       }
