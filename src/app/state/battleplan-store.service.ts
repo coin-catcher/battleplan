@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
+import { ProjectService } from './project.service';
 import type {
   AgentKind,
   AgentOptionValue,
@@ -169,6 +170,7 @@ export class BattleplanStore {
   private readonly api = inject(BattleplanApi);
   private readonly preferences = inject(AppPreferences);
   private readonly agentComms = inject(AgentCommunicationsService);
+  readonly projectService = inject(ProjectService);
 
   constructor() {
     this.agentComms.attachBridge({
@@ -751,6 +753,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.ensureActive(projectId);
       this.restoreWorkspace(projectId, cached);
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -834,6 +837,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.setActive(projectId);
       this.selection.set({ kind: 'project' });
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -892,9 +896,14 @@ export class BattleplanStore {
 
   async refreshPendingChanges(): Promise<void> {
     const projectId = this.projectId();
-    const project = this.project();
-    if (!projectId || !project) return;
-    if (!project.repo_url?.trim()) {
+    if (!projectId) return;
+    try {
+      await this.projectService.ensureActive(projectId);
+    } catch {
+      this.setPendingChangesForProject(projectId, []);
+      return;
+    }
+    if (!this.projectService.hasRepository(projectId)) {
       this.setPendingChangesForProject(projectId, []);
       return;
     }
@@ -1087,8 +1096,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === updated.project_id ? updated : item
       )));
+      this.syncProjectContext(updated);
     });
     if (this.error()) return;
+    await this.projectService.reload(projectId);
     await this.refreshPendingChanges();
   }
 
@@ -1944,6 +1955,8 @@ export class BattleplanStore {
   async openTask(taskId: string): Promise<void> {
     this.stopWatch();
     this.error.set(null);
+    const rootProjectId = this.projectId();
+    if (rootProjectId) void this.projectService.ensureActive(rootProjectId);
     const existing = this.tasks().find((item) => item.task_id === taskId);
     const kind = existing?.output_type === 'subproject' ? 'subproject' : 'task';
     this.selection.set({ kind, taskId });
@@ -2894,6 +2907,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project!.project_id ? page.project! : item
       )));
+      const rootId = this.projectId();
+      if (rootId && page.project.project_id === rootId) {
+        this.syncProjectContext(page.project);
+      }
     }
   }
 
@@ -2976,6 +2993,14 @@ export class BattleplanStore {
 
   private async reloadProjects(): Promise<void> {
     this.projects.set(await this.api.listProjects());
+    const projectId = this.projectId();
+    if (projectId) {
+      try {
+        await this.projectService.reload(projectId);
+      } catch {
+        // keep existing project context cache
+      }
+    }
   }
 
   /** When a project is loaded (cold open or restored tab), re-sync orchestration and agent watches. */
@@ -3000,6 +3025,11 @@ export class BattleplanStore {
     this.projects.update((items) => items.map((item) => (
       item.project_id === project.project_id ? project : item
     )));
+    this.syncProjectContext(project);
+  }
+
+  private syncProjectContext(project: Project): void {
+    this.projectService.patchProject(project);
   }
 
   private ensureOrchestrationWatches(project: Project): void {

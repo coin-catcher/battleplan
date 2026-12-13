@@ -5,6 +5,7 @@ import {
   buildPendingChangesFromCommits,
   parseMergePullNumber,
   pendingChangesFromSourceTargetCompare,
+  projectRepoSlug,
   releaseSourceBranch,
   releaseTargetBranch,
 } from './pending-changes';
@@ -35,6 +36,14 @@ describe('pending changes', () => {
       starting_ref: 'feature/x',
     })).toBe('release');
     expect(releaseTargetBranch({ ...project, release_target_ref: 'production' })).toBe('production');
+  });
+
+  it('resolves repo slug from task_graphs git when project row has no repo_url', () => {
+    const stripped = { ...project, repo_url: undefined };
+    expect(projectRepoSlug(stripped)).toBeNull();
+    expect(projectRepoSlug(stripped, {
+      repository_url: 'https://github.com/coin-catcher/battleplan',
+    })).toEqual({ owner: 'coin-catcher', repo: 'battleplan' });
   });
 
   it('parses merge commit messages for pull numbers', () => {

@@ -231,6 +231,10 @@ export class BattleplanApi {
     return this.engine.listProjectMessages(projectId, options);
   }
 
+  getProjectContext(projectId: string): Promise<import('../core/project-context').ProjectContextBundle> {
+    return this.engine.getProjectContext(projectId);
+  }
+
   listPendingChanges(projectId: string): Promise<PendingChange[]> {
     return this.engine.listPendingChanges(projectId);
   }

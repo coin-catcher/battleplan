@@ -1,4 +1,8 @@
-import { sourceBranch as resolveSourceBranch, targetBranch as resolveTargetBranch } from './git-branch-policy';
+import {
+  repositoryUrl,
+  sourceBranch as resolveSourceBranch,
+  targetBranch as resolveTargetBranch,
+} from './git-branch-policy';
 import type { TaskGraphsProjectGit } from './task-graphs-document';
 import type { PendingChange, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from './models';
 
@@ -164,7 +168,7 @@ export async function pendingChangesFromSourceTargetCompare(input: {
   ) => Promise<CompareCommit[]>;
   loadPull: (owner: string, repo: string, number: number) => Promise<GithubPullRequest | null>;
 }): Promise<PendingChange[]> {
-  const slug = projectRepoSlug(input.project);
+  const slug = projectRepoSlug(input.project, input.docGit);
   if (!slug) return [];
   const source = resolveSourceBranch(input.project, input.docGit);
   const target = resolveTargetBranch(input.project, input.docGit);
@@ -183,8 +187,11 @@ export async function pendingChangesFromSourceTargetCompare(input: {
   });
 }
 
-export function projectRepoSlug(project: Project): { owner: string; repo: string } | null {
-  const url = project.repo_url?.trim();
+export function projectRepoSlug(
+  project: Project,
+  docGit?: import('./task-graphs-document').TaskGraphsProjectGit | null,
+): { owner: string; repo: string } | null {
+  const url = repositoryUrl(project, docGit).trim();
   if (!url) return null;
   const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
   const match = normalized.match(/github\.com\/([^/]+)\/([^/]+)/i);
