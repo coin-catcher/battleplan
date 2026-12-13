@@ -1176,12 +1176,16 @@ export class AppComponent implements OnInit {
 
   pendingSourceBranchName(): string {
     const project = this.store.project();
-    return project ? releaseSourceBranch(project) : '';
+    return project ? sourceBranch(project) : '';
   }
 
   pendingTargetBranchName(): string {
     const project = this.store.project();
-    return project ? releaseTargetBranch(project) : '';
+    return project ? targetBranch(project) : '';
+  }
+
+  refreshPendingChangesFromGit(): void {
+    void this.store.refreshPendingChanges();
   }
 
   pendingChangesEmptyLabel(): string {

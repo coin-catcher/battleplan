@@ -245,6 +245,14 @@ export class BattleplanApi {
     return this.engine.savePendingChanges(projectId, changes);
   }
 
+  recomputePendingChanges(projectId: string, context?: {
+    tasks: ProjectTask[];
+    codeOutputs: Record<string, TaskCodeOutput | null>;
+    researchOutputs: Record<string, TaskResearchOutput | null>;
+  }): Promise<PendingChange[]> {
+    return this.engine.recomputePendingChanges(projectId, context);
+  }
+
   syncPendingChanges(projectId: string, input: {
     tasks: ProjectTask[];
     codeOutputs: Record<string, TaskCodeOutput | null>;

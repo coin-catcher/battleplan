@@ -1,4 +1,5 @@
 import { sourceBranch as resolveSourceBranch, targetBranch as resolveTargetBranch } from './git-branch-policy';
+import type { TaskGraphsProjectGit } from './task-graphs-document';
 import type { PendingChange, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from './models';
 
 export const DEFAULT_MAIN_BRANCH = 'main';
@@ -144,6 +145,42 @@ export async function buildPendingChangesFromCommits(input: {
   }
 
   return next.sort((left, right) => right.merged_to_develop_at?.localeCompare(left.merged_to_develop_at ?? '') ?? 0);
+}
+
+/** Full Source-vs-Target compare: commits on Source not reachable from Target. */
+export async function pendingChangesFromSourceTargetCompare(input: {
+  project: Project;
+  docGit?: TaskGraphsProjectGit | null;
+  tasks: ProjectTask[];
+  codeOutputs: Record<string, TaskCodeOutput | null>;
+  researchOutputs: Record<string, TaskResearchOutput | null>;
+  token?: string;
+  fetchCommits?: (
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+    token?: string,
+  ) => Promise<CompareCommit[]>;
+  loadPull: (owner: string, repo: string, number: number) => Promise<GithubPullRequest | null>;
+}): Promise<PendingChange[]> {
+  const slug = projectRepoSlug(input.project);
+  if (!slug) return [];
+  const source = resolveSourceBranch(input.project, input.docGit);
+  const target = resolveTargetBranch(input.project, input.docGit);
+  const { owner, repo } = slug;
+  const fetchCommits = input.fetchCommits;
+  if (!fetchCommits) return [];
+  const commits = await fetchCommits(owner, repo, target, source, input.token);
+  return buildPendingChangesFromCommits({
+    owner,
+    repo,
+    commits,
+    tasks: input.tasks,
+    codeOutputs: input.codeOutputs,
+    researchOutputs: input.researchOutputs,
+    loadPull: (number) => input.loadPull(owner, repo, number),
+  });
 }
 
 export function projectRepoSlug(project: Project): { owner: string; repo: string } | null {

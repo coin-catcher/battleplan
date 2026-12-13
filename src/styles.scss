@@ -713,6 +713,12 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   margin: 0;
   font-size: 0.95rem;
 }
+.pending-changes-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 .pending-changes-filters {
   display: flex;
   align-items: flex-end;

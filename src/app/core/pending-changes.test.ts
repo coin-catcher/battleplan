@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from './models';
+import { fetchCommitsAheadOfBase } from './github-client';
 import {
   buildPendingChangesFromCommits,
   parseMergePullNumber,
+  pendingChangesFromSourceTargetCompare,
   releaseSourceBranch,
   releaseTargetBranch,
 } from './pending-changes';
@@ -64,6 +66,33 @@ describe('pending changes', () => {
     expect(rows[0]?.change_id).toBe('abc123');
     expect(rows[0]?.task_title).toBe('Fix pending changes sync');
     expect(rows[0]?.summary).toContain('Fix pending changes sync');
+  });
+
+  it('lists commits on source branch not on target via GitHub compare', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/compare/main...develop')) {
+        return new Response(JSON.stringify({
+          ahead_by: 1,
+          total_commits: 1,
+          commits: [{
+            sha: 'def456',
+            commit: { message: 'feat: on develop only' },
+          }],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const rows = await pendingChangesFromSourceTargetCompare({
+      project,
+      tasks: [],
+      codeOutputs: {},
+      researchOutputs: {},
+      fetchCommits: fetchCommitsAheadOfBase,
+      loadPull: async () => null,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.change_id).toBe('def456');
   });
 
   it('returns no rows when compare commits are empty', async () => {
