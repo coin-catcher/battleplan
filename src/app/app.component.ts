@@ -525,15 +525,16 @@ export class AppComponent implements OnInit {
     });
 
     effect(() => {
-      const project = this.store.project();
-      const projectId = project?.project_id ?? '';
-      const repo = project?.repo_url?.trim() ?? '';
+      const projectId = this.store.projectId();
+      this.store.projectService.active();
+      const ctx = projectId ? this.store.projectService.context(projectId) : null;
+      const repo = ctx?.policy.repository_url?.trim() ?? '';
+      const source = ctx ? sourceBranch(ctx.project, ctx.docGit) : '';
+      const target = ctx ? targetBranch(ctx.project, ctx.docGit) : '';
+      const project = ctx?.project;
       const canList = Boolean(projectId && repo);
       if (project) {
-        this.pendingBranchOptions = this.ensureBranchInList(this.pendingBranchOptions, [
-          releaseSourceBranch(project),
-          releaseTargetBranch(project),
-        ]);
+        this.pendingBranchOptions = this.ensureBranchInList(this.pendingBranchOptions, [source, target]);
       }
       if (!canList) {
         this.pendingBranchesLoading = false;
@@ -541,30 +542,19 @@ export class AppComponent implements OnInit {
         if (!projectId) this.pendingBranchOptions = [];
         return;
       }
-      const loadSignature = `${projectId}:${repo}:${project?.release_source_ref ?? ''}:${project?.release_target_ref ?? ''}:${project?.github_pat ?? ''}`;
+      const loadSignature = `${projectId}:${repo}:${source}:${target}:${project?.github_pat ?? ''}`;
       if (loadSignature === this.pendingBranchesLoadSignature) return;
       this.pendingBranchesLoadSignature = loadSignature;
       this.pendingBranchOptions = [];
-      const loadId = projectId;
       this.pendingBranchesLoading = true;
-      void this.store.loadReleaseBranchOptions(loadId)
+      void this.store.loadReleaseBranchOptions(projectId!)
         .then((branches) => {
           if (this.pendingBranchesLoadSignature !== loadSignature) return;
-          const current = this.store.project();
-          if (!current) return;
-          this.pendingBranchOptions = this.ensureBranchInList(branches, [
-            releaseSourceBranch(current),
-            releaseTargetBranch(current),
-          ]);
+          this.pendingBranchOptions = this.ensureBranchInList(branches, [source, target]);
         })
         .catch(() => {
           if (this.pendingBranchesLoadSignature !== loadSignature) return;
-          const current = this.store.project();
-          if (!current) return;
-          this.pendingBranchOptions = this.ensureBranchInList([], [
-            releaseSourceBranch(current),
-            releaseTargetBranch(current),
-          ]);
+          this.pendingBranchOptions = this.ensureBranchInList([], [source, target]);
         })
         .finally(() => {
           if (this.pendingBranchesLoadSignature === loadSignature) this.pendingBranchesLoading = false;
@@ -1272,17 +1262,16 @@ export class AppComponent implements OnInit {
   }
 
   canConfigurePendingBranches(): boolean {
-    return Boolean(this.store.project()?.repo_url?.trim());
+    const projectId = this.store.projectId();
+    return projectId ? this.store.projectService.hasRepository(projectId) : false;
   }
 
   pendingSourceBranchName(): string {
-    const project = this.store.project();
-    return project ? sourceBranch(project) : '';
+    return this.store.projectService.sourceBranch();
   }
 
   pendingTargetBranchName(): string {
-    const project = this.store.project();
-    return project ? targetBranch(project) : '';
+    return this.store.projectService.targetBranch();
   }
 
   refreshPendingChangesFromGit(): void {

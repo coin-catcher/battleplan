@@ -68,6 +68,7 @@ import {
   repoSlugFromProject,
   type RepoSlug,
 } from '../core/github-client';
+import { buildProjectContextBundle, type ProjectContextBundle } from '../core/project-context';
 import { TASK_STATUSES } from '../core/models';
 import { battleplanTaskRepoPath } from '../core/battleplan-storage';
 import { expectedDiscoveryRepoPath } from '../core/discovery-task-schema';
@@ -1534,6 +1535,12 @@ export class LocalEngine {
     return this.repo.listPendingChanges(projectId);
   }
 
+  async getProjectContext(projectId: string): Promise<ProjectContextBundle> {
+    const project = await this.requireProject(projectId);
+    const doc = await this.repo.readTaskGraphsDocument(projectId);
+    return buildProjectContextBundle(project, doc);
+  }
+
   listProjectAgents(projectId: string): Promise<ProjectAgent[]> {
     return this.repo.listProjectAgents(projectId);
   }
@@ -1552,7 +1559,9 @@ export class LocalEngine {
     researchOutputs: Record<string, TaskResearchOutput | null>;
   }): Promise<PendingChange[]> {
     const project = await this.requireProject(projectId);
-    const slug = projectRepoSlug(project);
+    const doc = await this.repo.readTaskGraphsDocument(projectId);
+    const docGit = doc?.git ?? null;
+    const slug = projectRepoSlug(project, docGit);
     if (!slug) {
       await this.repo.savePendingChanges(projectId, []);
       return [];
@@ -1572,11 +1581,10 @@ export class LocalEngine {
         }
       }));
     }
-    const doc = await this.repo.readTaskGraphsDocument(projectId);
     const token = project.github_pat?.trim();
     const rows = await pendingChangesFromSourceTargetCompare({
       project,
-      docGit: doc?.git ?? null,
+      docGit,
       tasks,
       codeOutputs: codeOutputs ?? {},
       researchOutputs: researchOutputs ?? {},
