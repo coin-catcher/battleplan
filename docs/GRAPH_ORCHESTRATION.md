@@ -27,8 +27,15 @@ Battleplan persists an orchestration run on each `Project` as `graph_orchestrati
 
 Agent polling stays in **AgentService** (`AgentCommunicationsService`, `ensureTaskWatch` / `syncTaskWatches`); orchestration does not call `registerPendingReply` or poll Cursor directly. Cursor `get_agent_run` calls are queued globally (spacing + dedupe) and background poll intervals increase when many tasks are in flight, to stay under API rate limits.
 
+## Diagnostic trace
+
+While a project is open, `LocalEngine` appends an in-memory ring buffer (`graph-orchestration-trace.ts`, up to 800 entries per project) for orchestration debugging: function enter/exit/handoff, executable task selection, dispatch errors, Cursor `createAgent` / `createRun` (including `agent_busy` → steer retries), task status transitions, and orchestration-triggered auto-build after plan runs.
+
+Open **Settings → Task Graph Orchestration Trace…** (desktop menu) or **Orchestration trace…** on the mindmap toolbar, then **Copy** to paste the log into an issue or chat. Traces are per Battleplan session and cleared with **Clear** or when the app restarts.
+
 ## Related modules
 
 - `src/app/core/graph-orchestration.ts` — pure planning, scope, pause, completion, recovery helpers
+- `src/app/core/graph-orchestration-trace.ts` — session trace log and formatting
 - `src/app/core/task-ready.ts` — dispatch candidacy and prerequisites
 - `src/app/data/local-engine.ts` — `startGraphOrchestration`, `advanceGraphOrchestration`, stop/pause APIs
