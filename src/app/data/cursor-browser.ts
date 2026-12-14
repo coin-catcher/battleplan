@@ -1,3 +1,4 @@
+import { parseCursorRunStreamBody, type CursorRunStreamSnapshot } from '../core/cursor-run-stream';
 import { scheduleCursorGetRun } from '../core/cursor-get-run-scheduler';
 import { CursorAgentBusyError, isCursorAgentBusyMessage } from './cursor-agent-busy';
 
@@ -72,6 +73,7 @@ export interface CursorClient {
   listRuns(agentId: string): Promise<CursorRun[]>;
   getRun(agentId: string, runId: string): Promise<CursorRun>;
   streamRunText(agentId: string, runId: string): Promise<string | undefined>;
+  streamRunSnapshot(agentId: string, runId: string): Promise<CursorRunStreamSnapshot | undefined>;
   listArtifacts(agentId: string): Promise<CursorArtifact[]>;
   downloadArtifact(agentId: string, path: string): Promise<ArtifactDownload>;
 }
@@ -105,15 +107,6 @@ function runResultFromRecord(record: Record<string, unknown>): string | undefine
   const message = asRecord(record['message']);
   if (typeof message['text'] === 'string') return message['text'];
   return undefined;
-}
-
-function appendStreamInteractionText(data: Record<string, unknown>, append: (text: string) => void): void {
-  if (typeof data['text'] === 'string') append(data['text']);
-  if (typeof data['delta'] === 'string') append(data['delta']);
-  const content = asRecord(data['content']);
-  if (typeof content['text'] === 'string') append(content['text']);
-  const type = String(data['type'] ?? data['subtype'] ?? '');
-  if (type.includes('text') && typeof data['textDelta'] === 'string') append(data['textDelta']);
 }
 
 function mapRun(value: unknown): CursorRun {
@@ -204,7 +197,7 @@ export class BrowserCursor implements CursorClient {
     )));
   }
 
-  async streamRunText(agentId: string, runId: string): Promise<string | undefined> {
+  async streamRunSnapshot(agentId: string, runId: string): Promise<CursorRunStreamSnapshot | undefined> {
     const apiKey = this.apiKey().trim();
     if (!apiKey) return undefined;
     let response: Response;
@@ -222,33 +215,13 @@ export class BrowserCursor implements CursorClient {
       return undefined;
     }
     if (!response.ok) return undefined;
-    const body = await response.text();
-    let assistant = '';
-    let resultText = '';
-    for (const chunk of body.split('\n\n')) {
-      const lines = chunk.split('\n');
-      let event = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) event = line.slice(6).trim();
-        if (!line.startsWith('data:')) continue;
-        try {
-          const data = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
-          if (event === 'assistant' && typeof data['text'] === 'string') assistant += data['text'];
-          if (event === 'result') {
-            if (typeof data['text'] === 'string') resultText = data['text'];
-            else {
-              const fromResult = runResultFromRecord(data);
-              if (fromResult) resultText = fromResult;
-            }
-          }
-          if (event === 'interaction_update') appendStreamInteractionText(data, (text) => { assistant += text; });
-        } catch {
-          continue;
-        }
-      }
-    }
-    const combined = resultText.trim() || assistant.trim();
-    return combined || undefined;
+    const snapshot = parseCursorRunStreamBody(await response.text());
+    return snapshot.text || snapshot.pendingQuestions.length > 0 ? snapshot : undefined;
+  }
+
+  async streamRunText(agentId: string, runId: string): Promise<string | undefined> {
+    const snapshot = await this.streamRunSnapshot(agentId, runId);
+    return snapshot?.text || undefined;
   }
 
   async listArtifacts(agentId: string): Promise<CursorArtifact[]> {

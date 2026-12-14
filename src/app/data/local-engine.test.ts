@@ -113,6 +113,7 @@ function cursor(): CursorClient & { prompts: string[] } {
     async listRuns() { return []; },
     async getRun() { return { id: 'run-1', agentId: 'agent-1', status: 'RUNNING' }; },
     async streamRunText() { return undefined; },
+    async streamRunSnapshot() { return undefined; },
     async listArtifacts() { return []; },
     async downloadArtifact() { return { url: 'https://example.test/file', expiresAt: '2099-01-01T00:00:00.000Z' }; },
   };

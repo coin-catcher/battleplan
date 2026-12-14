@@ -725,18 +725,32 @@
               </section>
             }
             @if (projectPageTab() === 'chat') {
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    @if (planBuildForMessage(item.message); as inlinePlan) {
+                      <div class="plan-inline-toolbar">
+                        <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                      </div>
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    }
                   </article>
                 } @else {
                   <article class="artifact">
                     <header>{{ item.artifact.name }}</header>
                     @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                      <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                        <div class="plan-inline-toolbar">
+                          <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                        </div>
+                        <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                      } @else {
+                        <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      }
                     } @else if (item.artifact.text) {
                       <pre>{{ item.artifact.text }}</pre>
                     } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -752,7 +766,7 @@
               }
             </div>
             @if (agentInteractionPrompt(); as prompt) {
-              <section class="agent-interaction-panel" aria-label="Agent input required">
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                 <header class="agent-interaction-head">
                   <h3>{{ prompt.title }}</h3>
                 </header>
@@ -1107,18 +1121,32 @@
                   }
                 </div>
                 <div class="task-chat-scroll-host">
-                  <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+                  <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
                     @for (item of timeline(); track item.id) {
                       @if (item.kind === 'message') {
                         <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                           <p class="who">{{ speaker(item.message) }}</p>
-                          <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                          @if (planBuildForMessage(item.message); as inlinePlan) {
+                            <div class="plan-inline-toolbar">
+                              <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                            </div>
+                            <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                          } @else {
+                            <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                          }
                         </article>
                       } @else {
                         <article class="artifact">
                           <header>{{ item.artifact.name }}</header>
                           @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                            <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                            @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                              <div class="plan-inline-toolbar">
+                                <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                              </div>
+                              <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                            } @else {
+                              <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                            }
                           } @else if (item.artifact.text) {
                             <pre>{{ item.artifact.text }}</pre>
                           } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -1135,7 +1163,7 @@
                   </div>
                 </div>
                 @if (agentInteractionPrompt(); as prompt) {
-                  <section class="agent-interaction-panel" aria-label="Agent input required">
+                  <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                     <header class="agent-interaction-head">
                       <h3>{{ prompt.title }}</h3>
                     </header>
@@ -1457,18 +1485,32 @@
                 </div>
               }
             </div>
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    @if (planBuildForMessage(item.message); as inlinePlan) {
+                      <div class="plan-inline-toolbar">
+                        <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                      </div>
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    }
                   </article>
                 } @else {
                   <article class="artifact">
                     <header>{{ item.artifact.name }}</header>
                     @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                      <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                        <div class="plan-inline-toolbar">
+                          <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                        </div>
+                        <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                      } @else {
+                        <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      }
                     } @else if (item.artifact.text) {
                       <pre>{{ item.artifact.text }}</pre>
                     } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -1484,7 +1526,7 @@
               }
             </div>
             @if (agentInteractionPrompt(); as prompt) {
-              <section class="agent-interaction-panel" aria-label="Agent input required">
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                 <header class="agent-interaction-head">
                   <h3>{{ prompt.title }}</h3>
                 </header>
