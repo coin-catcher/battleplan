@@ -1,8 +1,8 @@
 import type { ChatArtifact, ChatMessage } from './models';
+import type { AgentRunTextSource } from './agent-run-response';
 import {
   isTerminalAgentRunStatus,
   looksLikeGrillingAwaitingHuman,
-  type AgentRunTextSource,
 } from './agent-run-response';
 import { normalizeAgentRunStatus } from './agent-run-completion';
 
@@ -42,6 +42,7 @@ export type AgentInteractionInput = {
   taskId?: string;
   taskStatus?: string;
   latestAgentRun?: AgentRunTextSource;
+  pendingCursorQuestions?: GrillingQuestion[];
 };
 
 const Q_BLOCK_RE = /❓\s*\*\*Q(\d+)\**\s*-\s*\*\*([^*\n]+)\*\*:([\s\S]*?)(?=❓\s*\*\*Q\d+|---\s*$|$)/g;
@@ -311,6 +312,18 @@ export function resolveAgentInteractionPrompt(input: AgentInteractionInput): Age
   }
 
   if (!statusAllowsInteraction(status, false)) return null;
+
+  const streamQuestions = input.pendingCursorQuestions ?? [];
+  if (streamQuestions.length > 0) {
+    return {
+      kind: 'grilling',
+      messageId: assistant.message_id,
+      runId: assistant.run_id,
+      title: 'Agent question',
+      summaryMarkdown: assistant.content,
+      questions: streamQuestions,
+    };
+  }
 
   const questions = parseGrillingQuestions(assistant.content);
   const isGrilling = questions.length > 0 || looksLikeGrillingAwaitingHuman(assistant.content);

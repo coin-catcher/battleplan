@@ -250,6 +250,8 @@ export interface ConversationPage {
   artifacts: ChatArtifact[];
   project?: Project;
   latestAgentRun?: import('./agent-run-response').AgentRunTextSource;
+  /** Live Cursor question dialog from the active run stream (not persisted). */
+  pendingCursorDialog?: import('./agent-interaction-prompt').GrillingQuestion[];
 }
 
 export interface TaskDraft {

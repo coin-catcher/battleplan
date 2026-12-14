@@ -47,9 +47,11 @@ import {
   BRANCH_SYNC_AGENT_SENTINEL,
   createAndMergePullRequest,
   createPullRequest,
+  ensureSourceSyncedWithTargetForRelease,
   fetchCommitsAheadOfBase,
   fetchGithubPullRequest,
   formatBranchNotSyncedError,
+  isBranchNotSyncedError,
   isGithubMergeConflictError,
   listGithubBranches,
   listPullCommits,
@@ -125,6 +127,7 @@ import {
 } from '../core/agent-run-completion';
 import {
   CURSOR_EXECUTE_PLAN_USER_MESSAGE,
+  type GrillingQuestion,
   orchestrationShouldAutoExecutePlanBuild,
 } from '../core/agent-interaction-prompt';
 import { taskHasUnansweredCursorRun } from '../core/task-status-coalesce';
@@ -332,6 +335,11 @@ type QueuedCursorRun = {
 
 export class LocalEngine {
   private readonly queuedCursorRuns = new Map<string, QueuedCursorRun[]>();
+  private readonly cursorPendingDialog = new Map<string, GrillingQuestion[]>();
+
+  private cursorDialogKey(scope: 'project' | 'task', ownerId: string): string {
+    return `${scope}:${ownerId}`;
+  }
 
   constructor(
     private readonly repo: BattleplanRepository,
@@ -1528,6 +1536,7 @@ export class LocalEngine {
       artifacts: await this.repo.listArtifacts('project', projectId),
       project,
       latestAgentRun,
+      pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('project', projectId)) ?? [],
     };
   }
 
@@ -1777,6 +1786,7 @@ export class LocalEngine {
     task: ProjectTask;
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
+    pendingCursorDialog?: GrillingQuestion[];
   }> {
     const task = await this.requireTaskById(taskId);
     const messagesBeforeSync = await this.repo.listTaskMessages(taskId);
@@ -1829,6 +1839,7 @@ export class LocalEngine {
       task: updated,
       artifacts: await this.repo.listArtifacts('task', taskId),
       latestAgentRun,
+      pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('task', taskId)) ?? [],
     };
   }
 
@@ -2159,11 +2170,14 @@ export class LocalEngine {
     }, project);
     try {
       const runMode = options?.mode ?? 'agent';
+      const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
+      const delivery = options?.delivery ?? (hasActiveRun ? 'steer' as const : undefined);
+      this.cursorPendingDialog.delete(this.cursorDialogKey('task', taskId));
       const run = await this.createCursorRunWithBusySteer(agentId, {
         text: promptText,
         mode: runMode,
         apiKey: launch.apiKey,
-        delivery: options?.delivery,
+        delivery,
       });
       if (codeAgent) await this.bumpAgentUsage(active.project_id, codeAgent.agent_id);
       active.latest_run_id = run.id;
@@ -2388,6 +2402,22 @@ export class LocalEngine {
     const source = releaseSourceBranch(project);
     const target = releaseTargetBranch(project);
     try {
+      const preSync = await ensureSourceSyncedWithTargetForRelease({
+        owner,
+        repo,
+        source,
+        target,
+        token,
+      });
+      if (preSync === 'synced') {
+        await this.record({
+          scope: 'project',
+          project_id: projectId,
+          role: 'change',
+          content: `Synced \`${target}\` into \`${source}\` on GitHub before Release Changes.`,
+          intent: 'chat',
+        });
+      }
       await createAndMergePullRequest({
         owner,
         repo,
@@ -2406,6 +2436,18 @@ export class LocalEngine {
           `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
           + 'Try Release Changes again after the agent finishes.',
         );
+      }
+      if (isBranchNotSyncedError(error)) {
+        const measured = await measureBranchAhead(owner, repo, target, source, token);
+        throw new BranchNotSyncedError(formatBranchNotSyncedError({
+          headLabel: source,
+          base: target,
+          owner,
+          repo,
+          behindBy: measured.behindBy,
+          context: 'release',
+          agentDispatched: false,
+        }));
       }
       throw error;
     }
@@ -2655,8 +2697,17 @@ export class LocalEngine {
     const user = existing.find((message) => message.run_id === runId && message.role === 'user');
     const assistant = existing.find((message) => message.run_id === runId && message.role === 'assistant');
     let content = run.result?.trim() ?? '';
+    const stream = await this.cursor.streamRunSnapshot(agentId, runId);
     if (!content) {
-      content = (await this.cursor.streamRunText(agentId, runId))?.trim() ?? '';
+      content = stream?.text?.trim() ?? '';
+    }
+    const dialogKey = target.scope === 'task'
+      ? this.cursorDialogKey('task', target.taskId)
+      : this.cursorDialogKey('project', target.projectId);
+    if (stream?.pendingQuestions.length) {
+      this.cursorPendingDialog.set(dialogKey, stream.pendingQuestions);
+    } else if (!TERMINAL_RUN.has(run.status)) {
+      this.cursorPendingDialog.delete(dialogKey);
     }
     if (!content || !isSubstantiveAgentResponse(content, run)) return;
     if (!assistant) {
@@ -2727,11 +2778,12 @@ export class LocalEngine {
       }
       const assistantAfter = existing.find((message) => message.run_id === run.id && message.role === 'assistant');
       const replyText = assistantAfter?.content ?? content;
-      if (!agentTurnMayCompleteWorkflow(replyText, { ...run, status: normalizeAgentRunStatus(run.status) })) continue;
+      const runSource = { ...run, status: normalizeAgentRunStatus(run.status) };
       if (target.scope === 'task') {
-        await this.applyTaskRun(target.taskId, run);
-      }
-      else {
+        const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
+          || agentTurnMayCompleteWorkflow(replyText, runSource);
+        if (mayApply) await this.applyTaskRun(target.taskId, run);
+      } else if (agentTurnMayCompleteWorkflow(replyText, runSource)) {
         await this.applySubprojectParentRun(target.projectId, run);
         await this.applyRootProjectRun(target.projectId, run);
       }
@@ -2807,7 +2859,10 @@ export class LocalEngine {
         if (index >= 0) existing[index] = saved;
       }
       const replyText = assistant?.content ?? content;
-      if (!isWorkflowTerminalAgentReply(replyText, resolved)) continue;
+      const runSource = { ...resolved, status: normalizeAgentRunStatus(resolved.status) };
+      const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
+        || isWorkflowTerminalAgentReply(replyText, runSource);
+      if (!mayApply) continue;
       await this.applyTaskRun(target.taskId, resolved);
     }
   }
@@ -2881,10 +2936,9 @@ export class LocalEngine {
         intent: user?.intent ?? 'chat',
       });
     }
-    if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
     const project = await this.requireProject(task.project_id);
     const artifacts = await this.repo.listArtifacts('task', taskId);
-    if (orchestrationShouldAutoExecutePlanBuild({
+    if (assistant && orchestrationShouldAutoExecutePlanBuild({
       orchestrationRunning: project.graph_orchestration?.status === 'running',
       messages: transcript,
       taskId,
@@ -2899,6 +2953,7 @@ export class LocalEngine {
         // Leave task in REVIEW path below when auto-build dispatch fails.
       }
     }
+    if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
     const base = sourceBranch(project);
     const existingOutput = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
@@ -3216,6 +3271,22 @@ export class LocalEngine {
         task.updated_at = this.now();
         await this.repo.saveTask(task);
       }
+      if (runStatus === 'FINISHED' && task.status === 'DOING') {
+        const project = await this.requireProject(task.project_id);
+        const artifacts = await this.repo.listArtifacts('task', task.task_id);
+        if (orchestrationShouldAutoExecutePlanBuild({
+          orchestrationRunning: project.graph_orchestration?.status === 'running',
+          messages,
+          taskId: task.task_id,
+          taskStatus: task.status,
+          latestAgentRun: runSource,
+          artifacts,
+        })) {
+          await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
+          const updated = await this.repo.getTask(task.task_id);
+          return updated ?? task;
+        }
+      }
       return task;
     }
     if (runStatus === 'FINISHED' && task.status === 'DOING') {
@@ -3314,6 +3385,7 @@ export class LocalEngine {
         repo: input.repo,
         behindBy: measured.behindBy,
         agentDispatched: true,
+        context: 'approve',
       }));
     }
   }

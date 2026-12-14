@@ -217,6 +217,7 @@ export class BattleplanStore {
   readonly editorLoading = signal(false);
   readonly chatAgentSyncing = signal(false);
   readonly chatLatestAgentRun = signal<import('../core/agent-run-response').AgentRunTextSource | undefined>(undefined);
+  readonly chatPendingCursorDialog = signal<import('../core/agent-interaction-prompt').GrillingQuestion[]>([]);
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
@@ -2758,7 +2759,7 @@ export class BattleplanStore {
         } catch {
           // ignore secondary failure
         }
-        this.notice.set('Source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
+        this.notice.set('Release: source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
         this.agentComms.ensureProjectWatch(projectId);
       } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         try {
@@ -2855,6 +2856,7 @@ export class BattleplanStore {
     this.artifacts.set(page.artifacts ?? []);
     if (this.watchingProjectChat(this.projectId() ?? '')) {
       this.chatLatestAgentRun.set(page.latestAgentRun);
+      this.chatPendingCursorDialog.set(page.pendingCursorDialog ?? []);
     }
     if (page.project) {
       this.projects.update((projects) => projects.map((item) => (
@@ -2872,6 +2874,7 @@ export class BattleplanStore {
     task: ProjectTask;
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
+    pendingCursorDialog?: import('../core/agent-interaction-prompt').GrillingQuestion[];
   }): void {
     const taskId = result.task.task_id;
     const live = this.tasks().find((item) => item.task_id === taskId);
@@ -2900,6 +2903,7 @@ export class BattleplanStore {
       this.messages.set(result.messages);
       this.artifacts.set(result.artifacts ?? []);
       this.chatLatestAgentRun.set(result.latestAgentRun);
+      this.chatPendingCursorDialog.set(result.pendingCursorDialog ?? []);
       this.syncChatAgentWaitForTask(result.task, result.messages, result.latestAgentRun);
     }
   }

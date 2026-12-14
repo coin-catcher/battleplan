@@ -3,7 +3,9 @@ import { appendPendingChangeRows } from './pending-changes';
 import {
   BRANCH_SYNC_AGENT_SENTINEL,
   createPullRequest,
+  ensureSourceSyncedWithTargetForRelease,
   fetchCommitsAheadOfBase,
+  mergeRemoteBranchIntoBase,
   formatBranchNotSyncedError,
   isBranchNotSyncedError,
   isGithubMergeConflictError,
@@ -127,6 +129,67 @@ describe('github-client', () => {
       readiness: 'releasePromotion',
     });
     expect(pull.number).toBe(8);
+  });
+
+  it('mergeRemoteBranchIntoBase posts merges API', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true, sha: 'abc' }), { status: 201 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await mergeRemoteBranchIntoBase({
+      owner: 'o',
+      repo: 'r',
+      base: 'develop',
+      head: 'main',
+      token: 'ghp_test',
+    });
+    expect(fetchMock).toHaveBeenCalled();
+    const call = fetchMock.mock.calls.find((row) => String(row[0]).includes('/merges'));
+    expect(call?.[1]?.method).toBe('POST');
+  });
+
+  it('ensureSourceSyncedWithTargetForRelease merges when source is behind target', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/compare/')) {
+        return new Response(JSON.stringify({
+          ahead_by: 2,
+          behind_by: 65,
+          status: 'diverged',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (url.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await ensureSourceSyncedWithTargetForRelease({
+      owner: 'o',
+      repo: 'r',
+      source: 'develop',
+      target: 'main',
+      token: 'ghp_test',
+    });
+    expect(result).toBe('synced');
+  });
+
+  it('formatBranchNotSyncedError uses release context copy', () => {
+    const release = formatBranchNotSyncedError({
+      headLabel: 'develop',
+      base: 'main',
+      owner: 'o',
+      repo: 'r',
+      behindBy: 3,
+      context: 'release',
+    });
+    expect(release).toContain('Release Changes');
+    expect(release).not.toContain('Approve and merge');
   });
 
   it('formatBranchNotSyncedError omits agent sentinel unless dispatched', () => {

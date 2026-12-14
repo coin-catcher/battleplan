@@ -49,6 +49,26 @@ describe('resolveAgentInteractionPrompt', () => {
     expect(prompt?.kind).toBe('build_spec');
   });
 
+  it('prefers stream dialog questions over transcript grilling', () => {
+    const messages: ChatMessage[] = [{
+      message_id: 'm1',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: 't1',
+      role: 'assistant',
+      content: 'Working on it.',
+      created_at: '',
+    }];
+    const prompt = resolveAgentInteractionPrompt({
+      messages,
+      taskId: 't1',
+      taskStatus: 'REVIEW',
+      pendingCursorQuestions: [{ id: 'q1', title: 'Pick DB', body: '1. Postgres\n2. SQLite' }],
+    });
+    expect(prompt?.kind).toBe('grilling');
+    expect(prompt?.questions[0].title).toBe('Pick DB');
+  });
+
   it('detects Cursor plan markdown without build spec header', () => {
     const messages: ChatMessage[] = [{
       message_id: 'm1',
