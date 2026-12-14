@@ -47,9 +47,11 @@ import {
   BRANCH_SYNC_AGENT_SENTINEL,
   createAndMergePullRequest,
   createPullRequest,
+  ensureSourceSyncedWithTargetForRelease,
   fetchCommitsAheadOfBase,
   fetchGithubPullRequest,
   formatBranchNotSyncedError,
+  isBranchNotSyncedError,
   isGithubMergeConflictError,
   listGithubBranches,
   listPullCommits,
@@ -2388,6 +2390,22 @@ export class LocalEngine {
     const source = releaseSourceBranch(project);
     const target = releaseTargetBranch(project);
     try {
+      const preSync = await ensureSourceSyncedWithTargetForRelease({
+        owner,
+        repo,
+        source,
+        target,
+        token,
+      });
+      if (preSync === 'synced') {
+        await this.record({
+          scope: 'project',
+          project_id: projectId,
+          role: 'change',
+          content: `Synced \`${target}\` into \`${source}\` on GitHub before Release Changes.`,
+          intent: 'chat',
+        });
+      }
       await createAndMergePullRequest({
         owner,
         repo,
@@ -2406,6 +2424,18 @@ export class LocalEngine {
           `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
           + 'Try Release Changes again after the agent finishes.',
         );
+      }
+      if (isBranchNotSyncedError(error)) {
+        const measured = await measureBranchAhead(owner, repo, target, source, token);
+        throw new BranchNotSyncedError(formatBranchNotSyncedError({
+          headLabel: source,
+          base: target,
+          owner,
+          repo,
+          behindBy: measured.behindBy,
+          context: 'release',
+          agentDispatched: false,
+        }));
       }
       throw error;
     }
@@ -3314,6 +3344,7 @@ export class LocalEngine {
         repo: input.repo,
         behindBy: measured.behindBy,
         agentDispatched: true,
+        context: 'approve',
       }));
     }
   }

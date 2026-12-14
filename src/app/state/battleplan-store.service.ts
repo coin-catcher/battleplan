@@ -2758,7 +2758,7 @@ export class BattleplanStore {
         } catch {
           // ignore secondary failure
         }
-        this.notice.set('Source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
+        this.notice.set('Release: source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
         this.agentComms.ensureProjectWatch(projectId);
       } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         try {

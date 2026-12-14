@@ -210,11 +210,18 @@ export function formatBranchNotSyncedError(input: {
   behindBy: number;
   /** When true, append {@link BRANCH_SYNC_AGENT_SENTINEL} (agent was dispatched). */
   agentDispatched?: boolean;
+  context?: 'approve' | 'release';
 }): string {
   const lines = [
     `Branch "${input.headLabel}" is ${input.behindBy} commit(s) behind "${input.base}" on ${input.owner}/${input.repo}.`,
-    'Merge the latest base branch into the working branch and push before Approve and merge.',
   ];
+  if (input.context === 'release') {
+    lines.push(
+      'Merge the Target branch into the Source branch on GitHub before Release Changes, or retry after Battleplan syncs.',
+    );
+  } else {
+    lines.push('Merge the latest base branch into the working branch and push before Approve and merge.');
+  }
   if (input.agentDispatched) lines.push(BRANCH_SYNC_AGENT_SENTINEL);
   return lines.join(' ');
 }
@@ -346,6 +353,73 @@ export async function measureBranchAhead(
   }
 
   return { aheadBy, behindBy: behindBy ?? 0, status: status ?? '', commits };
+}
+
+/** Merge `head` into `base` on GitHub (e.g. merge Target into Source before release). */
+export async function mergeRemoteBranchIntoBase(input: {
+  owner: string;
+  repo: string;
+  base: string;
+  head: string;
+  token: string;
+  commit_message?: string;
+}): Promise<void> {
+  const base = input.base.trim();
+  const head = input.head.trim();
+  if (!base || !head) return;
+  try {
+    await githubJson<{ merged?: boolean; message?: string }>(
+      input.token,
+      `https://api.github.com/repos/${input.owner}/${input.repo}/merges`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base,
+          head,
+          commit_message: input.commit_message
+            ?? `Battleplan: merge ${head} into ${base} before Release Changes`,
+        }),
+      },
+    );
+  } catch (error) {
+    if (error instanceof Error) {
+      const normalized = error.message.toLowerCase();
+      if (normalized.includes('nothing to merge') || normalized.includes('already up-to-date')) {
+        return;
+      }
+    }
+    throw error;
+  }
+}
+
+/** When Source (PR head) is behind Target (PR base), merge Target into Source on the remote. */
+export async function ensureSourceSyncedWithTargetForRelease(input: {
+  owner: string;
+  repo: string;
+  source: string;
+  target: string;
+  token: string;
+}): Promise<'synced' | 'noop'> {
+  const source = input.source.trim();
+  const target = input.target.trim();
+  if (!source || !target || source === target) return 'noop';
+  const measured = await measureBranchAhead(
+    input.owner,
+    input.repo,
+    target,
+    source,
+    input.token,
+  );
+  if (measured.behindBy <= 0) return 'noop';
+  await mergeRemoteBranchIntoBase({
+    owner: input.owner,
+    repo: input.repo,
+    base: source,
+    head: target,
+    token: input.token,
+  });
+  return 'synced';
 }
 
 /** Commits reachable from `head` but not from `base` (authenticated; paginates past GitHub's 250-commit compare cap). */
