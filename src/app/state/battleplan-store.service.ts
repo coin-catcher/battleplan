@@ -2358,6 +2358,18 @@ export class BattleplanStore {
     });
   }
 
+  loadGraphOrchestrationTraceText(projectId?: string): string {
+    const id = projectId ?? this.projectId();
+    if (!id) return '';
+    return this.api.getGraphOrchestrationTraceText(id);
+  }
+
+  clearGraphOrchestrationTrace(projectId?: string): void {
+    const id = projectId ?? this.projectId();
+    if (!id) return;
+    this.api.clearGraphOrchestrationTrace(id);
+  }
+
   async executeSubprojectChat(): Promise<void> {
     const editor = this.editorProject();
     if (!editor) return;

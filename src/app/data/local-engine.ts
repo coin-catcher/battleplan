@@ -198,10 +198,19 @@ import {
   isOrchestrationRunComplete,
   newGraphOrchestrationRun,
   orchestrationDispatchBatch,
+  orchestrationExecutableTasks,
   orchestrationRunAcceptsControl,
+  orchestrationScopeForRun,
   reconcileRunningTasks,
+  tasksInOrchestrationScope,
   type GraphOrchestrationRunState,
 } from '../core/graph-orchestration';
+import {
+  graphOrchestrationTraceLog,
+  summarizeTaskForOrchestrationTrace,
+  truncateTraceText,
+  type GraphOrchestrationTraceEntry,
+} from '../core/graph-orchestration-trace';
 import {
   applyGraphEdgesToLegacyFields,
   ensureProjectTaskGraph,
@@ -343,6 +352,41 @@ export class LocalEngine {
 
   private cursorDialogKey(scope: 'project' | 'task', ownerId: string): string {
     return `${scope}:${ownerId}`;
+  }
+
+  listGraphOrchestrationTrace(projectId: string) {
+    return graphOrchestrationTraceLog.list(projectId);
+  }
+
+  getGraphOrchestrationTraceText(projectId: string): string {
+    return graphOrchestrationTraceLog.format(projectId);
+  }
+
+  clearGraphOrchestrationTrace(projectId: string): void {
+    graphOrchestrationTraceLog.clear(projectId);
+  }
+
+  private orchTrace(
+    projectId: string,
+    partial: Omit<GraphOrchestrationTraceEntry, 'at'>,
+  ): void {
+    graphOrchestrationTraceLog.append(projectId, partial, this.now);
+  }
+
+  private orchHandoff(
+    projectId: string,
+    fromFn: string,
+    toFn: string,
+    detail?: string,
+    partial?: Omit<GraphOrchestrationTraceEntry, 'at' | 'kind' | 'fn'>,
+  ): void {
+    this.orchTrace(projectId, {
+      kind: 'handoff',
+      fn: fromFn,
+      detail: `→ ${toFn}${detail ? ` (${detail})` : ''}`,
+      ...partial,
+    });
+    this.orchTrace(projectId, { kind: 'enter', fn: toFn, ...partial });
   }
 
   constructor(
@@ -1897,7 +1941,25 @@ export class LocalEngine {
     project.graph_orchestration = run;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'startGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      detail: 'run started',
+      meta: {
+        root_task_id: rootTaskId,
+        descendants_only: Boolean(options?.descendantsOnly),
+      },
+    });
+    this.orchHandoff(projectId, 'startGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: run.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'startGraphOrchestration',
+      orchestration_run_id: run.run_id,
+    });
     return this.requireProject(projectId);
   }
 
@@ -1908,6 +1970,12 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'stopGraphOrchestration',
+      orchestration_run_id: next.run_id,
+      detail: 'run stopped',
+    });
     return project;
   }
 
@@ -1919,6 +1987,11 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'pauseGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
     return project;
   }
 
@@ -1931,6 +2004,14 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'resumeGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
+    this.orchHandoff(projectId, 'resumeGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: next.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
     return this.requireProject(projectId);
   }
@@ -1994,6 +2075,11 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const run = project.graph_orchestration;
     if (!isOrchestrationRunActive(run)) return project;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: run!.run_id,
+    });
     const tasks = await this.listTasks(projectId);
     let next = reconcileRunningTasks(tasks, run!);
     next = appendOrchestrationTransition(next, 'recover', {
@@ -2004,64 +2090,144 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    if (next.status === 'running') await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: next.run_id,
+      detail: next.active_task_ids.length
+        ? `in flight: ${next.active_task_ids.join(', ')}`
+        : 'no in-flight agents',
+      meta: { active_task_ids: next.active_task_ids },
+    });
+    if (next.status === 'running') {
+      this.orchHandoff(projectId, 'reconcileGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+        orchestration_run_id: next.run_id,
+      });
+      await this.advanceGraphOrchestration(projectId);
+    }
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
     return this.requireProject(projectId);
   }
 
   async executeTask(taskId: string): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
-    if (task.status === 'ABANDONED') {
-      throw new Error('An abandoned task cannot be executed.');
+    const projectEarly = await this.requireProject(task.project_id);
+    const orchRunId = projectEarly.graph_orchestration?.run_id;
+    const orchActive = projectEarly.graph_orchestration?.status === 'running';
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'enter',
+        fn: 'executeTask',
+        task_id: taskId,
+        orchestration_run_id: orchRunId,
+        meta: {
+          task: summarizeTaskForOrchestrationTrace(task),
+          prompt_preview: truncateTraceText(effectiveTaskExecutePrompt(task) || taskInitialPrompt(task) || ''),
+        },
+      });
     }
-    if (task.output_type === 'subproject') {
-      throw new Error('Open the subproject and use Execute there.');
-    }
-    if (task.output_type === 'execute') {
-      return this.runExecuteTask(task);
-    }
-    if (task.output_type === 'add_workflow') {
-      const initial = taskInitialPrompt(task);
-      if (!initial) throw new Error('Initial prompt is required.');
-      return this.launchWithFirstMessage(task, initial);
-    }
-    if (!isDispatchableNodeKind(task.node_kind)) {
-      throw new Error('Decision and fog nodes are completed in Battleplan, not dispatched to agents.');
-    }
-    await this.ensureTaskBrief(task);
-    const project = await this.requireProject(task.project_id);
-    if (task.cursor_agent_id) {
-      if (project.graph_orchestration?.status !== 'running') {
-        throw new Error('This task already has a Cursor agent.');
+    try {
+      if (task.status === 'ABANDONED') {
+        throw new Error('An abandoned task cannot be executed.');
       }
-      return this.reExecuteOrchestrationTask(task, project);
+      if (task.output_type === 'subproject') {
+        throw new Error('Open the subproject and use Execute there.');
+      }
+      if (task.output_type === 'execute') {
+        return await this.runExecuteTask(task);
+      }
+      if (task.output_type === 'add_workflow') {
+        const initial = taskInitialPrompt(task);
+        if (!initial) throw new Error('Initial prompt is required.');
+        return await this.launchWithFirstMessage(task, initial);
+      }
+      if (!isDispatchableNodeKind(task.node_kind)) {
+        throw new Error('Decision and fog nodes are completed in Battleplan, not dispatched to agents.');
+      }
+      await this.ensureTaskBrief(task);
+      const project = await this.requireProject(task.project_id);
+      if (task.cursor_agent_id) {
+        if (project.graph_orchestration?.status !== 'running') {
+          throw new Error('This task already has a Cursor agent.');
+        }
+        this.orchHandoff(task.project_id, 'executeTask', 'reExecuteOrchestrationTask', undefined, {
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+        });
+        return await this.reExecuteOrchestrationTask(task, project);
+      }
+      const initial = effectiveTaskExecutePrompt(task);
+      if (!initial) throw new Error('Initial prompt is required.');
+      await this.assertDependenciesDone(task);
+      const projectTasks = await this.listTasks(task.project_id);
+      const graphEdges = graphEdgesForRun(project, projectTasks);
+      const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
+      if (upstreamIds.length) {
+        await this.repo.stageUpstreamInputsForTask(
+          task.project_id,
+          task.task_id,
+          upstreamIds.map((upstreamId) => {
+            const upstream = projectTasks.find((item) => item.task_id === upstreamId)!;
+            return {
+              task_id: upstream.task_id,
+              title: upstream.title,
+              repo_path: upstream.repo_path,
+            };
+          }),
+        );
+        if (orchActive) {
+          this.orchTrace(task.project_id, {
+            kind: 'event',
+            fn: 'executeTask',
+            task_id: taskId,
+            orchestration_run_id: orchRunId,
+            detail: 'staged upstream inputs',
+            meta: { upstream_ids: upstreamIds },
+          });
+        }
+      }
+      await this.seedAgentLibraryForProject(task.project_id);
+      const agents = await this.repo.listProjectAgents(task.project_id);
+      const researchAgent = findProjectAgent(agents, resolveResearchAgentId(task, project));
+      if (task.output_type === 'research' && usesResearchChatAdapter(researchAgent)) {
+        this.orchHandoff(task.project_id, 'executeTask', 'launchResearchLibraryFirstMessage', undefined, {
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+        });
+        return await this.launchResearchLibraryFirstMessage(task, project, researchAgent!, initial);
+      }
+      this.orchHandoff(task.project_id, 'executeTask', 'launchWithFirstMessage', undefined, {
+        task_id: taskId,
+        orchestration_run_id: orchRunId,
+      });
+      return await this.launchWithFirstMessage(task, initial);
+    } catch (error) {
+      if (orchActive) {
+        this.orchTrace(task.project_id, {
+          kind: 'error',
+          fn: 'executeTask',
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+      throw error;
+    } finally {
+      if (orchActive) {
+        const fresh = await this.repo.getTask(taskId);
+        this.orchTrace(task.project_id, {
+          kind: 'exit',
+          fn: 'executeTask',
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+          meta: fresh ? { task: summarizeTaskForOrchestrationTrace(fresh) } : undefined,
+        });
+      }
     }
-    const initial = effectiveTaskExecutePrompt(task);
-    if (!initial) throw new Error('Initial prompt is required.');
-    await this.assertDependenciesDone(task);
-    const projectTasks = await this.listTasks(task.project_id);
-    const graphEdges = graphEdgesForRun(project, projectTasks);
-    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
-    if (upstreamIds.length) {
-      await this.repo.stageUpstreamInputsForTask(
-        task.project_id,
-        task.task_id,
-        upstreamIds.map((upstreamId) => {
-          const upstream = projectTasks.find((item) => item.task_id === upstreamId)!;
-          return {
-            task_id: upstream.task_id,
-            title: upstream.title,
-            repo_path: upstream.repo_path,
-          };
-        }),
-      );
-    }
-    await this.seedAgentLibraryForProject(task.project_id);
-    const agents = await this.repo.listProjectAgents(task.project_id);
-    const researchAgent = findProjectAgent(agents, resolveResearchAgentId(task, project));
-    if (task.output_type === 'research' && usesResearchChatAdapter(researchAgent)) {
-      return this.launchResearchLibraryFirstMessage(task, project, researchAgent!, initial);
-    }
-    return this.launchWithFirstMessage(task, initial);
   }
 
   private async reExecuteOrchestrationTask(task: ProjectTask, project: Project): Promise<ChatMessage> {
@@ -2107,9 +2273,16 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
+    const orchRunId = project.graph_orchestration?.run_id;
     const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
       text: wrapAgentRunPromptForProject(body, { baseBranch: base, agentBranch }, project),
       mode: 'agent',
+      orchTrace: {
+        projectId: task.project_id,
+        taskId: task.task_id,
+        orchestrationRunId: orchRunId,
+        label: 'reExecuteOrchestrationTask',
+      },
     });
     task.latest_run_id = run.id;
     task.updated_at = this.now();
@@ -2621,19 +2794,54 @@ export class LocalEngine {
       mode?: 'agent' | 'plan';
       apiKey?: string;
       delivery?: 'steer';
+      orchTrace?: {
+        projectId: string;
+        taskId?: string;
+        orchestrationRunId?: string;
+        label: string;
+      };
     },
   ): Promise<CursorRun> {
+    const trace = input.orchTrace;
+    const logCursor = (
+      kind: GraphOrchestrationTraceEntry['kind'],
+      detail: string,
+      extra?: { cursor_run_id?: string },
+    ) => {
+      if (!trace) return;
+      this.orchTrace(trace.projectId, {
+        kind,
+        fn: trace.label,
+        detail,
+        task_id: trace.taskId,
+        orchestration_run_id: trace.orchestrationRunId,
+        cursor_agent_id: agentId,
+        cursor_run_id: extra?.cursor_run_id,
+        meta: {
+          mode: input.mode,
+          delivery: input.delivery,
+          prompt_preview: truncateTraceText(input.text),
+        },
+      });
+    };
+    logCursor('cursor', 'cursor.createRun');
     try {
-      return await this.cursor.createRun(agentId, input);
+      const run = await this.cursor.createRun(agentId, input);
+      logCursor('cursor', `cursor.createRun ok status=${run.status}`, { cursor_run_id: run.id });
+      return run;
     } catch (error) {
       if (!isCursorAgentBusyError(error) || input.delivery === 'steer') {
+        logCursor('error', error instanceof Error ? error.message : String(error));
         throw error;
       }
-      return await this.cursor.createRun(agentId, {
+      logCursor('event', 'agent_busy → retry delivery=steer');
+      const run = await this.cursor.createRun(agentId, {
         text: input.text,
         apiKey: input.apiKey,
         delivery: 'steer',
       });
+      logCursor('cursor', `cursor.createRun steer ok status=${run.status}`, { cursor_run_id: run.id });
+      return run;
     }
   }
 
@@ -2965,19 +3173,40 @@ export class LocalEngine {
     }
     const project = await this.requireProject(task.project_id);
     const artifacts = await this.repo.listArtifacts('task', taskId);
-    if (assistant && orchestrationShouldAutoExecutePlanBuild({
+    const shouldAutoBuild = assistant && orchestrationShouldAutoExecutePlanBuild({
       orchestrationRunning: project.graph_orchestration?.status === 'running',
       messages: transcript,
       taskId,
       taskStatus: task.status,
       latestAgentRun: runSource,
       artifacts,
-    })) {
+    });
+    if (shouldAutoBuild) {
+      this.orchTrace(task.project_id, {
+        kind: 'event',
+        fn: 'applyTaskRun',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        cursor_agent_id: task.cursor_agent_id,
+        cursor_run_id: run.id,
+        detail: 'orchestration auto-build (CURSOR_EXECUTE_PLAN_USER_MESSAGE)',
+        meta: { mode: 'agent' },
+      });
       try {
+        this.orchHandoff(task.project_id, 'applyTaskRun', 'sendTaskMessage', 'auto-build', {
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+        });
         await this.sendTaskMessage(taskId, CURSOR_EXECUTE_PLAN_USER_MESSAGE, { mode: 'agent' });
         return;
-      } catch {
-        // Leave task in REVIEW path below when auto-build dispatch fails.
+      } catch (error) {
+        this.orchTrace(task.project_id, {
+          kind: 'error',
+          fn: 'applyTaskRun',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: `auto-build failed: ${error instanceof Error ? error.message : String(error)}`,
+        });
       }
     }
     if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
@@ -3038,6 +3267,16 @@ export class LocalEngine {
     if (task.status === 'DOING') {
       applyTaskStatusTransition(task, 'REVIEW', 'agent_finished');
       transitionedToReview = true;
+      if (project.graph_orchestration?.status === 'running') {
+        this.orchTrace(task.project_id, {
+          kind: 'status',
+          fn: 'applyTaskRun',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration.run_id,
+          cursor_run_id: run.id,
+          detail: 'DOING → REVIEW',
+        });
+      }
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
@@ -3491,6 +3730,8 @@ export class LocalEngine {
 
   private async launchWithFirstMessage(task: ProjectTask, userMessage: string): Promise<ChatMessage> {
     const project = await this.requireProject(task.project_id);
+    const orchRunId = project.graph_orchestration?.run_id;
+    const orchActive = project.graph_orchestration?.status === 'running';
     const agents = await this.repo.listProjectAgents(task.project_id);
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
@@ -3542,8 +3783,26 @@ export class LocalEngine {
     lines.push(NO_HUMAN_REVIEW_GRILLING_INSTRUCTION);
     const dar = joinDarSections(await collectTaskDarSections(task, this.darLookup()));
     const firstChat = joinDarSections([dar, userMessage]);
+    const fullPrompt = joinDarSections([lines.join('\n\n'), firstChat]);
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'cursor',
+        fn: 'launchWithFirstMessage',
+        task_id: task.task_id,
+        orchestration_run_id: orchRunId,
+        detail: 'cursor.createAgent',
+        meta: {
+          mode: launch.mode,
+          repoUrl,
+          startingRef: base,
+          workingBranch,
+          user_message_preview: truncateTraceText(userMessage),
+          system_prompt_preview: truncateTraceText(lines.join('\n\n'), 400),
+        },
+      });
+    }
     const created = await this.cursor.createAgent({
-      prompt: joinDarSections([lines.join('\n\n'), firstChat]),
+      prompt: fullPrompt,
       name: task.title,
       mode: launch.mode,
       repoUrl,
@@ -3556,9 +3815,22 @@ export class LocalEngine {
     task.cursor_agent_id = created.agent.id;
     task.cursor_chat_link = created.agent.url;
     task.latest_run_id = created.run.id;
+    const previousStatus = task.status;
     applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
     task.updated_at = this.now();
     await this.repo.saveTask(task);
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'status',
+        fn: 'launchWithFirstMessage',
+        task_id: task.task_id,
+        orchestration_run_id: orchRunId,
+        cursor_agent_id: created.agent.id,
+        cursor_run_id: created.run.id,
+        detail: `${previousStatus} → DOING`,
+        meta: { task: summarizeTaskForOrchestrationTrace(task) },
+      });
+    }
     return this.record({
       scope: 'task',
       project_id: task.project_id,
@@ -3801,8 +4073,24 @@ export class LocalEngine {
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     if (project.graph_orchestration?.status !== 'running') return;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'autoDispatchReadyTasks',
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
+    this.orchHandoff(projectId, 'autoDispatchReadyTasks', 'recordOrchestrationCompletions', undefined, {
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
     await this.recordOrchestrationCompletions(projectId);
+    this.orchHandoff(projectId, 'recordOrchestrationCompletions', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'autoDispatchReadyTasks',
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
   }
 
   private async recordOrchestrationCompletions(projectId: string): Promise<void> {
@@ -3814,7 +4102,16 @@ export class LocalEngine {
       const task = tasks.find((item) => item.task_id === taskId);
       return task?.status === 'DONE';
     });
-    if (completed.length === 0) return;
+    if (completed.length === 0) {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'recordOrchestrationCompletions',
+        orchestration_run_id: run.run_id,
+        detail: 'no new completions',
+        meta: { active_task_ids: run.active_task_ids },
+      });
+      return;
+    }
     let next = run;
     for (const taskId of completed) {
       next = appendOrchestrationTransition(next, 'complete', { from_task_id: taskId });
@@ -3826,23 +4123,81 @@ export class LocalEngine {
     };
     project.graph_orchestration = next;
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'recordOrchestrationCompletions',
+      orchestration_run_id: next.run_id,
+      detail: `completed: ${completed.join(', ')}`,
+      meta: { completed, active_task_ids: next.active_task_ids },
+    });
   }
 
   private async advanceGraphOrchestration(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     let run = project.graph_orchestration;
     if (!run || run.status !== 'running') return;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      meta: {
+        active_task_ids: run.active_task_ids,
+        paused_task_ids: run.paused_task_ids,
+      },
+    });
     const tasks = await this.listTasks(projectId);
     const edges = graphEdgesForRun(project, tasks);
+    const scope = orchestrationScopeForRun(run, tasks);
+    const scoped = tasksInOrchestrationScope(tasks, scope);
+    const executable = orchestrationExecutableTasks(tasks, edges, run);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      detail: `scoped=${scoped.length} executable=${executable.length}`,
+      meta: {
+        scoped_summary: scoped.map((t) => ({
+          task_id: t.task_id,
+          title: t.title,
+          status: t.status,
+          order: t.order,
+        })),
+        executable: executable.map(summarizeTaskForOrchestrationTrace),
+      },
+    });
     if (isOrchestrationRunComplete(tasks, edges, run)) {
       run = appendOrchestrationTransition({ ...run, status: 'completed' }, 'finish', {});
       project.graph_orchestration = run;
       project.updated_at = this.now();
       await this.repo.saveProject(project);
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+        detail: 'run completed (finish)',
+      });
+      this.orchTrace(projectId, {
+        kind: 'exit',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+      });
       return;
     }
     const batch = orchestrationDispatchBatch(tasks, edges, run);
+    if (batch.length === 0) {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+        detail: 'no dispatch (waiting for in-flight tasks or blocked prerequisites)',
+      });
+    }
     for (const candidate of batch) {
+      this.orchHandoff(projectId, 'advanceGraphOrchestration', 'executeTask', candidate.title, {
+        task_id: candidate.task_id,
+        orchestration_run_id: run.run_id,
+        meta: { task: summarizeTaskForOrchestrationTrace(candidate) },
+      });
       try {
         await this.executeTask(candidate.task_id);
         const fresh = await this.requireTask(projectId, candidate.task_id);
@@ -3864,14 +4219,35 @@ export class LocalEngine {
           active_task_ids: [...new Set([...run.active_task_ids, candidate.task_id])],
           updated_at: this.now(),
         };
-      } catch {
-        // Task stays TODO when prerequisites or config block dispatch.
+        this.orchTrace(projectId, {
+          kind: 'event',
+          fn: 'advanceGraphOrchestration',
+          task_id: candidate.task_id,
+          orchestration_run_id: run.run_id,
+          detail: 'dispatch recorded',
+          cursor_agent_id: fresh.cursor_agent_id,
+          meta: { status: fresh.status },
+        });
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'advanceGraphOrchestration',
+          task_id: candidate.task_id,
+          orchestration_run_id: run.run_id,
+          detail: error instanceof Error ? error.message : String(error),
+        });
       }
     }
     run = reconcileRunningTasks(await this.listTasks(projectId), run);
     project.graph_orchestration = run;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      meta: { active_task_ids: run.active_task_ids },
+    });
   }
 
   private async taskWorkingBranch(task: ProjectTask, project: Project): Promise<string> {

@@ -106,17 +106,25 @@
       </section>
 
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
-        @if (store.graphOrchestrationActive()) {
-          <div class="orchestration-controls" aria-live="polite">
-            <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
-            <button
-              type="button"
-              class="ghost"
-              [disabled]="store.busy()"
-              (click)="store.toggleGraphOrchestrationPause()"
-            >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
-          </div>
-        }
+        <div class="orchestration-toolbar" aria-live="polite">
+          @if (store.graphOrchestrationActive()) {
+            <div class="orchestration-controls">
+              <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
+              <button
+                type="button"
+                class="ghost"
+                [disabled]="store.busy()"
+                (click)="store.toggleGraphOrchestrationPause()"
+              >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
+            </div>
+          }
+          <button
+            type="button"
+            class="ghost orchestration-trace-btn"
+            title="View function-call trace for task graph orchestration"
+            (click)="openGraphOrchestrationTraceModal()"
+          >Orchestration trace…</button>
+        </div>
         <div class="project-view-toggle" role="tablist" aria-label="Project view">
           <button
             type="button"
@@ -2167,6 +2175,34 @@
           [disabled]="releaseBranchesLoading || !releaseSourceBranchDraft || !releaseTargetBranchDraft"
           (click)="confirmReleaseChanges()"
         >Release</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (graphOrchestrationTraceModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphOrchestrationTraceModal()">
+    <section
+      class="modal orchestration-trace-modal"
+      role="dialog"
+      aria-labelledby="orchestration-trace-title"
+      aria-describedby="orchestration-trace-desc"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="orchestration-trace-title">Task graph orchestration trace</h2>
+        <p id="orchestration-trace-desc" class="eyebrow">In-memory session log (copy and paste for diagnosis)</p>
+      </header>
+      <pre class="orchestration-trace-pre" aria-label="Orchestration trace log">{{ graphOrchestrationTraceText() }}</pre>
+      @if (graphOrchestrationTraceCopyNotice()) {
+        <p class="orchestration-trace-notice" role="status">{{ graphOrchestrationTraceCopyNotice() }}</p>
+      }
+      <div class="modal-actions">
+        <button type="button" class="ghost" (click)="refreshGraphOrchestrationTraceModal()">Refresh</button>
+        <button type="button" class="ghost" (click)="clearGraphOrchestrationTraceModal()">Clear</button>
+        <span class="grow"></span>
+        <button type="button" class="primary" (click)="copyGraphOrchestrationTrace()">Copy</button>
+        <button type="button" class="ghost" (click)="closeGraphOrchestrationTraceModal()">Close</button>
       </div>
     </section>
   </div>

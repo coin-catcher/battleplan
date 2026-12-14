@@ -1729,6 +1729,51 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   box-shadow: 0 24px 60px rgb(8 18 24 / 0.25);
 }
 
+.modal-backdrop .modal.orchestration-trace-modal {
+  width: min(920px, 100%);
+  max-height: min(88vh, 900px);
+  display: flex;
+  flex-direction: column;
+}
+
+.orchestration-trace-pre {
+  flex: 1;
+  min-height: 200px;
+  max-height: min(62vh, 640px);
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow: auto;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.orchestration-trace-notice {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.orchestration-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 8px 0;
+}
+
+.orchestration-toolbar .orchestration-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .update-notes {
   margin: 0 0 16px;
   color: var(--muted);
