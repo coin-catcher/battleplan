@@ -57,7 +57,9 @@ Configured **working branch** in Task Brief JSON is authoritative. When empty, B
 
 **Approve and merge** (project, after Release Changes): PR **head** = project working branch, **base** = Source branch (semver bump into integration branch).
 
-If the working branch has no commits ahead of the base, Approve fails with a clear error instead of GitHub HTTP 422.
+The **project working branch** (`git.project_working_branch`) must **not** equal the Source branch. Post–Release version bump only merges Source **into** the working branch and pushes semver commits there; it does not merge into Source. Battleplan must not persist Source as the project working branch when a version-bump agent run reports `develop` (or any Source ref) in its reply or `run.git.branches`.
+
+If the working branch has no commits ahead of the base, Approve fails with a clear error instead of GitHub HTTP 422. When misconfigured, Approve prefers a Cursor branch that is ahead of Source on GitHub (for example the branch named in the latest version-bump run).
 
 ## Release Changes
 
