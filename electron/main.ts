@@ -6,6 +6,7 @@ import {
   rebuildApplicationMenu,
   setCloseProjectEnabled,
   setExportProjectEnabled,
+  setGraphOrchestrationTraceEnabled,
   setSaveEnabled,
 } from './application-menu';
 import { readJsonFile } from './atomic-write';
@@ -253,9 +254,17 @@ function registerRepositoryHandlers(): void {
     'agent:fetchStatistics': async (params) =>
       fetchAgentStatisticsLive(params as import('./agent-statistics').AgentStatisticsFetchInput),
     'menu:sync-state': async (state) => {
-      const patch = state as { exportEnabled?: boolean; saveEnabled?: boolean; closeEnabled?: boolean };
+      const patch = state as {
+        exportEnabled?: boolean;
+        saveEnabled?: boolean;
+        closeEnabled?: boolean;
+        orchestrationTraceEnabled?: boolean;
+      };
       if (typeof patch.exportEnabled === 'boolean') {
         setExportProjectEnabled(patch.exportEnabled);
+      }
+      if (typeof patch.orchestrationTraceEnabled === 'boolean') {
+        setGraphOrchestrationTraceEnabled(patch.orchestrationTraceEnabled);
       }
       if (typeof patch.saveEnabled === 'boolean') {
         setSaveEnabled(patch.saveEnabled);
