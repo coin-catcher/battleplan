@@ -56,6 +56,42 @@ describe('task-status-coalesce', () => {
     expect(taskChatAwaitingWorkflowReply(messages, 't1', 'r1')).toBe(true);
   });
 
+  it('accepts engine REVIEW when latest run is FINISHED even if live is optimistic DOING', () => {
+    const live = task({ status: 'DOING', cursor_agent_id: 'a1', latest_run_id: 'r1' });
+    const inbound = task({ status: 'REVIEW' });
+    const messages: ChatMessage[] = [
+      {
+        message_id: 'u1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'user',
+        content: 'go',
+        run_id: 'r1',
+        intent: 'feedback',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        message_id: 'a1',
+        scope: 'task',
+        project_id: 'p1',
+        task_id: 't1',
+        role: 'assistant',
+        content: 'Summary of work.',
+        run_id: 'r1',
+        intent: 'feedback',
+        created_at: '2026-01-01T00:00:01.000Z',
+      },
+    ];
+    expect(shouldCoalesceInboundTaskStatus(
+      live,
+      inbound,
+      messages,
+      true,
+      { status: 'FINISHED', result: 'Summary of work.' },
+    )).toBe(false);
+  });
+
   it('accepts engine REVIEW when assistant reply is substantive', () => {
     const live = task({ status: 'DOING', cursor_agent_id: 'a1', latest_run_id: 'r1' });
     const inbound = task({ status: 'REVIEW' });

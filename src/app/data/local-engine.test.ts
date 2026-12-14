@@ -1008,7 +1008,7 @@ describe('LocalEngine', () => {
     });
     const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
     task.cursor_agent_id = 'agent-task';
-    task.status = 'REVIEW';
+    task.status = 'DOING';
     task.latest_run_id = 'run-live';
     await repo.saveTask(task);
     await repo.saveMessage({
@@ -1024,6 +1024,38 @@ describe('LocalEngine', () => {
     });
     const page = await engine.listTaskMessages(task.task_id);
     expect(page.task.status).toBe('DOING');
+  });
+
+  it('does not pull REVIEW back to DOING while latest run is still running', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'REVIEW';
+    task.latest_run_id = 'run-live';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-live',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('REVIEW');
   });
 
   it('moves task to REVIEW when latest run is FINISHED with assistant reply', async () => {
