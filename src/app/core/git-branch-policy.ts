@@ -32,7 +32,12 @@ export function mergeProjectGitPolicy(
       || legacySourceFromStartingRef(project.starting_ref)
       || undefined);
   const target = fromDoc.target_branch ?? (project.release_target_ref?.trim() || undefined);
-  const working = fromDoc.project_working_branch ?? (project.release_version_branch?.trim() || undefined);
+  let working = fromDoc.project_working_branch ?? (project.release_version_branch?.trim() || undefined);
+  const sourceRef = source?.trim();
+  if (working && sourceRef && working.trim() === sourceRef) {
+    const legacy = project.release_version_branch?.trim();
+    working = legacy && legacy !== sourceRef ? legacy : undefined;
+  }
   return {
     repository_url: repoUrl,
     source_branch: source,
@@ -131,14 +136,64 @@ export function currentWorkingBranchSubproject(
   return defaultWorkingBranchName({ kind: 'project', project: subproject });
 }
 
+export function isProjectWorkingBranchDistinct(working: string, source: string): boolean {
+  const w = working.trim();
+  const s = source.trim();
+  return Boolean(w && s && w !== s);
+}
+
+export const PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR =
+  'Project working branch cannot be the same as the Source branch. Use a dedicated Cursor agent branch (for example cursor/…) for semver bumps and Approve and merge.';
+
+/** Prefer a working branch name that is safe to merge into Source via PR. */
+export function coerceProjectWorkingBranch(
+  candidate: string | undefined,
+  source: string,
+  fallback: string,
+): string {
+  const s = source.trim() || DEFAULT_DEVELOP_BRANCH;
+  const c = candidate?.trim();
+  if (c && c !== s) return c;
+  const f = fallback.trim();
+  if (f && f !== s) return f;
+  return f || c || '';
+}
+
+/** Value written to task_graphs.json git.project_working_branch and release_version_branch. */
+export function resolvePersistedProjectWorkingBranch(
+  project: Project,
+  existing?: TaskGraphsProjectGit | null,
+  candidateOverride?: string,
+): string {
+  const source = sourceBranch(project, existing);
+  const policy = mergeProjectGitPolicy(project, existing);
+  const previousDoc = existing?.project_working_branch?.trim();
+  const candidate = candidateOverride?.trim() || policy.project_working_branch?.trim();
+  const defaultName = defaultWorkingBranchName({ kind: 'project', project });
+  const fallback = previousDoc && previousDoc !== source
+    ? previousDoc
+    : (project.release_version_branch?.trim() && project.release_version_branch.trim() !== source
+      ? project.release_version_branch.trim()
+      : defaultName);
+  return coerceProjectWorkingBranch(candidate, source, fallback);
+}
+
 export function buildTaskGraphsGitFromProject(project: Project, existing?: TaskGraphsProjectGit): TaskGraphsProjectGit {
   const base = { ...(existing ?? {}) };
   const repo = repositoryUrl(project, existing);
   if (repo) base.repository_url = repo;
   base.source_branch = sourceBranch(project, existing);
   base.target_branch = targetBranch(project, existing);
-  const working = mergeProjectGitPolicy(project, existing).project_working_branch;
-  if (working) base.project_working_branch = working;
+  const working = resolvePersistedProjectWorkingBranch(project, existing);
+  if (working && isProjectWorkingBranchDistinct(working, base.source_branch ?? DEFAULT_DEVELOP_BRANCH)) {
+    base.project_working_branch = working;
+  } else if (existing?.project_working_branch?.trim()) {
+    const prior = existing.project_working_branch.trim();
+    const source = base.source_branch ?? DEFAULT_DEVELOP_BRANCH;
+    if (isProjectWorkingBranchDistinct(prior, source)) {
+      base.project_working_branch = prior;
+    }
+  }
   return base;
 }
 
@@ -152,7 +207,12 @@ export function hydrateProjectGitFields(
   if (policy.repository_url) next.repo_url = policy.repository_url;
   if (policy.source_branch) next.release_source_ref = policy.source_branch;
   if (policy.target_branch) next.release_target_ref = policy.target_branch;
-  if (policy.project_working_branch) next.release_version_branch = policy.project_working_branch;
+  if (policy.project_working_branch && isProjectWorkingBranchDistinct(
+    policy.project_working_branch,
+    policy.source_branch ?? sourceBranch(project, docGit),
+  )) {
+    next.release_version_branch = policy.project_working_branch;
+  }
   if (policy.source_branch) next.starting_ref = policy.source_branch;
   return next;
 }

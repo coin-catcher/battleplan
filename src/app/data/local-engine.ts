@@ -31,6 +31,8 @@ import {
   branchNamesFromRun,
   pickBranchInfoFromRun,
   pickTaskAgentBranch,
+  resolveProjectMergeBranch,
+  resolveProjectWorkingBranchAfterVersionBump,
 } from '../core/agent-branch';
 import type { BattleplanPromptValues } from '../core/battleplan-prompt-config';
 import {
@@ -165,6 +167,8 @@ import {
   ensureProjectWorkingBranchField,
   ensureTaskBriefWorkingBranch,
   gitPolicyMarkdownBlock,
+  isProjectWorkingBranchDistinct,
+  PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR,
   sourceBranch,
   targetBranch,
 } from '../core/git-branch-policy';
@@ -548,6 +552,10 @@ export class LocalEngine {
     }
     if (patch.project_working_branch !== undefined) {
       const next = patch.project_working_branch.trim();
+      const source = sourceBranch(project);
+      if (next && !isProjectWorkingBranchDistinct(next, source)) {
+        throw new Error(PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR);
+      }
       const prev = project.release_version_branch ?? '';
       if (next !== prev) changes.push(`Project working branch: ${next || 'cleared'}`);
       project.release_version_branch = next || undefined;
@@ -2492,7 +2500,8 @@ export class LocalEngine {
   }
 
   async approveProjectRelease(projectId: string): Promise<Project> {
-    const project = await this.requireProject(projectId);
+    const context = await this.getProjectContext(projectId);
+    const project = context.project;
     if (project.parent_task_id || project.parent_project_id) {
       throw new Error('Approve and merge is only available on the root project.');
     }
@@ -2501,8 +2510,22 @@ export class LocalEngine {
     }
     const token = requireProjectGithubPat(project);
     const { owner, repo } = repoSlugFromProject(project);
-    const base = sourceBranch(project);
-    const head = currentWorkingBranchProject(project);
+    const base = sourceBranch(project, context.docGit);
+    let bumpRunBranches: string[] = [];
+    if (project.cursor_agent_id && project.latest_run_id) {
+      try {
+        const latest = await this.cursor.getRun(project.cursor_agent_id, project.latest_run_id);
+        bumpRunBranches = branchNamesFromRun(latest);
+      } catch {
+        // ignore missing run metadata
+      }
+    }
+    const head = await resolveProjectMergeBranch({
+      project,
+      docGit: context.docGit,
+      token,
+      extraBranches: bumpRunBranches,
+    });
     await this.guardWorkingBranchSyncedForMerge({
       owner,
       repo,
@@ -2802,9 +2825,13 @@ export class LocalEngine {
     const user = messages.find((message) => message.run_id === run.id && message.role === 'user');
     if (user?.intent === 'release_version_bump') {
       const reply = await this.assistantText(project.cursor_agent_id!, run);
-      const parsed = parseReleaseVersionBranch(reply);
-      const runBranches = branchNamesFromRun(run);
-      const branch = parsed ?? runBranches.at(-1) ?? currentWorkingBranchProject(project);
+      const doc = await this.repo.readTaskGraphsDocument(projectId);
+      const branch = await resolveProjectWorkingBranchAfterVersionBump({
+        project,
+        docGit: doc?.git ?? null,
+        replyText: reply,
+        run,
+      });
       project.release_version_branch = branch;
       if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
         try {

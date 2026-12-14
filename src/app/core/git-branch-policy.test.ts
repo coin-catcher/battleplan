@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, ProjectTask } from './models';
 import {
+  buildTaskGraphsGitFromProject,
+  coerceProjectWorkingBranch,
   currentWorkingBranchProject,
   currentWorkingBranchTask,
   defaultWorkingBranchName,
+  isProjectWorkingBranchDistinct,
   mergeProjectGitPolicy,
+  resolvePersistedProjectWorkingBranch,
   sourceBranch,
   targetBranch,
 } from './git-branch-policy';
@@ -80,5 +84,37 @@ describe('git-branch-policy', () => {
     const t = task({ discovery_task_slug: 'add-auth' });
     expect(defaultWorkingBranchName({ kind: 'task', task: t, project: project() })).toMatch(/^cursor\/add-auth-/);
     expect(defaultWorkingBranchName({ kind: 'project', project: project() })).toMatch(/^cursor\/battle-plan-/);
+  });
+
+  it('ignores project_working_branch in doc when it equals Source', () => {
+    const legacy = project({
+      release_source_ref: 'develop',
+      release_version_branch: 'cursor/my-work',
+    });
+    const policy = mergeProjectGitPolicy(legacy, { project_working_branch: 'develop', source_branch: 'develop' });
+    expect(policy.project_working_branch).toBe('cursor/my-work');
+  });
+
+  it('coerces working branch away from Source', () => {
+    expect(coerceProjectWorkingBranch('develop', 'develop', 'cursor/fallback')).toBe('cursor/fallback');
+    expect(isProjectWorkingBranchDistinct('cursor/x', 'develop')).toBe(true);
+    expect(isProjectWorkingBranchDistinct('develop', 'develop')).toBe(false);
+  });
+
+  it('does not persist Source as project_working_branch in task_graphs git block', () => {
+    const p = project({
+      release_source_ref: 'develop',
+      release_version_branch: 'develop',
+    });
+    const doc = buildTaskGraphsGitFromProject(p, {
+      source_branch: 'develop',
+      target_branch: 'main',
+      project_working_branch: 'cursor/saved',
+    });
+    expect(doc.project_working_branch).toBe('cursor/saved');
+    expect(resolvePersistedProjectWorkingBranch(p, {
+      source_branch: 'develop',
+      project_working_branch: 'cursor/saved',
+    })).toBe('cursor/saved');
   });
 });
