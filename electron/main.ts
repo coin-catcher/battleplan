@@ -33,6 +33,8 @@ import type {
   TaskCodeOutput,
   TaskResearchOutput,
 } from '../src/app/core/models';
+import { isHttpOrHttpsUrl } from '../src/app/core/external-url';
+import { attachExternalLinkHandlers } from './external-links';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
@@ -118,6 +120,10 @@ async function createWindow(): Promise<void> {
   } else {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/frontend/browser/index.html'));
   }
+
+  attachExternalLinkHandlers(mainWindow.webContents, {
+    devServerUrl: devUrl,
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -231,7 +237,11 @@ function registerRepositoryHandlers(): void {
     'update:install': async () => installPendingRelease(),
     'update:check': async () => checkForUpdatesFromGitHub(true),
     'shell:openExternal': async (url) => {
-      await shell.openExternal(url as string);
+      const target = String(url ?? '').trim();
+      if (!isHttpOrHttpsUrl(target)) {
+        throw new Error('Only http(s) URLs can be opened externally.');
+      }
+      await shell.openExternal(target);
       return { ok: true };
     },
     'agent:testConnection': async (params) =>

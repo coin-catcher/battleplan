@@ -725,7 +725,7 @@
               </section>
             }
             @if (projectPageTab() === 'chat') {
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
@@ -766,7 +766,7 @@
               }
             </div>
             @if (agentInteractionPrompt(); as prompt) {
-              <section class="agent-interaction-panel" aria-label="Agent input required">
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                 <header class="agent-interaction-head">
                   <h3>{{ prompt.title }}</h3>
                 </header>
@@ -1121,7 +1121,7 @@
                   }
                 </div>
                 <div class="task-chat-scroll-host">
-                  <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+                  <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
                     @for (item of timeline(); track item.id) {
                       @if (item.kind === 'message') {
                         <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
@@ -1163,7 +1163,7 @@
                   </div>
                 </div>
                 @if (agentInteractionPrompt(); as prompt) {
-                  <section class="agent-interaction-panel" aria-label="Agent input required">
+                  <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                     <header class="agent-interaction-head">
                       <h3>{{ prompt.title }}</h3>
                     </header>
@@ -1485,7 +1485,7 @@
                 </div>
               }
             </div>
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
@@ -1526,7 +1526,7 @@
               }
             </div>
             @if (agentInteractionPrompt(); as prompt) {
-              <section class="agent-interaction-panel" aria-label="Agent input required">
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
                 <header class="agent-interaction-head">
                   <h3>{{ prompt.title }}</h3>
                 </header>

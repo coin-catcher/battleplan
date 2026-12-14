@@ -139,10 +139,11 @@ import {
 } from './core/battleplan-prompt-config';
 import { battleplanProjectDir } from './core/battleplan-storage';
 import { graphDeltaOpCountsFromAssistant } from './core/graph-delta-stats';
+import { ExternalLinksClickDirective } from './core/external-link-click.directive';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, MarkdownComponent, AgentStatsComponent],
+  imports: [FormsModule, MarkdownComponent, AgentStatsComponent, ExternalLinksClickDirective],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
