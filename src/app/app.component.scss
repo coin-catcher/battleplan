@@ -245,6 +245,12 @@
   .config { grid-template-columns: 1fr; }
 }
 
+.plan-inline-toolbar {
+  margin: 0 0 10px;
+  display: flex;
+  justify-content: flex-start;
+}
+
 .agent-interaction-panel {
   margin: 0 0 12px;
   padding: 12px 14px;

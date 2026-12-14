@@ -89,6 +89,20 @@ export function looksLikeGrillingAwaitingHuman(text: string): boolean {
   return false;
 }
 
+/** Plan run finished but user has not approved Build / agent has not pushed a branch. */
+export function cursorPlanRunAwaitingBuild(content: string, run?: AgentRunTextSource): boolean {
+  const branches = run?.git?.branches;
+  if (Array.isArray(branches) && branches.length > 0) return false;
+  const merged = `${run?.result?.trim() ?? ''}\n${content.trim()}`.trim();
+  if (!merged) return false;
+  const planHeader = /(^|\n)#+\s*(plan|implementation\s+plan|proposed\s+plan)(\b|:)/im.test(merged);
+  const planArtifactCue = /artifacts\/plans\/|\.plan\.md(?:\b|$)|\/plans\//i.test(merged);
+  if (run?.mode === 'plan' && (planHeader || merged.length >= 120)) return true;
+  if (planHeader && merged.length >= 80) return true;
+  if (planArtifactCue && merged.length >= 80) return true;
+  return false;
+}
+
 function looksLikeInterimAcknowledgment(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
@@ -133,6 +147,7 @@ export function isWorkflowTerminalAgentReply(content: string, run?: AgentRunText
   const result = run?.result?.trim() ?? '';
   const body = (result || content).trim();
 
+  if (cursorPlanRunAwaitingBuild(content, run)) return false;
   if (looksLikeInterimAcknowledgment(body)) return false;
   if (looksLikeGrillingAwaitingHuman(body)) return false;
 

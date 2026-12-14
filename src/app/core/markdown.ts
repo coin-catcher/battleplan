@@ -5,7 +5,11 @@ export function isMarkdownPath(path: string): boolean {
 }
 
 export function prepareMarkdown(value: string): string {
-  const fenced = value.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (match, lang: string, body: string) => {
+  const normalized = value
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{4,}/g, '\n\n\n');
+  const fenced = normalized.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (match, lang: string, body: string) => {
     const language = lang.trim().toLowerCase();
     if (language === 'mermaid') return match;
     if (!/\bquadrantChart\b/.test(body)) return match;

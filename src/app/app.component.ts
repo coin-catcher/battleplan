@@ -49,6 +49,7 @@ import type { AgentOptionDefinition } from './core/agent-types';
 import { isAgentDraftId } from './core/agent-id';
 import { AgentStatsComponent } from './components/agent-stats/agent-stats.component';
 import { AgentConnectionService } from './data/agent-connection.service';
+import { buildChatTimeline, type ChatTimelineItem } from './core/chat-timeline';
 import { isMarkdownPath, prepareMarkdown } from './core/markdown';
 import { MINDMAP_THEMES, normalizeMindmapTheme, type MindmapThemeId } from './core/mindmap-theme';
 import { applyTheme, THEMES, type ThemeId } from './core/themes';
@@ -124,7 +125,12 @@ import {
   isBrainstormingAbandoned,
 } from './core/brainstorm-session';
 import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
-import { resolveAgentInteractionPrompt, resolvePlanBuildEligibility } from './core/agent-interaction-prompt';
+import {
+  PLAN_ARTIFACT_PATH_RE,
+  resolveAgentInteractionPrompt,
+  resolvePlanBuildEligibility,
+  type PlanBuildEligibility,
+} from './core/agent-interaction-prompt';
 import {
   BATTLEPLAN_PROMPT_DEFINITIONS,
   battleplanPromptFormFromProject,
@@ -311,6 +317,7 @@ export class AppComponent implements OnInit {
         projectId: task.subproject_id,
         taskStatus: task.status,
         latestAgentRun: this.store.chatLatestAgentRun(),
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
       });
     }
     if (selection.kind === 'task') {
@@ -322,6 +329,7 @@ export class AppComponent implements OnInit {
         taskId: task.task_id,
         taskStatus: task.status,
         latestAgentRun: this.store.chatLatestAgentRun(),
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
       });
     }
     if (selection.kind === 'project') {
@@ -333,6 +341,7 @@ export class AppComponent implements OnInit {
         latestAgentRun: this.store.chatLatestAgentRun(),
         projectId: project.project_id,
         taskStatus: project.status ?? 'REVIEW',
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
       });
     }
     return null;
@@ -1719,14 +1728,23 @@ export class AppComponent implements OnInit {
     }, 3000);
   }
 
-  timeline(): Array<
-    | { id: string; kind: 'message'; message: ChatMessage }
-    | { id: string; kind: 'artifact'; artifact: ChatArtifact }
-  > {
-    return [
-      ...this.store.messages().map((message) => ({ id: message.message_id, at: message.created_at, kind: 'message' as const, message })),
-      ...this.store.artifacts().map((artifact) => ({ id: artifact.path, at: artifact.updated_at, kind: 'artifact' as const, artifact })),
-    ].sort((left, right) => left.at.localeCompare(right.at));
+  timeline(): ChatTimelineItem[] {
+    return buildChatTimeline(this.store.messages(), this.store.artifacts());
+  }
+
+  planBuildForMessage(message: ChatMessage): PlanBuildEligibility | null {
+    if (message.role !== 'assistant') return null;
+    const eligible = this.planBuildEligible();
+    if (eligible?.assistantMessageId === message.message_id) return eligible;
+    return null;
+  }
+
+  planBuildForArtifact(artifact: ChatArtifact): PlanBuildEligibility | null {
+    const eligible = this.planBuildEligible();
+    if (!eligible) return null;
+    const path = artifact.path ?? artifact.name ?? '';
+    if (!PLAN_ARTIFACT_PATH_RE.test(path) || !artifact.text?.trim()) return null;
+    return eligible;
   }
 
   speaker(message: ChatMessage): string {

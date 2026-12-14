@@ -26,7 +26,7 @@ export function agentTurnMayCompleteWorkflow(
   const normalizedRun = run ? { ...run, status } : undefined;
 
   if (status === 'FINISHED') {
-    return isSubstantiveAgentResponse(content, normalizedRun);
+    return isWorkflowTerminalAgentReply(content, normalizedRun);
   }
   if (isTerminalAgentRunStatus(status)) {
     return isSubstantiveAgentResponse(content, normalizedRun);
