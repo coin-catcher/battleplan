@@ -1,12 +1,12 @@
 {
   "version": 2,
   "project_id": "15ddb36c-b9ec-4732-9ac1-6049da532e8a",
-  "updated_at": "2026-12-13T19:04:00.598Z",
+  "updated_at": "2026-12-14T03:20:19.440Z",
   "git": {
     "repository_url": "https://github.com/coin-catcher/battleplan",
     "source_branch": "cursor/wire-agent-library-into-workflows-d4c5",
     "target_branch": "main",
-    "project_working_branch": "cursor/mindmap-task-interactions-3ef6"
+    "project_working_branch": "develop"
   },
   "prompts": {
     "project_standing_context": "This is the BattlePlan app. this app is used to organize an idea as a project into many connected tasks and subprojects.  this is rendered as a mindmap with different kinds of connected nodes (tasks and subprojects).  \n\nwhen starting a new Code task, create a new branch off of the \"develop\" branch.  use this branch for all changes requested in the chat history for this Code task."
