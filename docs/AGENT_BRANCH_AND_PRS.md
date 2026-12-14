@@ -74,7 +74,7 @@ Merges **Source** into **Target** (e.g. `develop` → `main`) for pending releas
 
 Rebuild the **desktop/Electron** app after upgrading Battleplan so pre-sync and `releasePromotion` logic is active.
 
-**Approve and merge** still uses **strict** preflight on agent **working** branches (behind base blocks until the agent syncs).
+**Approve and merge** uses **strict** preflight on agent **working** branches (see scenario table below).
 
 ## Approve and merge
 
@@ -82,10 +82,19 @@ Uses the project **GitHub PAT** from `project_config.json` / project settings:
 
 1. Resolve head = `current_working_branch` for the node.
 2. Base = `source_branch` for the project.
-3. **Preflight:** If the working branch is **behind** base, Battleplan messages the Cursor agent to merge base into the working branch (no PR is opened). Retry Approve after the agent pushes.
+3. **Preflight** ([`merge-preflight.ts`](../src/app/core/merge-preflight.ts)): Measure working vs Source. If **behind**, Battleplan tries `POST /merges` to merge Source into working on GitHub, then re-measures. If still behind or the merge conflicts, it messages the Cursor agent (no PR is opened). Retry Approve after the agent pushes. If **ahead is 0** and **behind is 0**, Approve explains that there is nothing to merge (complete post–Release version bump first if needed).
 4. `POST /repos/{owner}/{repo}/pulls` (skipped when an open PR already exists for that head/base).
 5. **Update branch** on the PR when GitHub allows, then **`PUT …/merge`** when mergeable.
 6. On merge conflict, the project or task agent receives the same merge-base recovery prompt as tasks; retry Approve after the push.
 7. Record pending release notes from PR commits (tasks) or complete project REVIEW (root semver).
 
 Agents should report which branch they pushed in the run summary; Battleplan does not use Cursor `prUrl` from runs for merge.
+
+### Branch compare scenarios (Approve)
+
+| ahead | behind | Behavior |
+|-------|--------|----------|
+| > 0 | 0 | Open PR working → Source and merge |
+| > 0 | > 0 | Dispatch agent: merge Source into working; retry |
+| 0 | > 0 | GitHub pre-sync + agent if needed; retry (never a dead-end manual-only message) |
+| 0 | 0 | No PR; prompt to run version bump or confirm Source already has changes |
