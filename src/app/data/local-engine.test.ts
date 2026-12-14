@@ -175,6 +175,74 @@ describe('LocalEngine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('executeReleaseProjectChanges pre-syncs target into source when behind', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-12-14T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      status: 'DOING',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/battleplan',
+      release_source_ref: 'develop',
+      release_target_ref: 'main',
+      release_post_merge_prompt: '',
+      created_at: '2026-12-14T00:00:00.000Z',
+      updated_at: '2026-12-14T00:00:00.000Z',
+    });
+    await repo.savePendingChanges('p1', [{
+      change_id: 'c1',
+      task_id: 't1',
+      task_title: 'Task',
+      summary: 'Change',
+      merged_to_develop_at: '2026-12-13T00:00:00.000Z',
+    }]);
+    const merges: string[] = [];
+    const fetchMock = vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/')) {
+        return new Response(JSON.stringify({
+          ahead_by: 2,
+          behind_by: 65,
+          status: 'diverged',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        merges.push('merges');
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
+      if (target.includes('/pulls?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (target.includes('/pulls') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ number: 99, html_url: 'https://github.com/pr/99' }), { status: 201 });
+      }
+      if (target.includes('/update-branch')) {
+        return new Response(JSON.stringify({ message: 'Updating' }), { status: 202 });
+      }
+      if (target.includes('/pulls/99') && target.includes('/commits')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (target.includes('/pulls/99') && !target.includes('update')) {
+        return new Response(JSON.stringify({ mergeable: true, mergeable_state: 'clean' }), { status: 200 });
+      }
+      if (target.includes('/merge')) {
+        return new Response(JSON.stringify({ merged: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await engine.executeReleaseProjectChanges('p1');
+    expect(merges.length).toBeGreaterThan(0);
+    expect(await repo.listPendingChanges('p1')).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
   it('executeReleaseProjectChanges merges when source is behind target but ahead', async () => {
     const repo = new MemoryRepository();
     const engine = new LocalEngine(repo, cursor(), () => '2026-12-14T00:00:00.000Z', () => 'id-1');
