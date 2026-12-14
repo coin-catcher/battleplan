@@ -369,6 +369,14 @@ export class BattleplanApi {
     return this.engine.reconcileGraphOrchestration(projectId);
   }
 
+  getGraphOrchestrationTraceText(projectId: string): string {
+    return this.engine.getGraphOrchestrationTraceText(projectId);
+  }
+
+  clearGraphOrchestrationTrace(projectId: string): void {
+    this.engine.clearGraphOrchestrationTrace(projectId);
+  }
+
   relocateMindmapLink(
     projectId: string,
     link: import('../core/link-relocation').MindmapLinkRef,

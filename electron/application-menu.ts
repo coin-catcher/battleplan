@@ -18,7 +18,8 @@ export type MenuAction =
   | 'save'
   | 'check-for-updates'
   | 'cursor-api-key'
-  | 'github-pat';
+  | 'github-pat'
+  | 'graph-orchestration-trace';
 
 export interface MenuProject {
   id: string;
@@ -123,6 +124,13 @@ export function rebuildApplicationMenu(
 
   const settingsSubmenu: MenuItemConstructorOptions[] = [
     {
+      id: 'graph-orchestration-trace',
+      label: 'Task Graph Orchestration Trace…',
+      enabled: false,
+      click: () => sendMenuAction(getWindow(), 'graph-orchestration-trace'),
+    },
+    { type: 'separator' },
+    {
       id: 'toggle-devtools',
       label: 'Developer Tools',
       accelerator: isMac ? 'Alt+Command+I' : 'Ctrl+Shift+I',
@@ -156,5 +164,10 @@ export function setSaveEnabled(enabled: boolean): void {
 
 export function setCloseProjectEnabled(enabled: boolean): void {
   const item = Menu.getApplicationMenu()?.getMenuItemById('close-project');
+  if (item) item.enabled = enabled;
+}
+
+export function setGraphOrchestrationTraceEnabled(enabled: boolean): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById('graph-orchestration-trace');
   if (item) item.enabled = enabled;
 }

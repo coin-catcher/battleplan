@@ -399,6 +399,9 @@ export class AppComponent implements OnInit {
   dependencies: string[] = [];
   siblingDependencies: string[] = [];
   readonly releaseChangesModalOpen = signal(false);
+  readonly graphOrchestrationTraceModalOpen = signal(false);
+  readonly graphOrchestrationTraceText = signal('');
+  readonly graphOrchestrationTraceCopyNotice = signal('');
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -687,6 +690,7 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const projectId = this.store.projectId();
       const exportEnabled = Boolean(this.store.project());
+      const orchestrationTraceEnabled = Boolean(this.store.project());
       const closeEnabled = Boolean(projectId) && this.store.openTabs().includes(projectId!);
       const saveEnabled = this.editorIsDirty()
         || ((selection.kind === 'project' && Boolean(this.title.trim()))
@@ -694,7 +698,12 @@ export class AppComponent implements OnInit {
         || selection.kind === 'task'
         || selection.kind === 'agent'
         || selection.kind === 'agent-create');
-      void electronBridge()?.invoke('menu:sync-state', { exportEnabled, saveEnabled, closeEnabled });
+      void electronBridge()?.invoke('menu:sync-state', {
+        exportEnabled,
+        saveEnabled,
+        closeEnabled,
+        orchestrationTraceEnabled,
+      });
     });
     effect(() => {
       if (!this.desktop) return;
@@ -882,8 +891,47 @@ export class AppComponent implements OnInit {
       case 'github-pat':
         this.openGithubPat();
         break;
+      case 'graph-orchestration-trace':
+        this.openGraphOrchestrationTraceModal();
+        break;
       default:
         break;
+    }
+  }
+
+  openGraphOrchestrationTraceModal(): void {
+    if (!this.store.project()) {
+      this.store.notice.set('Open a project to view the task graph orchestration trace.');
+      return;
+    }
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('');
+    this.graphOrchestrationTraceModalOpen.set(true);
+  }
+
+  closeGraphOrchestrationTraceModal(): void {
+    this.graphOrchestrationTraceModalOpen.set(false);
+    this.graphOrchestrationTraceCopyNotice.set('');
+  }
+
+  refreshGraphOrchestrationTraceModal(): void {
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('');
+  }
+
+  clearGraphOrchestrationTraceModal(): void {
+    this.store.clearGraphOrchestrationTrace();
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('Trace cleared for this project session.');
+  }
+
+  async copyGraphOrchestrationTrace(): Promise<void> {
+    const text = this.graphOrchestrationTraceText();
+    try {
+      await navigator.clipboard.writeText(text);
+      this.graphOrchestrationTraceCopyNotice.set('Copied to clipboard.');
+    } catch {
+      this.graphOrchestrationTraceCopyNotice.set('Could not copy — select the text below and copy manually.');
     }
   }
 
