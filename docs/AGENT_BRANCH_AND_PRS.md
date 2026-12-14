@@ -59,6 +59,18 @@ Configured **working branch** in Task Brief JSON is authoritative. When empty, B
 
 If the working branch has no commits ahead of the base, Approve fails with a clear error instead of GitHub HTTP 422.
 
+## Release Changes
+
+Merges **Source** into **Target** (e.g. `develop` → `main`) for pending release notes:
+
+1. PR **head** = Source, **base** = Target.
+2. **Release promotion:** If Source is **behind** Target but still **ahead** (commits to ship), Battleplan **opens the PR** anyway (`releasePromotion` readiness). This is normal when Target moved forward.
+3. **Update branch** on the PR (GitHub merges Target into Source), then **merge** when mergeable.
+4. On merge conflict after update-branch, Battleplan messages the **project** Cursor agent to merge Target into Source (same geometry as update-branch). Retry **Release Changes** after the agent pushes.
+5. Clears pending changes and optionally starts the post–Release Changes version-bump agent.
+
+**Approve and merge** still uses **strict** preflight on agent **working** branches (behind base blocks until the agent syncs). Release does **not** agent-sync before opening the PR; GitHub update-branch runs first.
+
 ## Approve and merge
 
 Uses the project **GitHub PAT** from `project_config.json` / project settings:

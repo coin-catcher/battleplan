@@ -208,13 +208,18 @@ export function formatBranchNotSyncedError(input: {
   owner: string;
   repo: string;
   behindBy: number;
+  /** When true, append {@link BRANCH_SYNC_AGENT_SENTINEL} (agent was dispatched). */
+  agentDispatched?: boolean;
 }): string {
-  return [
+  const lines = [
     `Branch "${input.headLabel}" is ${input.behindBy} commit(s) behind "${input.base}" on ${input.owner}/${input.repo}.`,
     'Merge the latest base branch into the working branch and push before Approve and merge.',
-    BRANCH_SYNC_AGENT_SENTINEL,
-  ].join(' ');
+  ];
+  if (input.agentDispatched) lines.push(BRANCH_SYNC_AGENT_SENTINEL);
+  return lines.join(' ');
 }
+
+export type MergeReadinessPolicy = 'strictWorkingBranch' | 'releasePromotion';
 
 export const BRANCH_SYNC_AGENT_SENTINEL =
   'sent the Cursor agent to merge the base branch into the working branch';
@@ -246,6 +251,7 @@ export function assertHeadReadyForMerge(input: {
   status?: string;
   baseTip?: string;
   headTip?: string;
+  readiness?: MergeReadinessPolicy;
 }): void {
   if (input.aheadBy <= 0) {
     throw new Error(formatBranchAheadError({
@@ -260,13 +266,15 @@ export function assertHeadReadyForMerge(input: {
       headTip: input.headTip,
     }));
   }
-  if (input.behindBy > 0) {
+  const policy = input.readiness ?? 'strictWorkingBranch';
+  if (input.behindBy > 0 && policy === 'strictWorkingBranch') {
     throw new BranchNotSyncedError(formatBranchNotSyncedError({
       headLabel: input.headLabel,
       base: input.base,
       owner: input.owner,
       repo: input.repo,
       behindBy: input.behindBy,
+      agentDispatched: false,
     }));
   }
 }
@@ -545,6 +553,7 @@ export async function createPullRequest(input: {
   title: string;
   body?: string;
   token: string;
+  readiness?: MergeReadinessPolicy;
 }): Promise<GithubPullRequestRef> {
   const measured = await measureBranchAhead(input.owner, input.repo, input.base, input.head, input.token);
   let baseTip: string | undefined;
@@ -566,6 +575,7 @@ export async function createPullRequest(input: {
     status: measured.status,
     baseTip,
     headTip,
+    readiness: input.readiness,
   });
   const existing = await findOpenPullRequest(input.owner, input.repo, input.head, input.base, input.token);
   if (existing) return existing;
@@ -709,6 +719,7 @@ export async function createAndMergePullRequest(input: {
   title: string;
   body?: string;
   token: string;
+  readiness?: MergeReadinessPolicy;
 }): Promise<{ pull: GithubPullRequestRef; commits: GithubCompareCommit[] }> {
   const pull = await createPullRequest(input);
   await mergePullRequestWhenReady(input.owner, input.repo, pull.number, input.token);
