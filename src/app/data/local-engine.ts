@@ -2387,15 +2387,28 @@ export class LocalEngine {
     const { owner, repo } = repoSlugFromProject(project);
     const source = releaseSourceBranch(project);
     const target = releaseTargetBranch(project);
-    await createAndMergePullRequest({
-      owner,
-      repo,
-      head: source,
-      base: target,
-      title: `Release: ${project.title}`,
-      body: `Merge accumulated \`${source}\` changes into \`${target}\`.`,
-      token,
-    });
+    try {
+      await createAndMergePullRequest({
+        owner,
+        repo,
+        head: source,
+        base: target,
+        title: `Release: ${project.title}`,
+        body: `Merge accumulated \`${source}\` changes into \`${target}\`.`,
+        token,
+        readiness: 'releasePromotion',
+      });
+    } catch (error) {
+      if (isGithubMergeConflictError(error)) {
+        const fresh = await this.requireProject(projectId);
+        await this.dispatchProjectWorkingBranchSync(fresh, source, target);
+        throw new Error(
+          `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
+          + 'Try Release Changes again after the agent finishes.',
+        );
+      }
+      throw error;
+    }
     await this.repo.savePendingChanges(projectId, []);
     const postMerge = resolveReleasePostMergeAgentPrompt(project);
     if (!postMerge.dispatch) {
@@ -3300,6 +3313,7 @@ export class LocalEngine {
         owner: input.owner,
         repo: input.repo,
         behindBy: measured.behindBy,
+        agentDispatched: true,
       }));
     }
   }

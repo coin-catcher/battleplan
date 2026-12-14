@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appendPendingChangeRows } from './pending-changes';
 import {
+  BRANCH_SYNC_AGENT_SENTINEL,
   createPullRequest,
   fetchCommitsAheadOfBase,
+  formatBranchNotSyncedError,
   isBranchNotSyncedError,
   isGithubMergeConflictError,
   measureBranchAhead,
@@ -93,6 +95,58 @@ describe('github-client', () => {
       title: 'Feature',
       token: 'ghp_test',
     })).rejects.toSatisfy((error: unknown) => isBranchNotSyncedError(error));
+  });
+
+  it('allows createPullRequest releasePromotion when source is behind target but ahead', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/compare/')) {
+        return new Response(JSON.stringify({ ahead_by: 2, behind_by: 65, status: 'diverged', commits: [] }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      if (url.includes('/pulls?state=open')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.endsWith('/pulls') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ number: 8, html_url: 'https://github.com/o/r/pull/8' }), { status: 201 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pull = await createPullRequest({
+      owner: 'o',
+      repo: 'r',
+      head: 'develop',
+      base: 'main',
+      title: 'Release',
+      token: 'ghp_test',
+      readiness: 'releasePromotion',
+    });
+    expect(pull.number).toBe(8);
+  });
+
+  it('formatBranchNotSyncedError omits agent sentinel unless dispatched', () => {
+    const without = formatBranchNotSyncedError({
+      headLabel: 'develop',
+      base: 'main',
+      owner: 'o',
+      repo: 'r',
+      behindBy: 3,
+    });
+    expect(without).not.toContain(BRANCH_SYNC_AGENT_SENTINEL);
+    const withAgent = formatBranchNotSyncedError({
+      headLabel: 'develop',
+      base: 'main',
+      owner: 'o',
+      repo: 'r',
+      behindBy: 3,
+      agentDispatched: true,
+    });
+    expect(withAgent).toContain(BRANCH_SYNC_AGENT_SENTINEL);
   });
 
   it('update-branch runs before merge when ready', async () => {

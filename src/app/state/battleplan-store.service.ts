@@ -2751,13 +2751,34 @@ export class BattleplanStore {
       if (this.watchingProjectChat(projectId)) this.applyConversation(page);
       this.notice.set('Release merge complete. Version bump agent started.');
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Release failed.');
-      try {
-        const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
-        this.applyConversation(page);
-      } catch {
-        // ignore secondary failure
+      const message = error instanceof Error ? error.message : 'Release failed.';
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        try {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+        } catch {
+          // ignore secondary failure
+        }
+        this.notice.set('Source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
+        this.agentComms.ensureProjectWatch(projectId);
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+        try {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+        } catch {
+          // ignore secondary failure
+        }
+        this.notice.set('Release merge conflict — the project agent is resolving it. Retry Release Changes after the push.');
+        this.agentComms.ensureProjectWatch(projectId);
+      } else {
+        this.error.set(message);
+        try {
+          const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
+          this.applyConversation(page);
+        } catch {
+          // ignore secondary failure
+        }
+        return;
       }
+      this.error.set(message);
       return;
     }
     if (runId) {
