@@ -34,6 +34,8 @@ export interface Project {
   dar?: string;
   cursor_chat_link: string;
   cursor_agent_id?: string;
+  /** When true, Battleplan sends Cursor runs in plan mode for this project agent. */
+  cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
   repo_url?: string;
   /** @deprecated Use git-branch-policy `sourceBranch`; mirrored from task_graphs.json when upgraded. */
@@ -149,6 +151,8 @@ export interface ProjectTask {
   map_y?: number;
   cursor_agent_id?: string;
   cursor_chat_link?: string;
+  /** When true, Battleplan sends Cursor runs in plan mode for this task agent. */
+  cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
   pending_action?: 'merge';
   /** Bound research agent from the project library (optional). */
@@ -250,6 +254,8 @@ export interface ConversationPage {
   artifacts: ChatArtifact[];
   project?: Project;
   latestAgentRun?: import('./agent-run-response').AgentRunTextSource;
+  /** Effective plan-mode flag for the linked Cursor agent on this conversation. */
+  cursorUsePlanMode?: boolean;
   /** Live Cursor question dialog from the active run stream (not persisted). */
   pendingCursorDialog?: import('./agent-interaction-prompt').GrillingQuestion[];
 }

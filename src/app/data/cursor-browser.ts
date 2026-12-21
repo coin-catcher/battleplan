@@ -1,3 +1,4 @@
+import { parseCursorAgentPayloadMode } from '../core/cursor-agent-mode';
 import { parseCursorRunStreamBody, type CursorRunStreamSnapshot } from '../core/cursor-run-stream';
 import { scheduleCursorGetRun } from '../core/cursor-get-run-scheduler';
 import { CursorAgentBusyError, isCursorAgentBusyMessage } from './cursor-agent-busy';
@@ -8,6 +9,7 @@ export interface CursorAgent {
   status: string;
   url: string;
   latestRunId?: string;
+  mode?: 'agent' | 'plan';
 }
 
 export interface CursorGitBranch {
@@ -63,6 +65,8 @@ export interface CreateAgentInput {
 
 export interface CursorClient {
   createAgent(input: CreateAgentInput): Promise<{ agent: CursorAgent; run: CursorRun }>;
+  getAgent(agentId: string, apiKey?: string): Promise<CursorAgent>;
+  updateAgent(agentId: string, patch: { mode: 'agent' | 'plan' }, apiKey?: string): Promise<boolean>;
   archiveAgent(agentId: string): Promise<void>;
   createRun(agentId: string, input: {
     text: string;
@@ -84,12 +88,14 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function mapAgent(value: unknown): CursorAgent {
   const record = asRecord(value);
+  const mode = parseCursorAgentPayloadMode(record);
   return {
     id: String(record['id'] ?? ''),
     name: String(record['name'] ?? ''),
     status: String(record['status'] ?? ''),
     url: String(record['url'] ?? ''),
     latestRunId: typeof record['latestRunId'] === 'string' ? record['latestRunId'] : undefined,
+    mode,
   };
 }
 
@@ -155,6 +161,37 @@ export class BrowserCursor implements CursorClient {
     }
     const payload = await this.request<Record<string, unknown>>('POST', '/v1/agents', body, input.apiKey);
     return { agent: mapAgent(payload['agent']), run: mapRun(payload['run']) };
+  }
+
+  async getAgent(agentId: string, apiKey?: string): Promise<CursorAgent> {
+    const payload = await this.request<Record<string, unknown>>(
+      'GET',
+      `/v1/agents/${encodeURIComponent(agentId)}`,
+      undefined,
+      apiKey,
+    );
+    return mapAgent(payload);
+  }
+
+  /** Returns true when Cursor accepted the update; false when PATCH is unsupported. */
+  async updateAgent(
+    agentId: string,
+    patch: { mode: 'agent' | 'plan' },
+    apiKey?: string,
+  ): Promise<boolean> {
+    try {
+      await this.request(
+        'PATCH',
+        `/v1/agents/${encodeURIComponent(agentId)}`,
+        patch,
+        apiKey,
+      );
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/404|405|not found|method not allowed/i.test(message)) return false;
+      throw error;
+    }
   }
 
   async archiveAgent(agentId: string): Promise<void> {

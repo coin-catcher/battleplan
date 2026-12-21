@@ -68,6 +68,7 @@ export interface TaskGraphsNodeRecord {
   brief?: TaskBrief;
   initial_prompt?: string;
   brainstorming_abandoned?: boolean;
+  cursor_use_plan_mode?: boolean;
 }
 
 const PROJECT_GRAPH_FIELDS = [
@@ -140,6 +141,7 @@ function taskGraphsNodeFromTask(task: ProjectTask): TaskGraphsNodeRecord {
       : undefined,
     initial_prompt: task.initial_prompt,
     brainstorming_abandoned: task.brainstorming_abandoned,
+    cursor_use_plan_mode: task.cursor_use_plan_mode,
   };
 }
 
@@ -244,6 +246,7 @@ export function applyTaskGraphsNodeOverlay(task: ProjectTask, node: TaskGraphsNo
       : task.brief,
     initial_prompt: node.initial_prompt ?? task.initial_prompt,
     brainstorming_abandoned: node.brainstorming_abandoned,
+    cursor_use_plan_mode: node.cursor_use_plan_mode ?? task.cursor_use_plan_mode,
   };
   return next;
 }

@@ -217,6 +217,8 @@ export class BattleplanStore {
   readonly editorLoading = signal(false);
   readonly chatAgentSyncing = signal(false);
   readonly chatLatestAgentRun = signal<import('../core/agent-run-response').AgentRunTextSource | undefined>(undefined);
+  readonly cursorUsePlanMode = signal(false);
+  readonly cursorPlanModeSaving = signal(false);
   readonly chatPendingCursorDialog = signal<import('../core/agent-interaction-prompt').GrillingQuestion[]>([]);
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
@@ -1174,7 +1176,8 @@ export class BattleplanStore {
         await this.refreshPendingChanges();
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Merge failed.';
-        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const { isBranchNotSyncedError } = await import('../core/github-client');
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL) || isBranchNotSyncedError(error)) {
           this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
           this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
           this.agentComms.ensureProjectWatch(projectId);
@@ -2869,6 +2872,9 @@ export class BattleplanStore {
     if (this.watchingProjectChat(this.projectId() ?? '')) {
       this.chatLatestAgentRun.set(page.latestAgentRun);
       this.chatPendingCursorDialog.set(page.pendingCursorDialog ?? []);
+      if (page.cursorUsePlanMode !== undefined) {
+        this.cursorUsePlanMode.set(page.cursorUsePlanMode);
+      }
     }
     if (page.project) {
       this.projects.update((projects) => projects.map((item) => (
@@ -2887,6 +2893,7 @@ export class BattleplanStore {
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
     pendingCursorDialog?: import('../core/agent-interaction-prompt').GrillingQuestion[];
+    cursorUsePlanMode?: boolean;
   }): void {
     const taskId = result.task.task_id;
     const live = this.tasks().find((item) => item.task_id === taskId);
@@ -2916,7 +2923,37 @@ export class BattleplanStore {
       this.artifacts.set(result.artifacts ?? []);
       this.chatLatestAgentRun.set(result.latestAgentRun);
       this.chatPendingCursorDialog.set(result.pendingCursorDialog ?? []);
+      if (result.cursorUsePlanMode !== undefined) {
+        this.cursorUsePlanMode.set(result.cursorUsePlanMode);
+      }
       this.syncChatAgentWaitForTask(result.task, result.messages, result.latestAgentRun);
+    }
+  }
+
+  async setCursorUsePlanMode(usePlanMode: boolean): Promise<void> {
+    const selection = this.selection();
+    this.cursorPlanModeSaving.set(true);
+    try {
+      if (selection.kind === 'project') {
+        const project = this.project();
+        if (!project) return;
+        this.cursorUsePlanMode.set(usePlanMode);
+        const updated = await this.api.setProjectCursorPlanMode(project.project_id, usePlanMode);
+        this.projects.update((items) => items.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.syncProjectContext(updated);
+        return;
+      }
+      if (selection.kind === 'task' || selection.kind === 'code' || selection.kind === 'research') {
+        const task = this.selectedTask();
+        if (!task) return;
+        this.cursorUsePlanMode.set(usePlanMode);
+        const updated = await this.api.setTaskCursorPlanMode(task.task_id, usePlanMode);
+        this.replaceTask(updated);
+      }
+    } finally {
+      this.cursorPlanModeSaving.set(false);
     }
   }
 

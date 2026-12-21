@@ -523,6 +523,9 @@ export class AppComponent implements OnInit {
       }
       this.defaultResearchAgentId = project?.default_research_agent_id ?? '';
       this.defaultCodeAgentId = project?.default_code_agent_id ?? '';
+      if (selection.kind === 'project' && project?.cursor_use_plan_mode !== undefined) {
+        this.store.cursorUsePlanMode.set(project.cursor_use_plan_mode);
+      }
       if (selection.kind === 'project') {
         this.mindmapTheme = normalizeMindmapTheme(this.store.project()?.mindmap_theme);
       }
@@ -623,6 +626,9 @@ export class AppComponent implements OnInit {
       this.taskResearchAgentId = task.research_agent_id ?? '';
       this.taskCodeAgentId = task.code_agent_id ?? '';
       this.taskCursorChatLink = taskCursorChatLinkForTask(task);
+      if (task.cursor_use_plan_mode !== undefined) {
+        this.store.cursorUsePlanMode.set(task.cursor_use_plan_mode);
+      }
       const project = this.store.project();
       const briefInput = {
         title: task.title,
@@ -1807,6 +1813,10 @@ export class AppComponent implements OnInit {
 
   onMindmapThemeChange(): void {
     void this.store.saveMindmapTheme(this.mindmapTheme);
+  }
+
+  onCursorUsePlanModeChange(usePlanMode: boolean): void {
+    void this.store.setCursorUsePlanMode(usePlanMode);
   }
 
   saveProject(): void {

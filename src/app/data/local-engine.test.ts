@@ -108,6 +108,8 @@ function cursor(): CursorClient & { prompts: string[] } {
         run: { id: 'run-1', agentId: 'agent-1', status: 'RUNNING' },
       };
     },
+    async getAgent() { return { id: 'agent-1', name: 'Agent', status: 'IDLE', url: 'https://cursor.com/agents/agent-1', mode: 'plan' as const }; },
+    async updateAgent() { return true; },
     async archiveAgent() {},
     async createRun() { return { id: 'run-2', agentId: 'agent-1', status: 'RUNNING' }; },
     async listRuns() { return []; },
@@ -825,6 +827,105 @@ describe('LocalEngine', () => {
     expect(client.prompts.length).toBe(1);
   });
 
+  it('does not overwrite configured task working branch after agent run', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: 'Done on develop',
+      git: { branches: [{ branch: 'develop' }, { branch: 'cursor/task-work' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-branch-lock');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    const brief = {
+      ...(task.brief ?? {}),
+      git: { working_branch: 'cursor/mindmap-task-interactions-3ef6' },
+    };
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-finish';
+    task.brief = brief as typeof task.brief;
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-finish',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: 'Implemented.',
+      run_id: 'run-finish',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/compare/') && url.includes('cursor')) {
+        return new Response(JSON.stringify({ ahead_by: 1, behind_by: 0, commits: [{}] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ahead_by: 0, behind_by: 0, commits: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await engine.listTaskMessages(task.task_id);
+    const saved = await repo.getTask(task.task_id);
+    expect(saved?.brief?.git?.working_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+    vi.unstubAllGlobals();
+  });
+
+  it('sendTaskMessage uses task Use Plan Mode when set', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const modes: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      modes.push(input.mode ?? '');
+      return { id: 'run-chat', agentId: 'agent-task', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-plan-mode');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    task.cursor_agent_id = 'agent-task';
+    task.cursor_use_plan_mode = true;
+    task.status = 'DOING';
+    await repo.saveTask(task);
+    await engine.sendTaskMessage(task.task_id, 'Continue in plan mode');
+    expect(modes).toEqual(['plan']);
+  });
+
   it('during orchestration auto-sends agent build after a finished plan run', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
@@ -1008,7 +1109,7 @@ describe('LocalEngine', () => {
     });
     const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
     task.cursor_agent_id = 'agent-task';
-    task.status = 'REVIEW';
+    task.status = 'DOING';
     task.latest_run_id = 'run-live';
     await repo.saveTask(task);
     await repo.saveMessage({
@@ -1024,6 +1125,38 @@ describe('LocalEngine', () => {
     });
     const page = await engine.listTaskMessages(task.task_id);
     expect(page.task.status).toBe('DOING');
+  });
+
+  it('does not pull REVIEW back to DOING while latest run is still running', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'REVIEW';
+    task.latest_run_id = 'run-live';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-live',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('REVIEW');
   });
 
   it('moves task to REVIEW when latest run is FINISHED with assistant reply', async () => {
@@ -1582,6 +1715,128 @@ describe('LocalEngine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('approves project release after GitHub pre-sync when working was behind source', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.listRuns = async () => [];
+    client.getRun = async () => ({
+      id: 'run-version',
+      agentId: 'agent-1',
+      status: 'FINISHED',
+      git: { branches: [{ branch: 'cursor/mindmap-task-interactions-3ef6' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    let compareCalls = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/compare/') && target.includes('cursor/mindmap')) {
+        compareCalls += 1;
+        if (compareCalls <= 2) {
+          return new Response(JSON.stringify({
+            ahead_by: 1,
+            behind_by: 4,
+            status: 'diverged',
+            commits: [{ sha: 'abc', commit: { message: 'bump' } }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          ahead_by: 2,
+          behind_by: 0,
+          status: 'ahead',
+          commits: [{ sha: 'abc', commit: { message: 'bump' } }, { sha: 'def', commit: { message: 'merge develop' } }],
+        }), { status: 200 });
+      }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      if (target.includes('/pulls/99') && !target.includes('merge') && !target.includes('update')) {
+        return new Response(JSON.stringify({ mergeable: true, mergeable_state: 'clean' }), { status: 200 });
+      }
+      if (target.includes('/pulls') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ number: 99, html_url: 'https://github.com/pr/99' }), { status: 201 });
+      }
+      if (target.includes('/merge')) {
+        return new Response(JSON.stringify({ merged: true }), { status: 200 });
+      }
+      if (target.includes('/pulls?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const updated = await engine.approveProjectRelease('p1');
+    expect(updated.status).toBe('DONE');
+    expect(compareCalls).toBeGreaterThanOrEqual(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('dispatches project agent when ahead 0 and behind source on approve (row C)', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const prompts: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      prompts.push(input.text);
+      return { id: 'run-sync', agentId: 'agent-1', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    let compareCalls = 0;
+    const fetchMock = vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/') && target.includes('cursor/mindmap')) {
+        compareCalls += 1;
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          behind_by: 8,
+          status: 'behind',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ message: 'merge conflict' }), { status: 409 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { BRANCH_SYNC_AGENT_SENTINEL } = await import('../core/github-client');
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(new RegExp(BRANCH_SYNC_AGENT_SENTINEL));
+    expect(prompts.length).toBeGreaterThan(0);
+    expect(compareCalls).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+  });
+
   it('dispatches project agent sync when working branch is behind source on approve', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
@@ -1614,13 +1869,17 @@ describe('LocalEngine', () => {
           commits: [{ sha: 'abc', commit: { message: 'bump' } }],
         }), { status: 200 });
       }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
       if (target.includes('/branches/')) {
         return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
       }
       return new Response(JSON.stringify({}), { status: 404 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(/behind/);
+    const { BRANCH_SYNC_AGENT_SENTINEL } = await import('../core/github-client');
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(new RegExp(BRANCH_SYNC_AGENT_SENTINEL));
     expect(prompts.some((text) => text.includes('merge conflicts') || text.includes('Merge the latest'))).toBe(true);
     expect(await repo.getProject('p1')).toMatchObject({ status: 'REVIEW' });
     vi.unstubAllGlobals();

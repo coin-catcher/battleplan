@@ -33,6 +33,24 @@ describe('BrowserCursor.createAgent', () => {
   });
 });
 
+describe('BrowserCursor.getAgent', () => {
+  it('maps mode from the agent record', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      id: 'a1',
+      name: 'Test',
+      status: 'IDLE',
+      url: 'https://cursor.com/agents/a1',
+      mode: 'plan',
+      latestRunId: 'r0',
+    }), { status: 200 })));
+    const client = new BrowserCursor(() => 'test-key');
+    const agent = await client.getAgent('a1');
+    expect(agent.mode).toBe('plan');
+    expect(agent.latestRunId).toBe('r0');
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('BrowserCursor.createRun', () => {
   it('omits mode when delivery is steer', async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
