@@ -1320,6 +1320,76 @@ describe('LocalEngine', () => {
     expect(afterSecond).toBe(afterFirst);
   });
 
+  it('auto-completes to DONE when NO_HUMAN_REVIEW_NEEDED and task branch matches Source', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (target: string) => {
+      if (target.includes('/compare/')) {
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          behind_by: 0,
+          status: 'identical',
+          commits: [],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.getRun = async () => ({
+      id: 'run-done',
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: `Acknowledged.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      starting_ref: 'develop',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-done';
+    await repo.saveTask(task);
+    await repo.saveCodeOutput({
+      task_id: task.task_id,
+      repo: 'https://github.com/coin-catcher/custom',
+      branch: 'cursor/task-1',
+      pr_message: 'Work',
+      pr_link: '',
+    });
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'confirm no review needed',
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: `Done.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`,
+      run_id: 'run-done',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('DONE');
+    vi.unstubAllGlobals();
+  });
+
   it('marks a task DOING when chat feedback is sent', async () => {
     const repo = new MemoryRepository();
     const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');

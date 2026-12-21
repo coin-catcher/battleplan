@@ -55,6 +55,36 @@ describe('task-graphs-document', () => {
     expect(applied.project.map_x).toBe(10);
   });
 
+  it('does not overwrite live task workflow status from stale graph nodes', () => {
+    const live = task({ task_id: 'a', title: 'A', status: 'REVIEW' });
+    const doc = buildTaskGraphsDocument(project(), [task({ task_id: 'a', title: 'A', status: 'TODO' })]);
+    const applied = applyTaskGraphsDocument(project(), [live], doc);
+    expect(applied.tasks[0]?.status).toBe('REVIEW');
+  });
+
+  it('keeps user-configured project git when applying a remote task_graphs document', () => {
+    const p = project({
+      release_source_ref: 'develop',
+      repo_url: 'https://github.com/coin-catcher/battleplan',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+    });
+    const localGit = {
+      repository_url: 'https://github.com/coin-catcher/battleplan',
+      source_branch: 'develop',
+      project_working_branch: 'cursor/mindmap-task-interactions-3ef6',
+      user_configured: { repository_url: true, project_working_branch: true },
+    };
+    const doc = buildTaskGraphsDocument(p, [task({ task_id: 'a' })]);
+    doc.git = {
+      repository_url: 'https://github.com/coin-catcher/wrong',
+      source_branch: 'develop',
+      project_working_branch: 'cursor/battleplan-app-15ddb36c',
+    };
+    const applied = applyTaskGraphsDocument(p, [task({ task_id: 'a' })], doc, { localGit });
+    expect(applied.project.repo_url).toBe('https://github.com/coin-catcher/battleplan');
+    expect(applied.project.release_version_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+  });
+
   it('round-trips git block and brief.git on nodes', () => {
     const tasks = [
       task({

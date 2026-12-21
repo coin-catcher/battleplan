@@ -142,6 +142,7 @@ import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
   agentDeclaresNoHumanReviewNeeded,
+  mergeAgentTurnText,
   buildOrchestrationReExecuteMessage,
   isTerminalAgentRunStatus,
   isWorkflowTerminalAgentReply,
@@ -206,7 +207,9 @@ import {
   isOrchestrationRunActive,
   isOrchestrationRunComplete,
   newGraphOrchestrationRun,
+  compareOrchestrationDispatchOrder,
   orchestrationDispatchBatch,
+  orchestrationDispatchBlockReason,
   orchestrationExecutableTasks,
   orchestrationRunAcceptsControl,
   orchestrationScopeForRun,
@@ -729,7 +732,12 @@ export class LocalEngine {
       || patch.prompts !== undefined;
     if ((gitFieldsTouched || promptsTouched) && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
       try {
-        await this.syncTaskGraphsToGitMirror(projectId);
+        await this.syncTaskGraphsToGitMirror(projectId, {
+          gitUserConfiguredTouched: {
+            repository_url: patch.repo_url !== undefined,
+            project_working_branch: patch.project_working_branch !== undefined,
+          },
+        });
       } catch {
         // Keep project settings save successful when git push is unavailable.
       }
@@ -1013,11 +1021,17 @@ export class LocalEngine {
     return this.applyTaskGraphsDocument(projectId, doc);
   }
 
-  async syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+  async syncTaskGraphsToGitMirror(
+    projectId: string,
+    options?: { gitUserConfiguredTouched?: import('../core/task-graphs-document').TaskGraphsGitUserConfigured },
+  ): Promise<void> {
     const project = await this.requireProject(projectId);
     const tasks = await this.listTasks(projectId);
     const existing = await this.repo.readTaskGraphsDocument(projectId);
-    const doc = buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git });
+    const doc = buildTaskGraphsDocument(project, tasks, {
+      existingGit: existing?.git,
+      gitUserConfiguredTouched: options?.gitUserConfiguredTouched,
+    });
     const json = JSON.stringify(doc, null, 2);
     await this.repo.writeTaskGraphsDocument(projectId, doc);
     if (project.github_pat?.trim() && project.repo_url?.trim()) {
@@ -1031,14 +1045,14 @@ export class LocalEngine {
     }
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
-    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc, { localGit: existing?.git });
     applied.project.updated_at = this.now();
     await this.repo.saveProject(applied.project);
     for (const task of applied.tasks) {
       task.updated_at = this.now();
       await this.repo.saveTask(task);
     }
-    const existing = await this.repo.readTaskGraphsDocument(projectId);
     await this.repo.writeTaskGraphsDocument(
       projectId,
       buildTaskGraphsDocument(applied.project, applied.tasks, { existingGit: existing?.git }),
@@ -2797,14 +2811,15 @@ export class LocalEngine {
         intent: 'chat',
       });
     }
+    const releaseDocGit = (await this.repo.readTaskGraphsDocument(projectId))?.git ?? null;
     let withWorking = project;
-    if (!isProjectWorkingBranchConfigured(project)) {
-      withWorking = ensureProjectWorkingBranchField(project);
-      const workingBranch = currentWorkingBranchProject(withWorking);
+    if (!isProjectWorkingBranchConfigured(project, releaseDocGit)) {
+      withWorking = ensureProjectWorkingBranchField(project, releaseDocGit);
+      const workingBranch = currentWorkingBranchProject(withWorking, releaseDocGit);
       withWorking = { ...withWorking, release_version_branch: workingBranch };
     }
-    const workingBranch = storedProjectWorkingBranchRaw(withWorking)
-      ?? currentWorkingBranchProject(withWorking);
+    const workingBranch = storedProjectWorkingBranchRaw(withWorking, releaseDocGit)
+      ?? currentWorkingBranchProject(withWorking, releaseDocGit);
     const agentPrompt = wrapAgentRunPromptForProject(postMerge.transcript, {
       baseBranch: source,
       agentBranch: workingBranch,
@@ -2915,14 +2930,17 @@ export class LocalEngine {
     transcriptContent = text.trim(),
     runOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
-    let project = ensureProjectWorkingBranchField(await this.requireProject(projectId));
+    const projectIdResolved = projectId;
+    const projectBase = await this.requireProject(projectIdResolved);
+    const dispatchDocGit = (await this.repo.readTaskGraphsDocument(projectIdResolved))?.git ?? null;
+    let project = ensureProjectWorkingBranchField(projectBase, dispatchDocGit);
     const content = text.trim();
     if (!content) throw new Error('message is required.');
     if (!project.cursor_agent_id) throw new Error('This project is not linked to a Cursor agent.');
     await this.markProjectDoingOnAgentChat(project);
     await this.repo.saveProject(project);
-    const base = agentSyncBaseBranch(project);
-    const working = currentWorkingBranchProject(project);
+    const base = agentSyncBaseBranch(project, dispatchDocGit);
+    const working = currentWorkingBranchProject(project, dispatchDocGit);
     const runText = content.includes('Git workflow (required):')
       ? content
       : wrapAgentRunPromptForProject(content, { baseBranch: base, agentBranch: working }, project);
@@ -3459,26 +3477,140 @@ export class LocalEngine {
     await this.repo.saveTask(task);
     if (transitionedToReview) {
       const saved = await this.repo.getTask(task.task_id);
-      if (saved) await this.tryAutoApproveAfterAgentRun(saved, assistant.content);
+      if (saved) {
+        await this.tryAutoApproveAfterAgentRun(saved, assistant.content, runSource);
+      }
     }
   }
 
-  private async tryAutoApproveAfterAgentRun(task: ProjectTask, assistantContent: string): Promise<void> {
-    if (!agentDeclaresNoHumanReviewNeeded(assistantContent)) return;
+  private async tryAutoApproveAfterAgentRun(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
     if (task.output_type !== 'code' && task.output_type !== 'research') return;
     const fresh = await this.repo.getTask(task.task_id);
     if (!fresh || fresh.status !== 'REVIEW') return;
-    const output = fresh.output_type === 'code'
+    const project = await this.requireProject(fresh.project_id);
+    const token = project.github_pat?.trim();
+    if (!token) return;
+    const slug = projectRepoSlug(project);
+    if (!slug) return;
+    let output = fresh.output_type === 'code'
       ? await this.repo.getCodeOutput(fresh.task_id)
       : await this.repo.getResearchOutput(fresh.task_id);
-    if (!output?.branch?.trim()) return;
-    const project = await this.requireProject(fresh.project_id);
-    if (!project.github_pat?.trim()) return;
+    let branch = output?.branch?.trim() || storedTaskWorkingBranchRaw(fresh, project);
+    if (!branch) {
+      try {
+        branch = (await this.taskWorkingBranch(fresh, project)).trim();
+      } catch {
+        return;
+      }
+    }
+    if (!branch) return;
+    const base = sourceBranch(project);
+    let measured;
+    try {
+      measured = await measureBranchAhead(slug.owner, slug.repo, base, branch, token);
+    } catch {
+      measured = undefined;
+    }
+    if (measured && measured.aheadBy <= 0 && measured.behindBy <= 0) {
+      await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+        fresh,
+        project,
+        output,
+        branch,
+      );
+      return;
+    }
+    if (!output?.branch?.trim()) {
+      const stub = {
+        task_id: fresh.task_id,
+        repo: normalizeRepoUrl(project.repo_url || ''),
+        branch,
+        pr_message: fresh.title.slice(0, 500),
+        pr_link: output?.pr_link ?? '',
+      };
+      if (fresh.output_type === 'code') await this.repo.saveCodeOutput(stub);
+      else {
+        await this.repo.saveResearchOutput({
+          ...stub,
+          path: `research/${fresh.project_id}/${fresh.task_id}/`,
+        });
+      }
+    }
     try {
       await this.executeApproveMerge(fresh.task_id);
-    } catch {
-      // Human review when auto-merge fails (conflicts, missing PR data, etc.).
+    } catch (error) {
+      if (
+        measured
+        && measured.aheadBy <= 0
+        && measured.behindBy <= 0
+        && agentDeclaresNoHumanReviewNeeded(replyBody)
+      ) {
+        await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+          await this.requireTaskById(fresh.task_id),
+          project,
+          output,
+          branch,
+        );
+        return;
+      }
+      this.orchTrace(fresh.project_id, {
+        kind: 'error',
+        fn: 'tryAutoApproveAfterAgentRun',
+        task_id: fresh.task_id,
+        detail: error instanceof Error ? error.message : String(error),
+      });
     }
+  }
+
+  /** Agent declared NO_HUMAN_REVIEW; working branch matches Source (nothing left to PR). */
+  private async completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+    task: ProjectTask,
+    project: Project,
+    output: TaskCodeOutput | TaskResearchOutput | null,
+    branch: string,
+  ): Promise<void> {
+    if (task.status !== 'REVIEW') return;
+    const mergedOutput = {
+      task_id: task.task_id,
+      repo: output?.repo ?? normalizeRepoUrl(project.repo_url || ''),
+      branch,
+      pr_message: output?.pr_message || task.title,
+      pr_link: output?.pr_link ?? '',
+    };
+    if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
+    else {
+      await this.repo.saveResearchOutput({
+        ...mergedOutput,
+        path: (output as TaskResearchOutput | null)?.path
+          ?? `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+    applyTaskStatusTransition(task, 'DONE', 'approve_merge');
+    task.handoff = buildTaskHandoff({
+      summary: mergedOutput.pr_message,
+      branch,
+      artifacts: mergedOutput.pr_link ? [mergedOutput.pr_link] : [],
+      memoryPointerIds: task.context_manifest?.memory_pointer_ids,
+      metadata: { output_type: task.output_type, auto_complete: 'no_human_review_branch_on_source' },
+      completedAt: this.now(),
+    });
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    this.orchTrace(task.project_id, {
+      kind: 'event',
+      fn: 'completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource',
+      task_id: task.task_id,
+      orchestration_run_id: project.graph_orchestration?.run_id,
+      detail: 'DONE (branch already on Source, no PR merge needed)',
+      meta: { branch },
+    });
+    await this.autoDispatchReadyTasks(task.project_id);
   }
 
   private async applySubprojectParentRun(projectId: string, run: CursorRun): Promise<void> {
@@ -4431,11 +4563,22 @@ export class LocalEngine {
     }
     const batch = orchestrationDispatchBatch(tasks, edges, run);
     if (batch.length === 0) {
+      const blockHints = [...scoped]
+        .sort(compareOrchestrationDispatchOrder)
+        .slice(0, 8)
+        .map((task) => {
+          const reason = orchestrationDispatchBlockReason(task, tasks, edges, run!);
+          return reason ? { task_id: task.task_id, title: task.title, reason } : null;
+        })
+        .filter((row): row is { task_id: string; title: string; reason: string } => row !== null);
       this.orchTrace(projectId, {
         kind: 'event',
         fn: 'advanceGraphOrchestration',
         orchestration_run_id: run.run_id,
-        detail: 'no dispatch (waiting for in-flight tasks or blocked prerequisites)',
+        detail: executable.length === 0 && scoped.some((t) => t.status === 'DOING' || t.status === 'REVIEW')
+          ? 'no dispatch (scoped task in flight)'
+          : 'no dispatch (no executable tasks)',
+        meta: { dispatch_block_hints: blockHints },
       });
     }
     for (const candidate of batch) {

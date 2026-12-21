@@ -6,6 +6,7 @@ import {
   isSubstantiveAgentResponse,
   isTerminalAgentRunStatus,
   isWorkflowTerminalAgentReply,
+  mergeAgentTurnText,
   NO_HUMAN_REVIEW_NEEDED_SENTINEL,
 } from './agent-run-response';
 
@@ -39,6 +40,18 @@ describe('agentDeclaresNoHumanReviewNeeded', () => {
   it('detects the sentinel token in assistant text', () => {
     expect(agentDeclaresNoHumanReviewNeeded(`Summary.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`)).toBe(true);
     expect(agentDeclaresNoHumanReviewNeeded('Needs your input on scope.')).toBe(false);
+  });
+
+  it('accepts NO_HUMAN_REVIEW_REQUIRED alias', () => {
+    expect(agentDeclaresNoHumanReviewNeeded('Done.\nNO_HUMAN_REVIEW_REQUIRED')).toBe(true);
+  });
+});
+
+describe('mergeAgentTurnText', () => {
+  it('combines run result and transcript', () => {
+    expect(mergeAgentTurnText('chat', { result: 'api' })).toBe('api\nchat');
+    expect(mergeAgentTurnText('', { result: `x\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}` }))
+      .toContain(NO_HUMAN_REVIEW_NEEDED_SENTINEL);
   });
 });
 

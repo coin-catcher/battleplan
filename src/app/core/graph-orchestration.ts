@@ -133,20 +133,30 @@ export function orchestrationTaskBriefAllowsDispatch(task: ProjectTask): boolean
   return validateTaskBrief(task.brief).length === 0;
 }
 
+export function orchestrationDispatchBlockReason(
+  task: ProjectTask,
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+  run: GraphOrchestrationRunState,
+): string | undefined {
+  if (task.status === 'BLOCKED') return 'status=BLOCKED';
+  if (task.status !== 'TODO') return `status=${task.status}`;
+  if (task.output_type === 'subproject') return 'output_type=subproject';
+  if (!isDispatchableNodeKind(task.node_kind)) return `node_kind=${task.node_kind}`;
+  if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) return 'plan dependencies not met';
+  if (!orchestrationTaskBriefAllowsDispatch(task)) return 'incomplete task brief';
+  if (!effectiveTaskExecutePrompt(task)) return 'missing execute prompt';
+  if (run.paused_task_ids.includes(task.task_id)) return 'paused by orchestration';
+  return undefined;
+}
+
 export function isOrchestrationDispatchCandidate(
   task: ProjectTask,
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
 ): boolean {
-  if (task.status === 'BLOCKED') return false;
-  if (task.status !== 'TODO') return false;
-  if (task.output_type === 'subproject') return false;
-  if (!isDispatchableNodeKind(task.node_kind)) return false;
-  if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) return false;
-  if (!orchestrationTaskBriefAllowsDispatch(task)) return false;
-  if (!effectiveTaskExecutePrompt(task)) return false;
-  return true;
+  return orchestrationDispatchBlockReason(task, tasks, edges, run) === undefined;
 }
 
 export function compareOrchestrationDispatchOrder(a: ProjectTask, b: ProjectTask): number {
