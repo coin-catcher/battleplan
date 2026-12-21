@@ -251,6 +251,14 @@ import {
   resolveResearchAgentId,
   usesResearchChatAdapter,
 } from '../core/agent-bindings';
+import {
+  cursorRunModeFromUsePlanFlag,
+  inferCursorRunModeFromRuns,
+  resolveCursorUsePlanModeForUi,
+  resolveProjectCursorRunMode,
+  resolveTaskCursorRunMode,
+  usePlanModeFromRunMode,
+} from '../core/cursor-agent-mode';
 import { migrateAgentLibrary } from '../core/agent-library-migrate';
 import { migrateTaskGraphTypeSchema } from '../core/task-graph-type-migrate';
 import { recordAgentUsageEntry } from '../core/agent-usage-ledger';
@@ -403,6 +411,36 @@ export class LocalEngine {
     return (this.queuedCursorRuns.get(agentId)?.length ?? 0) > 0;
   }
 
+  private async inferCursorUsePlanMode(
+    agentId: string,
+    apiKey?: string,
+  ): Promise<boolean | undefined> {
+    try {
+      const agent = await this.cursor.getAgent(agentId, apiKey);
+      const fromAgent = usePlanModeFromRunMode(agent.mode);
+      if (fromAgent !== undefined) return fromAgent;
+      if (agent.latestRunId) {
+        const run = await this.cursor.getRun(agentId, agent.latestRunId);
+        const fromRun = usePlanModeFromRunMode(run.mode);
+        if (fromRun !== undefined) return fromRun;
+      }
+      const runs = await this.cursor.listRuns(agentId);
+      const mode = inferCursorRunModeFromRuns(runs);
+      return usePlanModeFromRunMode(mode);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async pushCursorAgentPlanMode(
+    agentId: string,
+    usePlanMode: boolean,
+    apiKey?: string,
+  ): Promise<void> {
+    const mode = cursorRunModeFromUsePlanFlag(usePlanMode)!;
+    await this.cursor.updateAgent(agentId, { mode }, apiKey);
+  }
+
   listProjects(): Promise<Project[]> {
     return this.repo.listProjects();
   }
@@ -428,6 +466,7 @@ export class LocalEngine {
       repo_url: input.repo_url?.trim() || undefined,
       starting_ref: input.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH,
       release_source_ref: input.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH,
+      cursor_use_plan_mode: true,
       status: 'TODO',
       created_at: timestamp,
       updated_at: timestamp,
@@ -468,16 +507,20 @@ export class LocalEngine {
     if (!initial) throw new Error('Initial prompt is required.');
     const dar = joinDarSections(await collectProjectDarSections(project, this.darLookup()));
     const payload = joinDarSections([dar, initial]);
+    const runMode = resolveProjectCursorRunMode(project);
     const created = await this.cursor.createAgent({
       prompt: payload,
       name: project.title,
-      mode: 'plan',
+      mode: runMode,
       repoUrl: project.repo_url?.trim() || undefined,
       startingRef: agentSyncBaseBranch(project),
       autoCreatePr: false,
     });
     const timestamp = this.now();
     project.cursor_agent_id = created.agent.id;
+    if (project.cursor_use_plan_mode === undefined) {
+      project.cursor_use_plan_mode = runMode === 'plan';
+    }
     project.cursor_chat_link = created.agent.url;
     project.latest_run_id = created.run.id;
     project.updated_at = timestamp;
@@ -527,6 +570,7 @@ export class LocalEngine {
     prompts?: BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
     let project = await this.requireProject(projectId);
     const changes: string[] = [];
@@ -625,6 +669,15 @@ export class LocalEngine {
       const next = patch.default_code_agent_id.trim();
       if (next !== (project.default_code_agent_id ?? '')) changes.push('Default code agent updated.');
       project.default_code_agent_id = next || undefined;
+    }
+    if (patch.cursor_use_plan_mode !== undefined) {
+      if (patch.cursor_use_plan_mode !== project.cursor_use_plan_mode) {
+        changes.push(patch.cursor_use_plan_mode ? 'Use Plan Mode enabled.' : 'Use Plan Mode disabled.');
+      }
+      project.cursor_use_plan_mode = patch.cursor_use_plan_mode;
+      if (project.cursor_agent_id) {
+        await this.pushCursorAgentPlanMode(project.cursor_agent_id, patch.cursor_use_plan_mode);
+      }
     }
     if (patch.status !== undefined) {
       if (!TASK_STATUSES.includes(patch.status)) throw new Error('Unknown project status.');
@@ -1328,6 +1381,7 @@ export class LocalEngine {
     research_agent_id?: string;
     code_agent_id?: string;
     cursor_chat_link?: string;
+    cursor_use_plan_mode?: boolean;
     brief?: TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<ProjectTask> {
@@ -1463,6 +1517,24 @@ export class LocalEngine {
       if (next !== (task.cursor_chat_link ?? '')) changes.push('Cursor agent URL updated.');
       task.cursor_chat_link = next || undefined;
     }
+    if (patch.cursor_use_plan_mode !== undefined) {
+      if (patch.cursor_use_plan_mode !== task.cursor_use_plan_mode) {
+        changes.push(patch.cursor_use_plan_mode ? 'Use Plan Mode enabled.' : 'Use Plan Mode disabled.');
+      }
+      task.cursor_use_plan_mode = patch.cursor_use_plan_mode;
+      if (task.cursor_agent_id) {
+        const codeAgent = findProjectAgent(
+          await this.repo.listProjectAgents(projectId),
+          resolveCodeAgentId(task, project),
+        );
+        const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+        await this.pushCursorAgentPlanMode(
+          task.cursor_agent_id,
+          patch.cursor_use_plan_mode,
+          launch.apiKey,
+        );
+      }
+    }
     if (patch.node_kind !== undefined && patch.node_kind !== task.node_kind) {
       changes.push(`Node kind: ${patch.node_kind ?? 'default'}`);
       task.node_kind = patch.node_kind;
@@ -1585,13 +1657,28 @@ export class LocalEngine {
         // Cursor temporarily unavailable.
       }
     }
+    let inferredPlan: boolean | undefined;
+    if (project.cursor_agent_id) {
+      inferredPlan = await this.inferCursorUsePlanMode(project.cursor_agent_id);
+      if (inferredPlan !== undefined && project.cursor_use_plan_mode === undefined) {
+        project.cursor_use_plan_mode = inferredPlan;
+        project.updated_at = this.now();
+        await this.repo.saveProject(project);
+      }
+    }
+    const cursorUsePlanMode = resolveCursorUsePlanModeForUi(project.cursor_use_plan_mode, inferredPlan);
     return {
       messages,
       artifacts: await this.repo.listArtifacts('project', projectId),
       project,
       latestAgentRun,
+      cursorUsePlanMode,
       pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('project', projectId)) ?? [],
     };
+  }
+
+  setProjectCursorPlanMode(projectId: string, usePlanMode: boolean): Promise<Project> {
+    return this.updateProject(projectId, { cursor_use_plan_mode: usePlanMode });
   }
 
   transitionProject(projectId: string, status: TaskStatus, manual: boolean): Promise<Project> {
@@ -1710,9 +1797,14 @@ export class LocalEngine {
       : await this.repo.getResearchOutput(taskId);
     const base = agentSyncBaseBranch(project);
     const agentBranch = await this.taskWorkingBranch(task, project);
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
     const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     return this.record({
       scope: 'task',
@@ -1723,6 +1815,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1754,9 +1847,14 @@ export class LocalEngine {
         task.cursor_chat_link = project.cursor_chat_link;
       }
     }
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
     const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -1771,6 +1869,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1785,9 +1884,14 @@ export class LocalEngine {
       : await this.repo.getResearchOutput(taskId);
     const base = agentSyncBaseBranch(project);
     const agentBranch = await this.taskWorkingBranch(task, project);
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
     const run = await this.createCursorRunWithBusySteer(agentId, {
       text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -1802,6 +1906,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1841,6 +1946,7 @@ export class LocalEngine {
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
     pendingCursorDialog?: GrillingQuestion[];
+    cursorUsePlanMode?: boolean;
   }> {
     const task = await this.requireTaskById(taskId);
     const messagesBeforeSync = await this.repo.listTaskMessages(taskId);
@@ -1888,13 +1994,36 @@ export class LocalEngine {
         // Cursor temporarily unavailable; UI falls back to transcript-only heuristics.
       }
     }
+    const project = await this.requireProject(updated.project_id);
+    const agents = await this.repo.listProjectAgents(updated.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(updated, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    let inferredPlan: boolean | undefined;
+    if (updated.cursor_agent_id) {
+      inferredPlan = await this.inferCursorUsePlanMode(updated.cursor_agent_id, launch.apiKey);
+      if (inferredPlan !== undefined && updated.cursor_use_plan_mode === undefined) {
+        updated.cursor_use_plan_mode = inferredPlan;
+        updated.updated_at = this.now();
+        await this.repo.saveTask(updated);
+      }
+    } else if (project.cursor_use_plan_mode !== undefined) {
+      inferredPlan = project.cursor_use_plan_mode;
+    }
+    const cursorUsePlanMode = resolveCursorUsePlanModeForUi(updated.cursor_use_plan_mode, inferredPlan);
     return {
       messages,
       task: updated,
       artifacts: await this.repo.listArtifacts('task', taskId),
       latestAgentRun,
+      cursorUsePlanMode,
       pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('task', taskId)) ?? [],
     };
+  }
+
+  setTaskCursorPlanMode(taskId: string, usePlanMode: boolean): Promise<ProjectTask> {
+    return this.requireTaskById(taskId).then((task) => (
+      this.updateTask(task.project_id, taskId, { cursor_use_plan_mode: usePlanMode })
+    ));
   }
 
   async convertTask(projectId: string, taskId: string, to: 'code' | 'subproject'): Promise<ProjectTask> {
@@ -2352,7 +2481,7 @@ export class LocalEngine {
       agentBranch,
     }, project);
     try {
-      const runMode = options?.mode ?? 'agent';
+      const runMode = options?.mode ?? resolveTaskCursorRunMode(active, project, launch.mode);
       const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
       const delivery = options?.delivery ?? (hasActiveRun ? 'steer' as const : undefined);
       this.cursorPendingDialog.delete(this.cursorDialogKey('task', taskId));
@@ -2765,7 +2894,7 @@ export class LocalEngine {
       ? content
       : wrapAgentRunPromptForProject(content, { baseBranch: base, agentBranch: working }, project);
     const agentId = project.cursor_agent_id;
-    const runMode = runOptions?.mode ?? 'plan';
+    const runMode = runOptions?.mode ?? resolveProjectCursorRunMode(project);
     const run = await this.createCursorRunWithBusySteer(agentId, {
       text: runText,
       mode: runMode,
@@ -3808,6 +3937,7 @@ export class LocalEngine {
     const dar = joinDarSections(await collectTaskDarSections(task, this.darLookup()));
     const firstChat = joinDarSections([dar, userMessage]);
     const fullPrompt = joinDarSections([lines.join('\n\n'), firstChat]);
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
     if (orchActive) {
       this.orchTrace(task.project_id, {
         kind: 'cursor',
@@ -3816,7 +3946,7 @@ export class LocalEngine {
         orchestration_run_id: orchRunId,
         detail: 'cursor.createAgent',
         meta: {
-          mode: launch.mode,
+          mode: runMode,
           repoUrl,
           startingRef: base,
           workingBranch,
@@ -3828,7 +3958,7 @@ export class LocalEngine {
     const created = await this.cursor.createAgent({
       prompt: fullPrompt,
       name: task.title,
-      mode: launch.mode,
+      mode: runMode,
       repoUrl,
       startingRef: base,
       autoCreatePr: false,
@@ -3839,6 +3969,9 @@ export class LocalEngine {
     task.cursor_agent_id = created.agent.id;
     task.cursor_chat_link = created.agent.url;
     task.latest_run_id = created.run.id;
+    if (task.cursor_use_plan_mode === undefined) {
+      task.cursor_use_plan_mode = runMode === 'plan';
+    }
     const previousStatus = task.status;
     applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
     task.updated_at = this.now();
@@ -3863,7 +3996,7 @@ export class LocalEngine {
       content: userMessage,
       run_id: created.run.id,
       intent: 'chat',
-      cursor_run_mode: launch.mode,
+      cursor_run_mode: runMode,
     });
   }
 
