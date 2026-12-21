@@ -6,10 +6,14 @@ import {
   currentWorkingBranchProject,
   currentWorkingBranchTask,
   defaultWorkingBranchName,
+  isProjectWorkingBranchConfigured,
   isProjectWorkingBranchDistinct,
+  isTaskWorkingBranchConfigured,
   mergeProjectGitPolicy,
   resolvePersistedProjectWorkingBranch,
   sourceBranch,
+  storedProjectWorkingBranchRaw,
+  storedTaskWorkingBranchRaw,
   targetBranch,
 } from './git-branch-policy';
 
@@ -99,6 +103,39 @@ describe('git-branch-policy', () => {
     expect(coerceProjectWorkingBranch('develop', 'develop', 'cursor/fallback')).toBe('cursor/fallback');
     expect(isProjectWorkingBranchDistinct('cursor/x', 'develop')).toBe(true);
     expect(isProjectWorkingBranchDistinct('develop', 'develop')).toBe(false);
+  });
+
+  it('detects configured project working branch from raw storage', () => {
+    const p = project({
+      release_source_ref: 'develop',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+    });
+    expect(storedProjectWorkingBranchRaw(p)).toBe('cursor/mindmap-task-interactions-3ef6');
+    expect(isProjectWorkingBranchConfigured(p)).toBe(true);
+    expect(storedProjectWorkingBranchRaw(project({
+      release_source_ref: 'develop',
+      release_version_branch: 'develop',
+    }))).toBeUndefined();
+  });
+
+  it('resolvePersistedProjectWorkingBranch keeps configured branch over candidates', () => {
+    const p = project({
+      release_source_ref: 'develop',
+      release_version_branch: 'cursor/agent-branch',
+    });
+    expect(resolvePersistedProjectWorkingBranch(p, null, 'develop')).toBe('cursor/agent-branch');
+  });
+
+  it('detects configured task working branch on brief git', () => {
+    const p = project({ release_source_ref: 'develop' });
+    const task = {
+      task_id: 't1',
+      project_id: 'p1',
+      title: 'T',
+      brief: { git: { working_branch: 'cursor/task-branch' } },
+    } as import('./models').ProjectTask;
+    expect(storedTaskWorkingBranchRaw(task, p)).toBe('cursor/task-branch');
+    expect(isTaskWorkingBranchConfigured(task, p)).toBe(true);
   });
 
   it('does not persist Source as project_working_branch in task_graphs git block', () => {

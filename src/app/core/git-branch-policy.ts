@@ -142,6 +142,62 @@ export function isProjectWorkingBranchDistinct(working: string, source: string):
   return Boolean(w && s && w !== s);
 }
 
+function isDistinctWorkingBranchName(branch: string | undefined, source: string): boolean {
+  return isProjectWorkingBranchDistinct(branch?.trim() ?? '', source);
+}
+
+/** Raw stored project working branch (task_graphs git or legacy field), ignoring policy sanitization. */
+export function storedProjectWorkingBranchRaw(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): string | undefined {
+  const source = sourceBranch(project, docGit);
+  const fromDoc = docGit?.project_working_branch?.trim();
+  if (fromDoc && isDistinctWorkingBranchName(fromDoc, source)) return fromDoc;
+  const fromLegacy = project.release_version_branch?.trim();
+  if (fromLegacy && isDistinctWorkingBranchName(fromLegacy, source)) return fromLegacy;
+  return undefined;
+}
+
+export function isProjectWorkingBranchConfigured(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): boolean {
+  return Boolean(storedProjectWorkingBranchRaw(project, docGit));
+}
+
+/** Task working branch from brief when set and distinct from Source. */
+export function storedTaskWorkingBranchRaw(
+  task: ProjectTask,
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): string | undefined {
+  const source = sourceBranch(project, docGit);
+  const fromBrief = task.brief?.git?.working_branch?.trim();
+  if (fromBrief && isDistinctWorkingBranchName(fromBrief, source)) return fromBrief;
+  return undefined;
+}
+
+export function isTaskWorkingBranchConfigured(
+  task: ProjectTask,
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): boolean {
+  return Boolean(storedTaskWorkingBranchRaw(task, project, docGit));
+}
+
+export function applyProjectWorkingBranchIfUnset(
+  project: Project,
+  candidate: string,
+  docGit?: TaskGraphsProjectGit | null,
+): Project {
+  if (isProjectWorkingBranchConfigured(project, docGit)) return project;
+  const source = sourceBranch(project, docGit);
+  const trimmed = candidate.trim();
+  if (!isDistinctWorkingBranchName(trimmed, source)) return project;
+  return { ...project, release_version_branch: trimmed };
+}
+
 export const PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR =
   'Project working branch cannot be the same as the Source branch. Use a dedicated Cursor agent branch (for example cursor/…) for semver bumps and Approve and merge.';
 
@@ -166,6 +222,8 @@ export function resolvePersistedProjectWorkingBranch(
   candidateOverride?: string,
 ): string {
   const source = sourceBranch(project, existing);
+  const configured = storedProjectWorkingBranchRaw(project, existing);
+  if (configured) return configured;
   const policy = mergeProjectGitPolicy(project, existing);
   const previousDoc = existing?.project_working_branch?.trim();
   const candidate = candidateOverride?.trim() || policy.project_working_branch?.trim();

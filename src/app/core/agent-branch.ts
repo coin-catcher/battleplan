@@ -5,6 +5,7 @@ import {
   currentWorkingBranchProject,
   defaultWorkingBranchName,
   sourceBranch,
+  storedProjectWorkingBranchRaw,
 } from './git-branch-policy';
 import { measureBranchAhead } from './github-client';
 import { projectRepoSlug } from './pending-changes';
@@ -170,6 +171,8 @@ export async function resolveProjectWorkingBranchAfterVersionBump(input: {
   run: CursorRun;
 }): Promise<string> {
   const base = sourceBranch(input.project, input.docGit);
+  const configured = storedProjectWorkingBranchRaw(input.project, input.docGit);
+  if (configured) return configured;
   const previous = currentWorkingBranchProject(input.project, input.docGit);
   const parsed = parseReleaseVersionBranch(input.replyText);
   const runBranches = branchNamesFromRun(input.run);

@@ -827,6 +827,74 @@ describe('LocalEngine', () => {
     expect(client.prompts.length).toBe(1);
   });
 
+  it('does not overwrite configured task working branch after agent run', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    client.getRun = async (_agentId, runId) => ({
+      id: runId,
+      agentId: 'agent-task',
+      status: 'FINISHED',
+      result: 'Done on develop',
+      git: { branches: [{ branch: 'develop' }, { branch: 'cursor/task-work' }] },
+    });
+    const engine = new LocalEngine(repo, client, () => '2026-10-02T00:00:00.000Z', () => 'id-branch-lock');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', {
+      title: 'Work',
+      output_type: 'code',
+      initial_prompt: 'Go',
+    });
+    const brief = {
+      ...(task.brief ?? {}),
+      git: { working_branch: 'cursor/mindmap-task-interactions-3ef6' },
+    };
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'DOING';
+    task.latest_run_id = 'run-finish';
+    task.brief = brief as typeof task.brief;
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-finish',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    await repo.saveMessage({
+      message_id: 'm-asst',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'assistant',
+      content: 'Implemented.',
+      run_id: 'run-finish',
+      created_at: '2026-10-02T00:00:01.000Z',
+    });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/compare/') && url.includes('cursor')) {
+        return new Response(JSON.stringify({ ahead_by: 1, behind_by: 0, commits: [{}] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ahead_by: 0, behind_by: 0, commits: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await engine.listTaskMessages(task.task_id);
+    const saved = await repo.getTask(task.task_id);
+    expect(saved?.brief?.git?.working_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+    vi.unstubAllGlobals();
+  });
+
   it('sendTaskMessage uses task Use Plan Mode when set', async () => {
     const repo = new MemoryRepository();
     const client = cursor();

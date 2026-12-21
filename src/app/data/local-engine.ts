@@ -169,9 +169,13 @@ import {
   ensureProjectWorkingBranchField,
   ensureTaskBriefWorkingBranch,
   gitPolicyMarkdownBlock,
+  isProjectWorkingBranchConfigured,
   isProjectWorkingBranchDistinct,
+  isTaskWorkingBranchConfigured,
   PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR,
   sourceBranch,
+  storedProjectWorkingBranchRaw,
+  storedTaskWorkingBranchRaw,
   targetBranch,
 } from '../core/git-branch-policy';
 import {
@@ -2780,9 +2784,14 @@ export class LocalEngine {
         intent: 'chat',
       });
     }
-    const withWorking = ensureProjectWorkingBranchField(project);
-    const workingBranch = currentWorkingBranchProject(withWorking);
-    withWorking.release_version_branch = workingBranch;
+    let withWorking = project;
+    if (!isProjectWorkingBranchConfigured(project)) {
+      withWorking = ensureProjectWorkingBranchField(project);
+      const workingBranch = currentWorkingBranchProject(withWorking);
+      withWorking = { ...withWorking, release_version_branch: workingBranch };
+    }
+    const workingBranch = storedProjectWorkingBranchRaw(withWorking)
+      ?? currentWorkingBranchProject(withWorking);
     const agentPrompt = wrapAgentRunPromptForProject(postMerge.transcript, {
       baseBranch: source,
       agentBranch: workingBranch,
@@ -3167,20 +3176,23 @@ export class LocalEngine {
     if (!isWorkflowTerminalAgentReply(assistantText, run)) return;
     const user = messages.find((message) => message.run_id === run.id && message.role === 'user');
     if (user?.intent === 'release_version_bump') {
-      const reply = await this.assistantText(project.cursor_agent_id!, run);
       const doc = await this.repo.readTaskGraphsDocument(projectId);
-      const branch = await resolveProjectWorkingBranchAfterVersionBump({
-        project,
-        docGit: doc?.git ?? null,
-        replyText: reply,
-        run,
-      });
-      project.release_version_branch = branch;
-      if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
-        try {
-          await this.syncTaskGraphsToGitMirror(projectId);
-        } catch {
-          // Non-fatal when git sync is unavailable.
+      const docGit = doc?.git ?? null;
+      if (!isProjectWorkingBranchConfigured(project, docGit)) {
+        const reply = await this.assistantText(project.cursor_agent_id!, run);
+        const branch = await resolveProjectWorkingBranchAfterVersionBump({
+          project,
+          docGit,
+          replyText: reply,
+          run,
+        });
+        project.release_version_branch = branch;
+        if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+          try {
+            await this.syncTaskGraphsToGitMirror(projectId);
+          } catch {
+            // Non-fatal when git sync is unavailable.
+          }
         }
       }
     }
@@ -3352,19 +3364,23 @@ export class LocalEngine {
     const token = project.github_pat?.trim();
     const slug = projectRepoSlug(project);
     const branchNames = branchNamesFromRun(run);
-    let branch = existingOutput?.branch;
+    const configuredTaskBranch = storedTaskWorkingBranchRaw(task, project);
+    let branch = configuredTaskBranch ?? existingOutput?.branch;
     if (token && slug && branchNames.length > 0) {
       const picked = await pickTaskAgentBranch({
         branchNames,
-        preferred: existingOutput?.branch,
+        preferred: configuredTaskBranch ?? existingOutput?.branch,
         owner: slug.owner,
         repo: slug.repo,
         base,
         token,
       });
-      if (picked?.branch) branch = picked.branch;
-    } else if (branchNames.length > 0) {
-      branch = branchNames[branchNames.length - 1];
+      if (picked?.branch && isProjectWorkingBranchDistinct(picked.branch, base)) {
+        branch = picked.branch;
+      }
+    } else if (branchNames.length > 0 && !configuredTaskBranch) {
+      const last = branchNames[branchNames.length - 1];
+      if (isProjectWorkingBranchDistinct(last, base)) branch = last;
     }
     const branchInfo = pickBranchInfoFromRun(run.git?.branches, branch);
     const resolvedBranch = branch ?? branchInfo?.branch;
@@ -3395,7 +3411,9 @@ export class LocalEngine {
             path: `research/${task.project_id}/${task.task_id}/`,
           });
         }
-        await this.syncTaskBriefWorkingBranch(task, resolvedBranch);
+        if (!isTaskWorkingBranchConfigured(task, project)) {
+          await this.syncTaskBriefWorkingBranch(task, resolvedBranch);
+        }
       }
     }
     let transitionedToReview = false;
@@ -3503,7 +3521,14 @@ export class LocalEngine {
     project: Project,
     output: TaskCodeOutput | TaskResearchOutput,
   ): Promise<TaskCodeOutput | TaskResearchOutput> {
+    const configured = storedTaskWorkingBranchRaw(task, project);
     if (output.branch?.trim()) return output;
+    if (configured) {
+      const next = { ...output, branch: configured };
+      if (task.output_type === 'code') await this.repo.saveCodeOutput(next);
+      else await this.repo.saveResearchOutput(next as TaskResearchOutput);
+      return next;
+    }
     const token = project.github_pat?.trim();
     if (!token || !task.cursor_agent_id) return output;
     const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
@@ -3542,7 +3567,9 @@ export class LocalEngine {
     if (next.branch === output.branch && next.repo === output.repo) return output;
     if (task.output_type === 'code') await this.repo.saveCodeOutput(next);
     else await this.repo.saveResearchOutput(next as TaskResearchOutput);
-    await this.syncTaskBriefWorkingBranch(task, next.branch);
+    if (!isTaskWorkingBranchConfigured(task, project)) {
+      await this.syncTaskBriefWorkingBranch(task, next.branch);
+    }
     return next;
   }
 
@@ -4417,8 +4444,11 @@ export class LocalEngine {
   private async syncTaskBriefWorkingBranch(task: ProjectTask, branch: string): Promise<void> {
     const trimmed = branch.trim();
     if (!trimmed) return;
-    if (task.brief?.git?.working_branch?.trim() === trimmed) return;
     const project = await this.requireProject(task.project_id);
+    const base = sourceBranch(project);
+    if (!isProjectWorkingBranchDistinct(trimmed, base)) return;
+    if (isTaskWorkingBranchConfigured(task, project)) return;
+    if (task.brief?.git?.working_branch?.trim() === trimmed) return;
     const withDefaults = ensureTaskBriefWorkingBranch(task, project);
     task.brief = {
       ...(withDefaults.brief ?? task.brief ?? emptyTaskBrief()),
