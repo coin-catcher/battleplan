@@ -4,6 +4,7 @@ import {
   formatBranchNotSyncedError,
   isGithubMergeConflictError,
   measureBranchAhead,
+  mergePullRequestWhenReady,
   mergeRemoteBranchIntoBase,
 } from './github-client';
 
@@ -113,4 +114,58 @@ export async function preflightWorkingBranchForApprove(input: {
   }
 
   return 'ready';
+}
+
+/** Merge PR after syncing Working with Source if the first merge attempt fails (base moved). */
+export async function mergePullRequestWithWorkingSync(input: {
+  owner: string;
+  repo: string;
+  pullNumber: number;
+  token: string;
+  source: string;
+  working: string;
+  onBehind: () => Promise<void>;
+}): Promise<void> {
+  const conflictError = () => {
+    const error = new Error(
+      'Pull request has merge conflicts. Resolve them on GitHub or ask the agent to update the branch.',
+    );
+    error.name = 'GithubMergeConflictError';
+    return error;
+  };
+
+  const attemptMerge = async () => mergePullRequestWhenReady(
+    input.owner,
+    input.repo,
+    input.pullNumber,
+    input.token,
+  );
+
+  try {
+    await attemptMerge();
+    return;
+  } catch (error) {
+    if (!isGithubMergeConflictError(error)) throw error;
+  }
+
+  const preSync = await ensureSourceMergedIntoWorkingForApprove({
+    owner: input.owner,
+    repo: input.repo,
+    working: input.working,
+    source: input.source,
+    token: input.token,
+  });
+  const measured = await measureBranchAhead(
+    input.owner,
+    input.repo,
+    input.source,
+    input.working,
+    input.token,
+  );
+  if (preSync === 'conflict' || measured.behindBy > 0) {
+    await input.onBehind();
+    throw conflictError();
+  }
+
+  await attemptMerge();
 }

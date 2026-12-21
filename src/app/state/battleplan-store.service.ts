@@ -1176,7 +1176,8 @@ export class BattleplanStore {
         await this.refreshPendingChanges();
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Merge failed.';
-        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const { isBranchNotSyncedError } = await import('../core/github-client');
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL) || isBranchNotSyncedError(error)) {
           this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
           this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
           this.agentComms.ensureProjectWatch(projectId);

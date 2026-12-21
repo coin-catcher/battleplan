@@ -87,4 +87,32 @@ describe('preflightWorkingBranchForApprove', () => {
     })).resolves.toBe('ready');
     vi.unstubAllGlobals();
   });
+
+  it('pre-syncs on GitHub when behind then allows approve (row B)', async () => {
+    let compareCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/')) {
+        compareCalls += 1;
+        if (compareCalls === 1) {
+          return new Response(JSON.stringify({ ahead_by: 1, behind_by: 3, status: 'diverged' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ahead_by: 2, behind_by: 0, status: 'ahead' }), { status: 200 });
+      }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    await expect(preflightWorkingBranchForApprove({
+      owner: 'org',
+      repo: 'repo',
+      base: 'develop',
+      head: 'cursor/work',
+      headLabel: 'cursor/work',
+      token: 't',
+      onBehind: async () => undefined,
+    })).resolves.toBe('ready');
+    expect(compareCalls).toBeGreaterThanOrEqual(2);
+    vi.unstubAllGlobals();
+  });
 });
