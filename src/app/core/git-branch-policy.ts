@@ -1,7 +1,7 @@
 import { emptyTaskBrief } from './task-brief';
 import type { Project, ProjectTask, TaskCodeOutput } from './models';
 import { DEFAULT_DEVELOP_BRANCH, DEFAULT_MAIN_BRANCH } from './pending-changes';
-import type { TaskGraphsProjectGit } from './task-graphs-document';
+import type { TaskGraphsGitUserConfigured, TaskGraphsProjectGit } from './task-graphs-document';
 
 /** Runtime view of project git policy (git-synced via task_graphs.json when available). */
 export type ProjectGitPolicyView = {
@@ -163,7 +163,69 @@ export function isProjectWorkingBranchConfigured(
   project: Project,
   docGit?: TaskGraphsProjectGit | null,
 ): boolean {
+  if (docGit?.user_configured?.project_working_branch) {
+    const branch = storedProjectWorkingBranchRaw(project, docGit)
+      ?? docGit.project_working_branch?.trim();
+    return Boolean(branch && isDistinctWorkingBranchName(branch, sourceBranch(project, docGit)));
+  }
   return Boolean(storedProjectWorkingBranchRaw(project, docGit));
+}
+
+/** Raw repository URL from task_graphs git or legacy project field. */
+export function storedProjectRepositoryUrlRaw(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): string | undefined {
+  const fromDoc = docGit?.repository_url?.trim();
+  if (fromDoc) return fromDoc;
+  return project.repo_url?.trim() || undefined;
+}
+
+export function isProjectRepositoryUrlConfigured(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): boolean {
+  if (docGit?.user_configured?.repository_url) {
+    return Boolean(storedProjectRepositoryUrlRaw(project, docGit));
+  }
+  return Boolean(storedProjectRepositoryUrlRaw(project, docGit));
+}
+
+/** Keep user-locked git fields from local storage when merging task_graphs from Source. */
+export function mergeImportedTaskGraphsGit(
+  project: Project,
+  localGit?: TaskGraphsProjectGit | null,
+  remoteGit?: TaskGraphsProjectGit | null,
+): TaskGraphsProjectGit | undefined {
+  if (!remoteGit && !localGit) return undefined;
+  const merged: TaskGraphsProjectGit = { ...(remoteGit ?? {}) };
+  const userConfigured: TaskGraphsGitUserConfigured = {
+    ...(remoteGit?.user_configured ?? {}),
+    ...(localGit?.user_configured ?? {}),
+  };
+  if (localGit && (localGit.user_configured?.repository_url
+    || isProjectRepositoryUrlConfigured(project, localGit))) {
+    const url = storedProjectRepositoryUrlRaw(project, localGit);
+    if (url) {
+      merged.repository_url = url;
+      userConfigured.repository_url = true;
+    }
+  }
+  if (localGit && (localGit.user_configured?.project_working_branch
+    || isProjectWorkingBranchConfigured(project, localGit))) {
+    const source = sourceBranch(project, localGit);
+    const branch = storedProjectWorkingBranchRaw(project, localGit)
+      ?? localGit.project_working_branch?.trim();
+    if (branch && isProjectWorkingBranchDistinct(branch, source)) {
+      merged.project_working_branch = branch;
+      userConfigured.project_working_branch = true;
+    }
+  }
+  if (Object.keys(userConfigured).length > 0) merged.user_configured = userConfigured;
+  const empty = !merged.repository_url && !merged.source_branch && !merged.target_branch
+    && !merged.project_working_branch;
+  if (empty && !merged.user_configured) return undefined;
+  return merged;
 }
 
 /** Task working branch from brief when set and distinct from Source. */
@@ -222,6 +284,12 @@ export function resolvePersistedProjectWorkingBranch(
   candidateOverride?: string,
 ): string {
   const source = sourceBranch(project, existing);
+  if (isProjectWorkingBranchConfigured(project, existing)) {
+    const configured = storedProjectWorkingBranchRaw(project, existing);
+    if (configured) return configured;
+    const locked = existing?.project_working_branch?.trim();
+    if (locked && isProjectWorkingBranchDistinct(locked, source)) return locked;
+  }
   const configured = storedProjectWorkingBranchRaw(project, existing);
   if (configured) return configured;
   const policy = mergeProjectGitPolicy(project, existing);
@@ -236,22 +304,48 @@ export function resolvePersistedProjectWorkingBranch(
   return coerceProjectWorkingBranch(candidate, source, fallback);
 }
 
-export function buildTaskGraphsGitFromProject(project: Project, existing?: TaskGraphsProjectGit): TaskGraphsProjectGit {
+export function buildTaskGraphsGitFromProject(
+  project: Project,
+  existing?: TaskGraphsProjectGit,
+  options?: { userConfiguredTouched?: TaskGraphsGitUserConfigured },
+): TaskGraphsProjectGit {
   const base = { ...(existing ?? {}) };
-  const repo = repositoryUrl(project, existing);
-  if (repo) base.repository_url = repo;
+  const userConfigured: TaskGraphsGitUserConfigured = { ...(existing?.user_configured ?? {}) };
+  if (options?.userConfiguredTouched?.repository_url) userConfigured.repository_url = true;
+  if (options?.userConfiguredTouched?.project_working_branch) {
+    userConfigured.project_working_branch = true;
+  }
+  const docCtx: TaskGraphsProjectGit = { ...base, user_configured: userConfigured };
+
+  if (isProjectRepositoryUrlConfigured(project, docCtx)) {
+    const stored = storedProjectRepositoryUrlRaw(project, base);
+    if (stored) base.repository_url = stored;
+  } else {
+    const repo = repositoryUrl(project, existing);
+    if (repo) base.repository_url = repo;
+  }
   base.source_branch = sourceBranch(project, existing);
   base.target_branch = targetBranch(project, existing);
-  const working = resolvePersistedProjectWorkingBranch(project, existing);
-  if (working && isProjectWorkingBranchDistinct(working, base.source_branch ?? DEFAULT_DEVELOP_BRANCH)) {
-    base.project_working_branch = working;
-  } else if (existing?.project_working_branch?.trim()) {
-    const prior = existing.project_working_branch.trim();
-    const source = base.source_branch ?? DEFAULT_DEVELOP_BRANCH;
-    if (isProjectWorkingBranchDistinct(prior, source)) {
-      base.project_working_branch = prior;
+  const source = base.source_branch ?? DEFAULT_DEVELOP_BRANCH;
+
+  if (isProjectWorkingBranchConfigured(project, docCtx)) {
+    const locked = storedProjectWorkingBranchRaw(project, base)
+      ?? base.project_working_branch?.trim();
+    if (locked && isProjectWorkingBranchDistinct(locked, source)) {
+      base.project_working_branch = locked;
+    }
+  } else {
+    const working = resolvePersistedProjectWorkingBranch(project, existing);
+    if (working && isProjectWorkingBranchDistinct(working, source)) {
+      base.project_working_branch = working;
+    } else if (existing?.project_working_branch?.trim()) {
+      const prior = existing.project_working_branch.trim();
+      if (isProjectWorkingBranchDistinct(prior, source)) {
+        base.project_working_branch = prior;
+      }
     }
   }
+  if (Object.keys(userConfigured).length > 0) base.user_configured = userConfigured;
   return base;
 }
 
@@ -289,8 +383,12 @@ export function ensureTaskBriefWorkingBranch(task: ProjectTask, project: Project
   };
 }
 
-export function ensureProjectWorkingBranchField(project: Project): Project {
-  if (mergeProjectGitPolicy(project).project_working_branch?.trim()) return project;
+export function ensureProjectWorkingBranchField(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+): Project {
+  if (isProjectWorkingBranchConfigured(project, docGit)) return project;
+  if (mergeProjectGitPolicy(project, docGit).project_working_branch?.trim()) return project;
   const working = defaultWorkingBranchName({ kind: 'project', project });
   return { ...project, release_version_branch: working };
 }

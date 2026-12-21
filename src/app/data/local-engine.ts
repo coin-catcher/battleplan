@@ -732,7 +732,12 @@ export class LocalEngine {
       || patch.prompts !== undefined;
     if ((gitFieldsTouched || promptsTouched) && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
       try {
-        await this.syncTaskGraphsToGitMirror(projectId);
+        await this.syncTaskGraphsToGitMirror(projectId, {
+          gitUserConfiguredTouched: {
+            repository_url: patch.repo_url !== undefined,
+            project_working_branch: patch.project_working_branch !== undefined,
+          },
+        });
       } catch {
         // Keep project settings save successful when git push is unavailable.
       }
@@ -1016,11 +1021,17 @@ export class LocalEngine {
     return this.applyTaskGraphsDocument(projectId, doc);
   }
 
-  async syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+  async syncTaskGraphsToGitMirror(
+    projectId: string,
+    options?: { gitUserConfiguredTouched?: import('../core/task-graphs-document').TaskGraphsGitUserConfigured },
+  ): Promise<void> {
     const project = await this.requireProject(projectId);
     const tasks = await this.listTasks(projectId);
     const existing = await this.repo.readTaskGraphsDocument(projectId);
-    const doc = buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git });
+    const doc = buildTaskGraphsDocument(project, tasks, {
+      existingGit: existing?.git,
+      gitUserConfiguredTouched: options?.gitUserConfiguredTouched,
+    });
     const json = JSON.stringify(doc, null, 2);
     await this.repo.writeTaskGraphsDocument(projectId, doc);
     if (project.github_pat?.trim() && project.repo_url?.trim()) {
@@ -1034,14 +1045,14 @@ export class LocalEngine {
     }
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
-    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc, { localGit: existing?.git });
     applied.project.updated_at = this.now();
     await this.repo.saveProject(applied.project);
     for (const task of applied.tasks) {
       task.updated_at = this.now();
       await this.repo.saveTask(task);
     }
-    const existing = await this.repo.readTaskGraphsDocument(projectId);
     await this.repo.writeTaskGraphsDocument(
       projectId,
       buildTaskGraphsDocument(applied.project, applied.tasks, { existingGit: existing?.git }),
@@ -2800,14 +2811,15 @@ export class LocalEngine {
         intent: 'chat',
       });
     }
+    const releaseDocGit = (await this.repo.readTaskGraphsDocument(projectId))?.git ?? null;
     let withWorking = project;
-    if (!isProjectWorkingBranchConfigured(project)) {
-      withWorking = ensureProjectWorkingBranchField(project);
-      const workingBranch = currentWorkingBranchProject(withWorking);
+    if (!isProjectWorkingBranchConfigured(project, releaseDocGit)) {
+      withWorking = ensureProjectWorkingBranchField(project, releaseDocGit);
+      const workingBranch = currentWorkingBranchProject(withWorking, releaseDocGit);
       withWorking = { ...withWorking, release_version_branch: workingBranch };
     }
-    const workingBranch = storedProjectWorkingBranchRaw(withWorking)
-      ?? currentWorkingBranchProject(withWorking);
+    const workingBranch = storedProjectWorkingBranchRaw(withWorking, releaseDocGit)
+      ?? currentWorkingBranchProject(withWorking, releaseDocGit);
     const agentPrompt = wrapAgentRunPromptForProject(postMerge.transcript, {
       baseBranch: source,
       agentBranch: workingBranch,
@@ -2918,14 +2930,17 @@ export class LocalEngine {
     transcriptContent = text.trim(),
     runOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
-    let project = ensureProjectWorkingBranchField(await this.requireProject(projectId));
+    const projectIdResolved = projectId;
+    const projectBase = await this.requireProject(projectIdResolved);
+    const dispatchDocGit = (await this.repo.readTaskGraphsDocument(projectIdResolved))?.git ?? null;
+    let project = ensureProjectWorkingBranchField(projectBase, dispatchDocGit);
     const content = text.trim();
     if (!content) throw new Error('message is required.');
     if (!project.cursor_agent_id) throw new Error('This project is not linked to a Cursor agent.');
     await this.markProjectDoingOnAgentChat(project);
     await this.repo.saveProject(project);
-    const base = agentSyncBaseBranch(project);
-    const working = currentWorkingBranchProject(project);
+    const base = agentSyncBaseBranch(project, dispatchDocGit);
+    const working = currentWorkingBranchProject(project, dispatchDocGit);
     const runText = content.includes('Git workflow (required):')
       ? content
       : wrapAgentRunPromptForProject(content, { baseBranch: base, agentBranch: working }, project);
