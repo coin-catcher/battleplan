@@ -128,6 +128,7 @@ import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import { planTaskWorkflowReconcile } from '../core/agent-workflow-reconcile';
 import {
   CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   type GrillingQuestion,
@@ -3014,6 +3015,8 @@ export class LocalEngine {
       const replyText = assistantAfter?.content ?? content;
       const runSource = { ...run, status: normalizeAgentRunStatus(run.status) };
       if (target.scope === 'task') {
+        const taskRow = await this.repo.getTask(target.taskId);
+        if (!taskRow || taskRow.latest_run_id !== run.id) continue;
         const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
           || agentTurnMayCompleteWorkflow(replyText, runSource);
         if (mayApply) await this.applyTaskRun(target.taskId, run);
@@ -3522,43 +3525,42 @@ export class LocalEngine {
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const assistantText = assistant?.content ?? await this.assistantText(task.cursor_agent_id, run);
     const terminalReply = agentTurnMayCompleteWorkflow(assistantText, runSource);
-    if (!isTerminalAgentRunStatus(runStatus)) {
-      if (task.status !== 'DOING') {
-        try {
-          applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
-        } catch {
-          applyTaskStatusTransition(task, 'DOING', 'manual');
-        }
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
+    let action = planTaskWorkflowReconcile({
+      status: task.status,
+      pendingAction: task.pending_action,
+      runStatus,
+      terminalReply,
+    });
+    if (
+      action === 'none'
+      && !terminalReply
+      && runStatus === 'FINISHED'
+      && task.status === 'DOING'
+    ) {
+      const project = await this.requireProject(task.project_id);
+      const artifacts = await this.repo.listArtifacts('task', task.task_id);
+      if (orchestrationShouldAutoExecutePlanBuild({
+        orchestrationRunning: project.graph_orchestration?.status === 'running',
+        messages,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun: runSource,
+        artifacts,
+      })) {
+        action = 'apply_finished_run';
       }
-      return task;
     }
-    if (!terminalReply) {
-      if (task.status === 'REVIEW') {
+    if (action === 'promote_todo_to_doing') {
+      try {
+        applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
+      } catch {
         applyTaskStatusTransition(task, 'DOING', 'manual');
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
       }
-      if (runStatus === 'FINISHED' && task.status === 'DOING') {
-        const project = await this.requireProject(task.project_id);
-        const artifacts = await this.repo.listArtifacts('task', task.task_id);
-        if (orchestrationShouldAutoExecutePlanBuild({
-          orchestrationRunning: project.graph_orchestration?.status === 'running',
-          messages,
-          taskId: task.task_id,
-          taskStatus: task.status,
-          latestAgentRun: runSource,
-          artifacts,
-        })) {
-          await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
-          const updated = await this.repo.getTask(task.task_id);
-          return updated ?? task;
-        }
-      }
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
       return task;
     }
-    if (runStatus === 'FINISHED' && task.status === 'DOING') {
+    if (action === 'apply_finished_run') {
       await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
