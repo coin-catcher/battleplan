@@ -11,6 +11,9 @@ import {
   defaultWorkingBranchName,
   ensureTaskBriefWorkingBranch,
   hydrateProjectGitFields,
+  isProjectWorkingBranchConfigured,
+  mergeImportedTaskGraphsGit,
+  storedProjectWorkingBranchRaw,
 } from './git-branch-policy';
 import type { BattleplanPromptValues } from './battleplan-prompt-config';
 import { buildTaskGraphsPromptsBlock, applyTaskGraphsPromptsToProject } from './battleplan-prompt-config';
@@ -21,6 +24,12 @@ export const TASK_GRAPHS_DOCUMENT_VERSION = 1;
 /** Document version when `git` block and brief.git are canonical for branch policy. */
 export const TASK_GRAPHS_GIT_POLICY_VERSION = 2;
 
+/** Fields the user set in Project settings; Battleplan must not overwrite them automatically. */
+export interface TaskGraphsGitUserConfigured {
+  repository_url?: boolean;
+  project_working_branch?: boolean;
+}
+
 /** Project-level git config in task_graphs.json (no PAT). */
 export interface TaskGraphsProjectGit {
   repository_url?: string;
@@ -28,6 +37,7 @@ export interface TaskGraphsProjectGit {
   target_branch?: string;
   /** Root project Cursor agent working branch. */
   project_working_branch?: string;
+  user_configured?: TaskGraphsGitUserConfigured;
 }
 
 /** Git-syncable task graph state (no secrets, no chat). */
@@ -84,7 +94,10 @@ export function battleplanTaskGraphsGitRelativePath(projectId: string): string {
 export function buildTaskGraphsDocument(
   project: Project,
   tasks: ProjectTask[],
-  options?: { existingGit?: TaskGraphsProjectGit },
+  options?: {
+    existingGit?: TaskGraphsProjectGit;
+    gitUserConfiguredTouched?: TaskGraphsGitUserConfigured;
+  },
 ): TaskGraphsDocument {
   const timestamp = new Date().toISOString();
   const version = project.task_graphs_format_version && project.task_graphs_format_version >= TASK_GRAPHS_GIT_POLICY_VERSION
@@ -95,7 +108,9 @@ export function buildTaskGraphsDocument(
     version,
     project_id: project.project_id,
     updated_at: timestamp,
-    git: buildTaskGraphsGitFromProject(project, options?.existingGit),
+    git: buildTaskGraphsGitFromProject(project, options?.existingGit, {
+      userConfiguredTouched: options?.gitUserConfiguredTouched,
+    }),
     prompts: Object.keys(prompts).length > 0 ? prompts : undefined,
     mindmap: {
       project_map_x: project.map_x,
@@ -188,13 +203,15 @@ export function migrateTaskGraphsDocumentGitPolicy(
     }
     return taskGraphsNodeFromTask({ ...task, brief: brief ?? task.brief });
   });
-  const withProjectWorking = project.release_version_branch?.trim()
-    || doc.git?.project_working_branch?.trim()
-    || defaultWorkingBranchName({ kind: 'project', project });
-  const projectForGit: Project = {
-    ...project,
-    release_version_branch: withProjectWorking,
-  };
+  const docGit = doc.git ?? null;
+  const withProjectWorking = isProjectWorkingBranchConfigured(project, docGit)
+    ? (storedProjectWorkingBranchRaw(project, docGit) ?? docGit?.project_working_branch?.trim())
+    : (project.release_version_branch?.trim()
+      || docGit?.project_working_branch?.trim()
+      || defaultWorkingBranchName({ kind: 'project', project }));
+  const projectForGit: Project = withProjectWorking
+    ? { ...project, release_version_branch: withProjectWorking }
+    : project;
   return {
     ...doc,
     version: TASK_GRAPHS_GIT_POLICY_VERSION,
@@ -255,8 +272,11 @@ export function applyTaskGraphsDocument(
   project: Project,
   tasks: ProjectTask[],
   doc: TaskGraphsDocument,
+  options?: { localGit?: TaskGraphsProjectGit | null },
 ): { project: Project; tasks: ProjectTask[] } {
-  const hydratedProject = hydrateProjectFromTaskGraphs(project, doc);
+  const mergedGit = mergeImportedTaskGraphsGit(project, options?.localGit, doc.git);
+  const docForApply = mergedGit !== doc.git ? { ...doc, git: mergedGit } : doc;
+  const hydratedProject = hydrateProjectFromTaskGraphs(project, docForApply);
   const nodeById = new Map(doc.nodes.map((node) => [node.task_id, node]));
   const nextTasks = tasks.map((task) => applyTaskGraphsNodeOverlay(task, nodeById.get(task.task_id)));
   return {
@@ -286,8 +306,16 @@ export function parseTaskGraphsDocument(raw: unknown): TaskGraphsDocument {
         ? g['project_working_branch'].trim()
         : undefined,
     };
+    const userRaw = g['user_configured'];
+    if (userRaw && typeof userRaw === 'object' && !Array.isArray(userRaw)) {
+      const u = userRaw as Record<string, unknown>;
+      const userConfigured: TaskGraphsGitUserConfigured = {};
+      if (u['repository_url'] === true) userConfigured.repository_url = true;
+      if (u['project_working_branch'] === true) userConfigured.project_working_branch = true;
+      if (Object.keys(userConfigured).length > 0) git.user_configured = userConfigured;
+    }
     const empty = !git.repository_url && !git.source_branch && !git.target_branch && !git.project_working_branch;
-    if (empty) git = undefined;
+    if (empty && !git.user_configured) git = undefined;
   }
   const promptsRaw = record['prompts'];
   let prompts: BattleplanPromptValues | undefined;

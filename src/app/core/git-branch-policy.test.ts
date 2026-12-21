@@ -6,9 +6,11 @@ import {
   currentWorkingBranchProject,
   currentWorkingBranchTask,
   defaultWorkingBranchName,
+  isProjectRepositoryUrlConfigured,
   isProjectWorkingBranchConfigured,
   isProjectWorkingBranchDistinct,
   isTaskWorkingBranchConfigured,
+  mergeImportedTaskGraphsGit,
   mergeProjectGitPolicy,
   resolvePersistedProjectWorkingBranch,
   sourceBranch,
@@ -153,5 +155,53 @@ describe('git-branch-policy', () => {
       source_branch: 'develop',
       project_working_branch: 'cursor/saved',
     })).toBe('cursor/saved');
+  });
+
+  it('does not replace user-locked repository or working branch when building task_graphs git', () => {
+    const p = project({
+      release_source_ref: 'develop',
+      release_version_branch: 'cursor/agent-branch',
+      repo_url: 'https://github.com/coin-catcher/other',
+    });
+    const existing = {
+      repository_url: 'https://github.com/coin-catcher/battleplan',
+      source_branch: 'develop',
+      target_branch: 'main',
+      project_working_branch: 'cursor/mindmap-task-interactions-3ef6',
+      user_configured: { repository_url: true, project_working_branch: true },
+    };
+    const doc = buildTaskGraphsGitFromProject(p, existing);
+    expect(doc.repository_url).toBe('https://github.com/coin-catcher/battleplan');
+    expect(doc.project_working_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+  });
+
+  it('preserves local user-configured git when importing remote task_graphs', () => {
+    const p = project({ release_source_ref: 'develop' });
+    const local = {
+      repository_url: 'https://github.com/coin-catcher/battleplan',
+      project_working_branch: 'cursor/mindmap-task-interactions-3ef6',
+      user_configured: { repository_url: true, project_working_branch: true },
+    };
+    const remote = {
+      repository_url: 'https://github.com/coin-catcher/wrong',
+      source_branch: 'develop',
+      project_working_branch: 'cursor/battleplan-app-15ddb36c',
+    };
+    const merged = mergeImportedTaskGraphsGit(p, local, remote);
+    expect(merged?.repository_url).toBe('https://github.com/coin-catcher/battleplan');
+    expect(merged?.project_working_branch).toBe('cursor/mindmap-task-interactions-3ef6');
+    expect(merged?.user_configured?.repository_url).toBe(true);
+  });
+
+  it('marks repository user-configured when user saves repo in project settings', () => {
+    const p = project({
+      repo_url: 'https://github.com/coin-catcher/battleplan',
+      release_source_ref: 'develop',
+    });
+    const doc = buildTaskGraphsGitFromProject(p, undefined, {
+      userConfiguredTouched: { repository_url: true },
+    });
+    expect(doc.user_configured?.repository_url).toBe(true);
+    expect(isProjectRepositoryUrlConfigured(p, doc)).toBe(true);
   });
 });
