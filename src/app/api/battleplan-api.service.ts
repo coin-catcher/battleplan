@@ -72,8 +72,13 @@ export class BattleplanApi {
     prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
     return this.engine.updateProject(projectId, patch);
+  }
+
+  setProjectCursorPlanMode(projectId: string, usePlanMode: boolean): Promise<Project> {
+    return this.engine.setProjectCursorPlanMode(projectId, usePlanMode);
   }
 
   transitionProject(projectId: string, status: TaskStatus, manual: boolean): Promise<Project> {
@@ -177,7 +182,15 @@ export class BattleplanApi {
       regenerate_brief: patch['regenerate_brief'] === true ? true : undefined,
       node_kind: patch['node_kind'] as import('../core/task-node-kind').TaskNodeKind | undefined,
       lifecycle_phase: patch['lifecycle_phase'] as import('../core/models').LifecyclePhase | undefined,
+      cursor_chat_link: typeof patch['cursor_chat_link'] === 'string' ? patch['cursor_chat_link'] : undefined,
+      cursor_use_plan_mode: typeof patch['cursor_use_plan_mode'] === 'boolean'
+        ? patch['cursor_use_plan_mode']
+        : undefined,
     });
+  }
+
+  setTaskCursorPlanMode(taskId: string, usePlanMode: boolean): Promise<ProjectTask> {
+    return this.engine.setTaskCursorPlanMode(taskId, usePlanMode);
   }
 
   deleteTask(projectId: string, taskId: string): Promise<void> {
@@ -318,6 +331,7 @@ export class BattleplanApi {
     task: ProjectTask;
     artifacts: ConversationPage['artifacts'];
     latestAgentRun?: AgentRunTextSource;
+    cursorUsePlanMode?: boolean;
   }> {
     return this.engine.listTaskMessages(taskId, options);
   }

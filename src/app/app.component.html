@@ -722,6 +722,17 @@
                     }
                   </select>
                 </label>
+                <label class="field checkbox-field">
+                  <span>Use Plan Mode</span>
+                  <input
+                    type="checkbox"
+                    [ngModel]="store.cursorUsePlanMode()"
+                    (ngModelChange)="onCursorUsePlanModeChange($event)"
+                    name="projectUsePlanMode"
+                    [disabled]="store.cursorPlanModeSaving()"
+                  />
+                </label>
+                <p class="task-meta-hint">When checked, Battleplan sends this project’s Cursor agent follow-ups in plan mode (explore before coding). Syncs from Cursor when the page loads.</p>
                 <label class="field">
                   <span>Mindmap theme</span>
                   <select [(ngModel)]="mindmapTheme" name="mindmapTheme" (change)="onMindmapThemeChange()">
@@ -1019,6 +1030,16 @@
                           }
                         </select>
                       </label>
+                      <label class="field checkbox-field task-meta-field">
+                        <span>Use Plan Mode</span>
+                        <input
+                          type="checkbox"
+                          [ngModel]="store.cursorUsePlanMode()"
+                          (ngModelChange)="onCursorUsePlanModeChange($event)"
+                          [name]="'taskUsePlanMode-' + task.task_id"
+                          [disabled]="store.cursorPlanModeSaving()"
+                        />
+                      </label>
                       @if (task.cursor_agent_id || taskCursorChatLink.trim()) {
                         <label class="field task-meta-field task-cursor-link-field">
                           <span>Cursor agent URL</span>
@@ -1033,7 +1054,7 @@
                           />
                         </label>
                       } @else {
-                        <p class="task-meta-hint task-cursor-link-hint">Execute task to create a Cursor agent.</p>
+                        <p class="task-meta-hint task-cursor-link-hint">Execute task to create a Cursor agent. Plan mode preference is saved on this task before execute.</p>
                       }
                     }
                     @if (task.output_type === 'subproject') {
