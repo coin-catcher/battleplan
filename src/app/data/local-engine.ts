@@ -26,6 +26,7 @@ import {
   resolveReleasePostMergeAgentPrompt,
 } from '../core/release-version';
 import type { GithubCompareCommit } from '../core/github-client';
+import { preflightWorkingBranchForApprove } from '../core/merge-preflight';
 import {
   agentBranchPolicyLines,
   branchNamesFromRun,
@@ -127,6 +128,7 @@ import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import { planTaskWorkflowReconcile } from '../core/agent-workflow-reconcile';
 import {
   CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   type GrillingQuestion,
@@ -2612,7 +2614,7 @@ export class LocalEngine {
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         const fresh = await this.requireProject(projectId);
-        await this.dispatchProjectWorkingBranchSync(fresh, source, target);
+        await this.dispatchProjectReleaseSourceSync(fresh, source, target);
         throw new Error(
           `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
           + 'Try Release Changes again after the agent finishes.',
@@ -2620,6 +2622,8 @@ export class LocalEngine {
       }
       if (isBranchNotSyncedError(error)) {
         const measured = await measureBranchAhead(owner, repo, target, source, token);
+        const fresh = await this.requireProject(projectId);
+        await this.dispatchProjectReleaseSourceSync(fresh, source, target);
         throw new BranchNotSyncedError(formatBranchNotSyncedError({
           headLabel: source,
           base: target,
@@ -2627,7 +2631,7 @@ export class LocalEngine {
           repo,
           behindBy: measured.behindBy,
           context: 'release',
-          agentDispatched: false,
+          agentDispatched: true,
         }));
       }
       throw error;
@@ -3011,6 +3015,8 @@ export class LocalEngine {
       const replyText = assistantAfter?.content ?? content;
       const runSource = { ...run, status: normalizeAgentRunStatus(run.status) };
       if (target.scope === 'task') {
+        const taskRow = await this.repo.getTask(target.taskId);
+        if (!taskRow || taskRow.latest_run_id !== run.id) continue;
         const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
           || agentTurnMayCompleteWorkflow(replyText, runSource);
         if (mayApply) await this.applyTaskRun(target.taskId, run);
@@ -3519,43 +3525,42 @@ export class LocalEngine {
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const assistantText = assistant?.content ?? await this.assistantText(task.cursor_agent_id, run);
     const terminalReply = agentTurnMayCompleteWorkflow(assistantText, runSource);
-    if (!isTerminalAgentRunStatus(runStatus)) {
-      if (task.status !== 'DOING') {
-        try {
-          applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
-        } catch {
-          applyTaskStatusTransition(task, 'DOING', 'manual');
-        }
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
+    let action = planTaskWorkflowReconcile({
+      status: task.status,
+      pendingAction: task.pending_action,
+      runStatus,
+      terminalReply,
+    });
+    if (
+      action === 'none'
+      && !terminalReply
+      && runStatus === 'FINISHED'
+      && task.status === 'DOING'
+    ) {
+      const project = await this.requireProject(task.project_id);
+      const artifacts = await this.repo.listArtifacts('task', task.task_id);
+      if (orchestrationShouldAutoExecutePlanBuild({
+        orchestrationRunning: project.graph_orchestration?.status === 'running',
+        messages,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun: runSource,
+        artifacts,
+      })) {
+        action = 'apply_finished_run';
       }
-      return task;
     }
-    if (!terminalReply) {
-      if (task.status === 'REVIEW') {
+    if (action === 'promote_todo_to_doing') {
+      try {
+        applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
+      } catch {
         applyTaskStatusTransition(task, 'DOING', 'manual');
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
       }
-      if (runStatus === 'FINISHED' && task.status === 'DOING') {
-        const project = await this.requireProject(task.project_id);
-        const artifacts = await this.repo.listArtifacts('task', task.task_id);
-        if (orchestrationShouldAutoExecutePlanBuild({
-          orchestrationRunning: project.graph_orchestration?.status === 'running',
-          messages,
-          taskId: task.task_id,
-          taskStatus: task.status,
-          latestAgentRun: runSource,
-          artifacts,
-        })) {
-          await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
-          const updated = await this.repo.getTask(task.task_id);
-          return updated ?? task;
-        }
-      }
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
       return task;
     }
-    if (runStatus === 'FINISHED' && task.status === 'DOING') {
+    if (action === 'apply_finished_run') {
       await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
@@ -3624,36 +3629,55 @@ export class LocalEngine {
     token: string;
     onBehind: () => Promise<void>;
   }): Promise<void> {
-    const measured = await measureBranchAhead(
-      input.owner,
-      input.repo,
-      input.base,
-      input.head,
-      input.token,
+    await preflightWorkingBranchForApprove(input);
+  }
+
+  private releaseSourceSyncInstructions(source: string, target: string, working: string): string {
+    return [
+      `Battleplan could not complete Release Changes: \`${source}\` must include the latest \`${target}\` before the release pull request can merge.`,
+      `Merge the latest \`${target}\` branch into \`${source}\` on the repository. Work on project working branch \`${working}\` when integrating if needed, then ensure \`${source}\` is updated and pushed.`,
+      'Resolve all merge conflicts, commit, and push.',
+      'Do not open or merge pull requests; retry Release Changes in Battleplan after the push.',
+    ].join('\n\n');
+  }
+
+  private async dispatchProjectReleaseSourceSync(
+    project: Project,
+    source: string,
+    target: string,
+  ): Promise<void> {
+    const working = currentWorkingBranchProject(project);
+    const instructions = this.releaseSourceSyncInstructions(source, target, working);
+    if (!project.cursor_agent_id) {
+      await this.record({
+        scope: 'project',
+        project_id: project.project_id,
+        role: 'user',
+        content: instructions,
+        intent: 'feedback',
+      });
+      return;
+    }
+    const runText = wrapAgentRunPromptForProject(
+      instructions,
+      { baseBranch: target, agentBranch: working },
+      project,
     );
-    if (measured.aheadBy <= 0) {
-      throw new Error(formatBranchAheadError({
-        headLabel: input.headLabel,
-        base: input.base,
-        owner: input.owner,
-        repo: input.repo,
-        aheadBy: measured.aheadBy,
-        behindBy: measured.behindBy,
-        status: measured.status,
-      }));
-    }
-    if (measured.behindBy > 0) {
-      await input.onBehind();
-      throw new BranchNotSyncedError(formatBranchNotSyncedError({
-        headLabel: input.headLabel,
-        base: input.base,
-        owner: input.owner,
-        repo: input.repo,
-        behindBy: measured.behindBy,
-        agentDispatched: true,
-        context: 'approve',
-      }));
-    }
+    const run = await this.createCursorRunWithBusySteer(project.cursor_agent_id, {
+      text: runText,
+      mode: 'agent',
+    });
+    project.latest_run_id = run.id;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await this.record({
+      scope: 'project',
+      project_id: project.project_id,
+      role: 'user',
+      content: instructions,
+      run_id: run.id,
+      intent: 'feedback',
+    });
   }
 
   private async dispatchProjectWorkingBranchSync(

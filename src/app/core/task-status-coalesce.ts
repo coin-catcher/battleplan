@@ -1,6 +1,6 @@
 import type { ChatMessage, ProjectTask, TaskStatus } from './models';
 import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from './agent-run-completion';
-import { isSubstantiveAgentResponse, type AgentRunTextSource } from './agent-run-response';
+import { isSubstantiveAgentResponse, isTerminalAgentRunStatus, type AgentRunTextSource } from './agent-run-response';
 import { taskNeedsDoingBackgroundPoll } from './task-state-machine';
 
 const TERMINAL_WHILE_POLLING: TaskStatus[] = ['TODO', 'REVIEW', 'DONE', 'BLOCKED', 'ABANDONED'];
@@ -96,6 +96,16 @@ export function shouldCoalesceInboundTaskStatus(
 
   const runId = live.latest_run_id ?? inbound.latest_run_id;
   const assistant = latestRunAssistantMessage(messages, inbound.task_id, runId);
+  const assistantText = assistant?.content ?? '';
+  const terminalFromRun = latestRun
+    && isTerminalAgentRunStatus(latestRun.status)
+    && agentTurnMayCompleteWorkflow(assistantText, latestRun);
+  if (
+    (inbound.status === 'REVIEW' || inbound.status === 'DONE')
+    && terminalFromRun
+  ) {
+    return false;
+  }
   if (
     inbound.status === 'REVIEW'
     && assistant

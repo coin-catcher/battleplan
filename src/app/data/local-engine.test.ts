@@ -1008,7 +1008,7 @@ describe('LocalEngine', () => {
     });
     const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
     task.cursor_agent_id = 'agent-task';
-    task.status = 'REVIEW';
+    task.status = 'DOING';
     task.latest_run_id = 'run-live';
     await repo.saveTask(task);
     await repo.saveMessage({
@@ -1024,6 +1024,38 @@ describe('LocalEngine', () => {
     });
     const page = await engine.listTaskMessages(task.task_id);
     expect(page.task.status).toBe('DOING');
+  });
+
+  it('does not pull REVIEW back to DOING while latest run is still running', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_agent_id: 'agent-1',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Work', output_type: 'code', initial_prompt: 'Go' });
+    task.cursor_agent_id = 'agent-task';
+    task.status = 'REVIEW';
+    task.latest_run_id = 'run-live';
+    await repo.saveTask(task);
+    await repo.saveMessage({
+      message_id: 'm-user',
+      scope: 'task',
+      project_id: 'p1',
+      task_id: task.task_id,
+      role: 'user',
+      content: 'go',
+      run_id: 'run-live',
+      intent: 'feedback',
+      created_at: '2026-10-02T00:00:00.000Z',
+    });
+    const page = await engine.listTaskMessages(task.task_id);
+    expect(page.task.status).toBe('REVIEW');
   });
 
   it('moves task to REVIEW when latest run is FINISHED with assistant reply', async () => {
@@ -1582,6 +1614,56 @@ describe('LocalEngine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('dispatches project agent when ahead 0 and behind source on approve (row C)', async () => {
+    const repo = new MemoryRepository();
+    const client = cursor();
+    const prompts: string[] = [];
+    client.createRun = async (_agentId, input) => {
+      prompts.push(input.text);
+      return { id: 'run-sync', agentId: 'agent-1', status: 'RUNNING' };
+    };
+    const engine = new LocalEngine(repo, client, () => '2026-10-09T12:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      cursor_agent_id: 'agent-1',
+      status: 'REVIEW',
+      release_version_branch: 'cursor/mindmap-task-interactions-3ef6',
+      release_source_ref: 'develop',
+      github_pat: 'ghp_test',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+    });
+    let compareCalls = 0;
+    const fetchMock = vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.includes('/compare/') && target.includes('cursor/mindmap')) {
+        compareCalls += 1;
+        return new Response(JSON.stringify({
+          ahead_by: 0,
+          behind_by: 8,
+          status: 'behind',
+          commits: [],
+        }), { status: 200 });
+      }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ message: 'merge conflict' }), { status: 409 });
+      }
+      if (target.includes('/branches/')) {
+        return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { BRANCH_SYNC_AGENT_SENTINEL } = await import('../core/github-client');
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(new RegExp(BRANCH_SYNC_AGENT_SENTINEL));
+    expect(prompts.length).toBeGreaterThan(0);
+    expect(compareCalls).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+  });
+
   it('dispatches project agent sync when working branch is behind source on approve', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
@@ -1614,13 +1696,17 @@ describe('LocalEngine', () => {
           commits: [{ sha: 'abc', commit: { message: 'bump' } }],
         }), { status: 200 });
       }
+      if (target.endsWith('/merges') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ merged: true }), { status: 201 });
+      }
       if (target.includes('/branches/')) {
         return new Response(JSON.stringify({ commit: { sha: 'sha' } }), { status: 200 });
       }
       return new Response(JSON.stringify({}), { status: 404 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(/behind/);
+    const { BRANCH_SYNC_AGENT_SENTINEL } = await import('../core/github-client');
+    await expect(engine.approveProjectRelease('p1')).rejects.toThrow(new RegExp(BRANCH_SYNC_AGENT_SENTINEL));
     expect(prompts.some((text) => text.includes('merge conflicts') || text.includes('Merge the latest'))).toBe(true);
     expect(await repo.getProject('p1')).toMatchObject({ status: 'REVIEW' });
     vi.unstubAllGlobals();
