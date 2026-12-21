@@ -5,6 +5,9 @@ export const AGENT_RESPONSE_PLACEHOLDER =
 /** Agent includes this exact token when grilling is unnecessary (Battleplan may auto-approve). */
 export const NO_HUMAN_REVIEW_NEEDED_SENTINEL = 'NO_HUMAN_REVIEW_NEEDED';
 
+/** Common agent typo; treated the same as {@link NO_HUMAN_REVIEW_NEEDED_SENTINEL}. */
+export const NO_HUMAN_REVIEW_REQUIRED_ALIAS = 'NO_HUMAN_REVIEW_REQUIRED';
+
 /** Appended to new task agent instructions (Cursor launch). */
 export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = [
   'For any grilling questions that are part of the response, explain the decision that is being requested',
@@ -13,8 +16,16 @@ export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = [
   `then respond with ${NO_HUMAN_REVIEW_NEEDED_SENTINEL} (exact token) on its own line at the end of your message.`,
 ].join(' ');
 
+export function mergeAgentTurnText(content: string, run?: AgentRunTextSource): string {
+  const parts = [run?.result?.trim(), content.trim()].filter(Boolean);
+  return parts.join('\n');
+}
+
 export function agentDeclaresNoHumanReviewNeeded(content: string): boolean {
-  return content.includes(NO_HUMAN_REVIEW_NEEDED_SENTINEL);
+  const text = content.trim();
+  if (!text) return false;
+  return text.includes(NO_HUMAN_REVIEW_NEEDED_SENTINEL)
+    || text.includes(NO_HUMAN_REVIEW_REQUIRED_ALIAS);
 }
 
 /** User message for orchestration re-execute (continues existing agent chat). */

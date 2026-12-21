@@ -142,6 +142,7 @@ import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
   agentDeclaresNoHumanReviewNeeded,
+  mergeAgentTurnText,
   buildOrchestrationReExecuteMessage,
   isTerminalAgentRunStatus,
   isWorkflowTerminalAgentReply,
@@ -3461,26 +3462,140 @@ export class LocalEngine {
     await this.repo.saveTask(task);
     if (transitionedToReview) {
       const saved = await this.repo.getTask(task.task_id);
-      if (saved) await this.tryAutoApproveAfterAgentRun(saved, assistant.content);
+      if (saved) {
+        await this.tryAutoApproveAfterAgentRun(saved, assistant.content, runSource);
+      }
     }
   }
 
-  private async tryAutoApproveAfterAgentRun(task: ProjectTask, assistantContent: string): Promise<void> {
-    if (!agentDeclaresNoHumanReviewNeeded(assistantContent)) return;
+  private async tryAutoApproveAfterAgentRun(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
     if (task.output_type !== 'code' && task.output_type !== 'research') return;
     const fresh = await this.repo.getTask(task.task_id);
     if (!fresh || fresh.status !== 'REVIEW') return;
-    const output = fresh.output_type === 'code'
+    const project = await this.requireProject(fresh.project_id);
+    const token = project.github_pat?.trim();
+    if (!token) return;
+    const slug = projectRepoSlug(project);
+    if (!slug) return;
+    let output = fresh.output_type === 'code'
       ? await this.repo.getCodeOutput(fresh.task_id)
       : await this.repo.getResearchOutput(fresh.task_id);
-    if (!output?.branch?.trim()) return;
-    const project = await this.requireProject(fresh.project_id);
-    if (!project.github_pat?.trim()) return;
+    let branch = output?.branch?.trim() || storedTaskWorkingBranchRaw(fresh, project);
+    if (!branch) {
+      try {
+        branch = (await this.taskWorkingBranch(fresh, project)).trim();
+      } catch {
+        return;
+      }
+    }
+    if (!branch) return;
+    const base = sourceBranch(project);
+    let measured;
+    try {
+      measured = await measureBranchAhead(slug.owner, slug.repo, base, branch, token);
+    } catch {
+      measured = undefined;
+    }
+    if (measured && measured.aheadBy <= 0 && measured.behindBy <= 0) {
+      await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+        fresh,
+        project,
+        output,
+        branch,
+      );
+      return;
+    }
+    if (!output?.branch?.trim()) {
+      const stub = {
+        task_id: fresh.task_id,
+        repo: normalizeRepoUrl(project.repo_url || ''),
+        branch,
+        pr_message: fresh.title.slice(0, 500),
+        pr_link: output?.pr_link ?? '',
+      };
+      if (fresh.output_type === 'code') await this.repo.saveCodeOutput(stub);
+      else {
+        await this.repo.saveResearchOutput({
+          ...stub,
+          path: `research/${fresh.project_id}/${fresh.task_id}/`,
+        });
+      }
+    }
     try {
       await this.executeApproveMerge(fresh.task_id);
-    } catch {
-      // Human review when auto-merge fails (conflicts, missing PR data, etc.).
+    } catch (error) {
+      if (
+        measured
+        && measured.aheadBy <= 0
+        && measured.behindBy <= 0
+        && agentDeclaresNoHumanReviewNeeded(replyBody)
+      ) {
+        await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+          await this.requireTaskById(fresh.task_id),
+          project,
+          output,
+          branch,
+        );
+        return;
+      }
+      this.orchTrace(fresh.project_id, {
+        kind: 'error',
+        fn: 'tryAutoApproveAfterAgentRun',
+        task_id: fresh.task_id,
+        detail: error instanceof Error ? error.message : String(error),
+      });
     }
+  }
+
+  /** Agent declared NO_HUMAN_REVIEW; working branch matches Source (nothing left to PR). */
+  private async completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+    task: ProjectTask,
+    project: Project,
+    output: TaskCodeOutput | TaskResearchOutput | null,
+    branch: string,
+  ): Promise<void> {
+    if (task.status !== 'REVIEW') return;
+    const mergedOutput = {
+      task_id: task.task_id,
+      repo: output?.repo ?? normalizeRepoUrl(project.repo_url || ''),
+      branch,
+      pr_message: output?.pr_message || task.title,
+      pr_link: output?.pr_link ?? '',
+    };
+    if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
+    else {
+      await this.repo.saveResearchOutput({
+        ...mergedOutput,
+        path: (output as TaskResearchOutput | null)?.path
+          ?? `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+    applyTaskStatusTransition(task, 'DONE', 'approve_merge');
+    task.handoff = buildTaskHandoff({
+      summary: mergedOutput.pr_message,
+      branch,
+      artifacts: mergedOutput.pr_link ? [mergedOutput.pr_link] : [],
+      memoryPointerIds: task.context_manifest?.memory_pointer_ids,
+      metadata: { output_type: task.output_type, auto_complete: 'no_human_review_branch_on_source' },
+      completedAt: this.now(),
+    });
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    this.orchTrace(task.project_id, {
+      kind: 'event',
+      fn: 'completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource',
+      task_id: task.task_id,
+      orchestration_run_id: project.graph_orchestration?.run_id,
+      detail: 'DONE (branch already on Source, no PR merge needed)',
+      meta: { branch },
+    });
+    await this.autoDispatchReadyTasks(task.project_id);
   }
 
   private async applySubprojectParentRun(projectId: string, run: CursorRun): Promise<void> {
