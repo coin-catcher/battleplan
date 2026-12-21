@@ -719,7 +719,9 @@ export async function waitForPullMergeable(
     if (state.mergeable === true) return { mergeable: true };
     if (state.mergeable === false) {
       const dirty = (state.mergeable_state ?? '').toLowerCase();
-      if (dirty === 'dirty' || dirty === 'conflicting') return { mergeable: false };
+      if (dirty === 'dirty' || dirty === 'conflicting' || dirty === 'behind') {
+        return { mergeable: false };
+      }
     }
     if (attempt < attempts - 1) await sleep(delayMs);
   }

@@ -26,7 +26,10 @@ import {
   resolveReleasePostMergeAgentPrompt,
 } from '../core/release-version';
 import type { GithubCompareCommit } from '../core/github-client';
-import { preflightWorkingBranchForApprove } from '../core/merge-preflight';
+import {
+  mergePullRequestWithWorkingSync,
+  preflightWorkingBranchForApprove,
+} from '../core/merge-preflight';
 import {
   agentBranchPolicyLines,
   branchNamesFromRun,
@@ -2609,7 +2612,7 @@ export class LocalEngine {
       token,
       onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
     });
-    const pull = await createPullRequest({
+    const pull = await this.createPullRequestForApprove({
       owner: prRepo.owner,
       repo: prRepo.repo,
       head: prHead,
@@ -2617,10 +2620,20 @@ export class LocalEngine {
       title: task.title,
       body: output.pr_message || task.title,
       token,
+      headLabel: prHead,
+      onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequestWhenReady(prRepo.owner, prRepo.repo, pull.number, token);
+      await mergePullRequestWithWorkingSync({
+        owner: prRepo.owner,
+        repo: prRepo.repo,
+        pullNumber: pull.number,
+        token,
+        source: base,
+        working: head,
+        onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
+      });
       commits = await listPullCommits(prRepo.owner, prRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
@@ -2841,6 +2854,7 @@ export class LocalEngine {
       token,
       extraBranches: bumpRunBranches,
     });
+    await refreshRemoteBranchesForMerge(owner, repo, [base, head], token);
     await this.guardWorkingBranchSyncedForMerge({
       owner,
       repo,
@@ -2850,7 +2864,7 @@ export class LocalEngine {
       token,
       onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
     });
-    const pull = await createPullRequest({
+    const pull = await this.createPullRequestForApprove({
       owner,
       repo,
       head,
@@ -2858,9 +2872,19 @@ export class LocalEngine {
       title: `Release version bump: ${project.title}`,
       body: `Merge project working branch into \`${base}\` after Release Changes.`,
       token,
+      headLabel: head,
+      onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
     });
     try {
-      await mergePullRequestWhenReady(owner, repo, pull.number, token);
+      await mergePullRequestWithWorkingSync({
+        owner,
+        repo,
+        pullNumber: pull.number,
+        token,
+        source: base,
+        working: head,
+        onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
+      });
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         await this.dispatchProjectWorkingBranchSync(project, head, base);
@@ -3786,6 +3810,44 @@ export class LocalEngine {
     onBehind: () => Promise<void>;
   }): Promise<void> {
     await preflightWorkingBranchForApprove(input);
+  }
+
+  private async createPullRequestForApprove(input: {
+    owner: string;
+    repo: string;
+    head: string;
+    base: string;
+    title: string;
+    body?: string;
+    token: string;
+    headLabel: string;
+    onBehind: () => Promise<void>;
+  }): Promise<import('../core/github-client').GithubPullRequestRef> {
+    try {
+      return await createPullRequest({
+        owner: input.owner,
+        repo: input.repo,
+        head: input.head,
+        base: input.base,
+        title: input.title,
+        body: input.body,
+        token: input.token,
+      });
+    } catch (error) {
+      if (error instanceof BranchNotSyncedError && !error.message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        await input.onBehind();
+        throw new BranchNotSyncedError(formatBranchNotSyncedError({
+          headLabel: input.headLabel,
+          base: input.base,
+          owner: input.owner,
+          repo: input.repo,
+          behindBy: 1,
+          agentDispatched: true,
+          context: 'approve',
+        }));
+      }
+      throw error;
+    }
   }
 
   private releaseSourceSyncInstructions(source: string, target: string, working: string): string {
