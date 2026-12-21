@@ -220,10 +220,11 @@ export function hydrateProjectFromTaskGraphs(project: Project, doc: TaskGraphsDo
 
 export function applyTaskGraphsNodeOverlay(task: ProjectTask, node: TaskGraphsNodeRecord | undefined): ProjectTask {
   if (!node || node.task_id !== task.task_id) return task;
+  // Workflow status lives on the task document (state machine / agent runs). Nodes in
+  // task_graphs.json are updated on save but must not downgrade live status on read.
   const next: ProjectTask = {
     ...task,
     title: node.title,
-    status: node.status,
     output_type: node.output_type,
     order: node.order,
     node_kind: node.node_kind,
