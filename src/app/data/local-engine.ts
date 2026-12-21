@@ -206,7 +206,9 @@ import {
   isOrchestrationRunActive,
   isOrchestrationRunComplete,
   newGraphOrchestrationRun,
+  compareOrchestrationDispatchOrder,
   orchestrationDispatchBatch,
+  orchestrationDispatchBlockReason,
   orchestrationExecutableTasks,
   orchestrationRunAcceptsControl,
   orchestrationScopeForRun,
@@ -4431,11 +4433,22 @@ export class LocalEngine {
     }
     const batch = orchestrationDispatchBatch(tasks, edges, run);
     if (batch.length === 0) {
+      const blockHints = [...scoped]
+        .sort(compareOrchestrationDispatchOrder)
+        .slice(0, 8)
+        .map((task) => {
+          const reason = orchestrationDispatchBlockReason(task, tasks, edges, run!);
+          return reason ? { task_id: task.task_id, title: task.title, reason } : null;
+        })
+        .filter((row): row is { task_id: string; title: string; reason: string } => row !== null);
       this.orchTrace(projectId, {
         kind: 'event',
         fn: 'advanceGraphOrchestration',
         orchestration_run_id: run.run_id,
-        detail: 'no dispatch (waiting for in-flight tasks or blocked prerequisites)',
+        detail: executable.length === 0 && scoped.some((t) => t.status === 'DOING' || t.status === 'REVIEW')
+          ? 'no dispatch (scoped task in flight)'
+          : 'no dispatch (no executable tasks)',
+        meta: { dispatch_block_hints: blockHints },
       });
     }
     for (const candidate of batch) {

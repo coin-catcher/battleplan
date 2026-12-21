@@ -55,6 +55,13 @@ describe('task-graphs-document', () => {
     expect(applied.project.map_x).toBe(10);
   });
 
+  it('does not overwrite live task workflow status from stale graph nodes', () => {
+    const live = task({ task_id: 'a', title: 'A', status: 'REVIEW' });
+    const doc = buildTaskGraphsDocument(project(), [task({ task_id: 'a', title: 'A', status: 'TODO' })]);
+    const applied = applyTaskGraphsDocument(project(), [live], doc);
+    expect(applied.tasks[0]?.status).toBe('REVIEW');
+  });
+
   it('round-trips git block and brief.git on nodes', () => {
     const tasks = [
       task({
