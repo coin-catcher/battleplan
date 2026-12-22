@@ -13,7 +13,9 @@ import {
   mergePullRequest,
   mergePullRequestWhenReady,
   refreshRemoteBranchesForMerge,
+  formatGithubMergeRefsForDiagnostics,
   formatPullRequestHeadRef,
+  isGithubNotFoundError,
   repoSlugForTaskMerge,
   resolveApprovePullRequestRepo,
   resolveMergeRepositories,
@@ -239,6 +241,13 @@ describe('github-client', () => {
     error.name = 'GithubMergeConflictError';
     expect(isGithubMergeConflictError(error)).toBe(true);
     expect(isGithubMergeConflictError(new Error('GitHub API 404: Not Found'))).toBe(false);
+  });
+
+  it('detects GitHub not-found errors and formats merge ref diagnostics', () => {
+    expect(isGithubNotFoundError(new Error('GitHub API 404: Not Found'))).toBe(true);
+    expect(isGithubNotFoundError(new Error('GitHub API 403: Forbidden'))).toBe(false);
+    expect(formatGithubMergeRefsForDiagnostics('o', 'r', 'develop', 'cursor/foo')).toContain('develop');
+    expect(formatGithubMergeRefsForDiagnostics('o', 'r', 'develop', 'cursor/foo')).toContain('cursor/foo');
   });
 
   it('merges an existing pull request', async () => {
