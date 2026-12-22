@@ -97,6 +97,8 @@ export function looksLikeGrillingAwaitingHuman(text: string): boolean {
   const hasQuestion = trimmed.includes('?');
   if (hasHint && hasQuestion) return true;
   if (hasHint && lower.length < 400) return true;
+  const questionCount = (trimmed.match(/\?/g) ?? []).length;
+  if (questionCount >= 2 && trimmed.length < 1200) return true;
   return false;
 }
 
