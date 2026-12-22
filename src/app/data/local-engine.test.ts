@@ -2202,4 +2202,55 @@ describe('LocalEngine', () => {
     await engine.transition('p1', task.task_id, 'ABANDONED', true);
     await expect(engine.executeTask(task.task_id)).rejects.toThrow(/abandoned/i);
   });
+
+  it('updateProjectTaskGraph reparents via tree edges and legacy fields', async () => {
+    const repo = new MemoryRepository();
+    let tick = 0;
+    const engine = new LocalEngine(
+      repo,
+      cursor(),
+      () => '2026-10-02T00:00:00.000Z',
+      () => `task-${tick++}`,
+    );
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+      task_graph_edges: [],
+    });
+    const parentA = await engine.createTask('p1', { title: 'A', output_type: 'code' });
+    const parentB = await engine.createTask('p1', { title: 'B', output_type: 'code' });
+    const child = await engine.createTask('p1', { title: 'T', output_type: 'code' });
+    const baseline = [
+      {
+        edge_id: `tree:${parentA.task_id}->${child.task_id}`,
+        from_task_id: parentA.task_id,
+        to_task_id: child.task_id,
+        kind: 'tree' as const,
+      },
+    ];
+    await engine.updateProjectTaskGraph('p1', baseline);
+    let savedChild = await repo.getTask(child.task_id);
+    let savedA = await repo.getTask(parentA.task_id);
+    expect(savedA?.dependencies).toContain(child.task_id);
+
+    const reparented = [
+      {
+        edge_id: `tree:${parentB.task_id}->${child.task_id}`,
+        from_task_id: parentB.task_id,
+        to_task_id: child.task_id,
+        kind: 'tree' as const,
+      },
+    ];
+    await engine.updateProjectTaskGraph('p1', reparented);
+    savedA = await repo.getTask(parentA.task_id);
+    savedChild = await repo.getTask(child.task_id);
+    const savedB = await repo.getTask(parentB.task_id);
+    expect(savedB?.dependencies).toContain(child.task_id);
+    expect(savedA?.dependencies).not.toContain(child.task_id);
+    expect(savedChild?.dependencies).not.toContain(parentA.task_id);
+  });
 });
