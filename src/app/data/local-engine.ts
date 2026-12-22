@@ -234,6 +234,7 @@ import {
 } from '../core/graph-orchestration-trace';
 import {
   applyGraphEdgesToLegacyFields,
+  canonicalTaskGraphEdges,
   ensureProjectTaskGraph,
   mergeLegacyTreeOrderingIntoGraph,
   rebuildGraphEdgesFromLegacy,
@@ -967,14 +968,22 @@ export class LocalEngine {
     const taskIds = new Set(tasks.map((task) => task.task_id));
     const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
     validateTaskGraphEdges(filtered, taskIds);
-    edges = filtered;
-    project.task_graph_edges = edges;
+    const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
+    project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
+    validateTaskGraphEdges(project.task_graph_edges, taskIds);
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
     for (const task of synced) {
       task.updated_at = this.now();
       await this.repo.saveTask(task);
+    }
+    await this.flushTaskGraphsDocument(projectId);
+    if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+      try {
+        await this.syncTaskGraphsToGitMirror(projectId);
+      } catch {
+        // Non-fatal when git sync is unavailable.
+      }
     }
     return synced;
   }
@@ -4752,11 +4761,33 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
     const taskIds = new Set(tasks.map((task) => task.task_id));
-    project.task_graph_edges = mergeLegacyTreeOrderingIntoGraph(project.task_graph_edges, tasks);
-    project.task_graph_edges = filterGraphEdgesToTaskIds(project.task_graph_edges, taskIds);
-    validateTaskGraphEdges(project.task_graph_edges, taskIds);
+    const edges = filterGraphEdgesToTaskIds(canonicalTaskGraphEdges(project, tasks), taskIds);
+    validateTaskGraphEdges(edges, taskIds);
+    project.task_graph_edges = edges;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
+    const beforeById = new Map(tasks.map((task) => [task.task_id, task]));
+    for (const task of synced) {
+      const before = beforeById.get(task.task_id);
+      if (!before) continue;
+      const depsChanged = before.dependencies.join(',') !== task.dependencies.join(',');
+      const siblingsChanged = (before.sibling_dependencies ?? []).join(',') !== (task.sibling_dependencies ?? []).join(',');
+      if (!depsChanged && !siblingsChanged) continue;
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.flushTaskGraphsDocument(projectId);
+  }
+
+  private async flushTaskGraphsDocument(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git }),
+    );
   }
 
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {

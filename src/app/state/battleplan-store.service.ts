@@ -645,6 +645,13 @@ export class BattleplanStore {
   }
 
   readonly project = computed(() => this.projects().find((item) => item.project_id === this.projectId()) ?? null);
+
+  /** Unified task graph edges (stored fork/join/cycle + legacy tree/order on tasks). */
+  readonly taskGraphEdges = computed(() => {
+    const project = this.project();
+    if (!project) return [];
+    return graphEdgesForRun(project, this.tasks());
+  });
   readonly graphOrchestrationRun = computed(() => this.project()?.graph_orchestration ?? null);
   readonly graphOrchestrationActive = computed(() => {
     const run = this.graphOrchestrationRun();
@@ -2057,7 +2064,7 @@ export class BattleplanStore {
       this.tasks(),
       resolvePersistedMindmapPin(project.map_x, project.map_y),
       project.status,
-      project.task_graph_edges,
+      this.taskGraphEdges(),
       layoutMindmapOptionsForProject(project, this.tasks()),
     );
     const source = layout.nodes.find((node) => node.id === input.sourceId);

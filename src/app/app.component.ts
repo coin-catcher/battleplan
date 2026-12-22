@@ -78,7 +78,7 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
-import { graphEdgesForDisplay } from './core/task-graph-recovery';
+import { taskGraphEdgesBeforeMutation } from './core/task-graph';
 import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
 import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
@@ -118,7 +118,7 @@ import {
   type TaskEdgeKind,
   type TaskGraphEdge,
 } from './core/task-graph';
-import { normalChildIds, normalParentIds } from './core/dependencies';
+import { normalChildIds, normalParentIds, rootTaskIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
 import { isDiscoveryRootTask as taskIsDiscoveryRoot } from './core/task-generate-eligibility';
@@ -277,7 +277,7 @@ export class AppComponent implements OnInit {
   taskTitle = '';
   taskInitialPrompt = '';
   readonly taskPageTab = signal<'chat' | 'analyze' | 'details' | 'graph'>('chat');
-  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents'>('chat');
+  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'>('chat');
   readonly battleplanPromptDefinitions = BATTLEPLAN_PROMPT_DEFINITIONS;
   battleplanPromptForm: Record<BattleplanPromptId, string> = battleplanPromptFormFromProject(null);
   taskBriefForm: TaskBrief = emptyTaskBrief();
@@ -286,6 +286,8 @@ export class AppComponent implements OnInit {
   readonly kanbanScopeId = signal<KanbanScopeId>('main');
   private kanbanScopeProjectId = '';
   graphHierarchyChildId = '';
+  graphHierarchyParentId = '';
+  projectGraphAttachTaskId = '';
   graphOrderFromId = '';
   graphFlowFromId = '';
   graphFlowKind: TaskEdgeKind = 'fork';
@@ -1236,7 +1238,7 @@ export class AppComponent implements OnInit {
     return this.editorIsDirty();
   }
 
-  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents'): void {
+  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'): void {
     this.projectPageTab.set(tab);
   }
 
@@ -3028,12 +3030,11 @@ export class AppComponent implements OnInit {
 
   private taskGraphEdgesForEditor(): TaskGraphEdge[] {
     const project = this.store.project() ?? null;
-    const tasks = this.store.tasks();
     const session = project?.graph_recovery_session;
     if (session?.active) {
-      return graphEdgesForMindmap(project, tasks);
+      return graphEdgesForMindmap(project, this.store.tasks());
     }
-    return graphEdgesForDisplay(project, tasks);
+    return this.store.taskGraphEdges();
   }
 
   incomingGraphEdges(taskId: string): TaskGraphEdge[] {
@@ -3079,7 +3080,7 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
-    const edges = [...(project.task_graph_edges ?? [])];
+    const edges = [...taskGraphEdgesBeforeMutation(project, tasks)];
     if (kind === 'cycle' && !breakCondition?.trim()) {
       this.store.error.set('Cycle edges require a break condition.');
       return;
@@ -3193,11 +3194,70 @@ export class AppComponent implements OnInit {
   async removeTaskGraphEdge(edgeId: string): Promise<void> {
     const project = this.store.project();
     if (!project) return;
-    const taskIds = new Set(this.store.tasks().map((task) => task.task_id));
-    const edges = (project.task_graph_edges ?? []).filter(
+    const tasks = this.store.tasks();
+    const taskIds = new Set(tasks.map((task) => task.task_id));
+    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
       (edge) => edge.edge_id !== edgeId && taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
     );
     await this.store.updateProjectTaskGraph(edges);
+  }
+
+  isProjectRootTask(taskId: string): boolean {
+    return rootTaskIds(this.store.tasks()).includes(taskId);
+  }
+
+  projectRootTasks(): ProjectTask[] {
+    const roots = new Set(rootTaskIds(this.store.tasks()));
+    return this.store.tasks().filter((task) => roots.has(task.task_id));
+  }
+
+  private async persistTaskGraphEdges(edges: TaskGraphEdge[]): Promise<void> {
+    const tasks = this.store.tasks();
+    try {
+      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
+    } catch (error) {
+      this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
+      return;
+    }
+    await this.store.updateProjectTaskGraph(edges);
+  }
+
+  async attachTaskToProjectRoot(taskId: string): Promise<void> {
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
+      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
+    );
+    await this.persistTaskGraphEdges(edges);
+  }
+
+  async setHierarchyParent(taskId: string): Promise<void> {
+    const parentId = this.graphHierarchyParentId.trim();
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    let edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
+      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
+    );
+    if (parentId) {
+      const key = edgeKey(parentId, taskId, 'tree');
+      if (!edges.some((edge) => edge.edge_id === key)) {
+        edges = [
+          ...edges,
+          { edge_id: key, from_task_id: parentId, to_task_id: taskId, kind: 'tree' },
+        ];
+      }
+    }
+    this.graphHierarchyParentId = '';
+    await this.persistTaskGraphEdges(edges);
+  }
+
+  async attachSelectedTaskToProjectRoot(): Promise<void> {
+    const taskId = this.projectGraphAttachTaskId.trim();
+    if (!taskId) return;
+    await this.attachTaskToProjectRoot(taskId);
+    this.projectGraphAttachTaskId = '';
   }
 
   taskBriefLabel(field: (typeof TASK_BRIEF_FIELDS)[number]): string {

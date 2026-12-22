@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectTask } from './models';
 import {
+  canonicalTaskGraphEdges,
   ensureCritiqueBackEdges,
   mergeLegacyTreeOrderingIntoGraph,
   mnemosyneDefaultRelativePath,
@@ -158,5 +159,32 @@ describe('task-graph', () => {
     expect(repaired.changed).toBe(true);
     expect(repaired.project.task_graph_edges?.some((edge) => edge.to_task_id === 'ghost')).toBe(false);
     expect(repaired.tasks[0]!.dependencies).not.toContain('ghost');
+  });
+
+  it('canonicalTaskGraphEdges merges legacy tree with stored fork edges', () => {
+    const parent = task('parent', { dependencies: ['child'] });
+    const child = task('child');
+    const project: Project = {
+      project_id: 'p1',
+      title: 'P',
+      initial_prompt: '',
+      cursor_chat_link: '',
+      dar: '',
+      status: 'TODO',
+      created_at: '',
+      updated_at: '',
+      task_graph_edges: [
+        {
+          edge_id: 'fork:parent->fan',
+          from_task_id: 'parent',
+          to_task_id: 'fan',
+          kind: 'fork',
+        },
+      ],
+    };
+    const fan = task('fan');
+    const edges = canonicalTaskGraphEdges(project, [parent, child, fan]);
+    expect(edges.some((edge) => edge.kind === 'tree' && edge.from_task_id === 'parent' && edge.to_task_id === 'child')).toBe(true);
+    expect(edges.some((edge) => edge.kind === 'fork')).toBe(true);
   });
 });

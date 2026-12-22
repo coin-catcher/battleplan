@@ -1,15 +1,19 @@
 import type { ProjectTask } from './models';
 import type { TaskGraphEdge } from './task-graph';
-import { ensureCritiqueBackEdges, prerequisitesMet, rebuildGraphEdgesFromLegacy } from './task-graph';
+import {
+  canonicalTaskGraphEdges,
+  ensureCritiqueBackEdges,
+  prerequisitesMet,
+  rebuildGraphEdgesFromLegacy,
+} from './task-graph';
 import { dedupeTaskGraphEdges } from './task-graph-recovery';
-import { graphEdgesForDisplay, taskGraphValidationIssues } from './task-graph-recovery';
+import { taskGraphValidationIssues } from './task-graph-recovery';
 import type { Project } from './models';
 import { isDispatchableNodeKind } from './task-node-kind';
 import { independentBatch } from './execute-children';
 
 export function graphEdgesForRun(project: Project | null, tasks: ProjectTask[]): TaskGraphEdge[] {
-  if (project?.task_graph_edges?.length) return project.task_graph_edges;
-  return graphEdgesForDisplay(project, tasks);
+  return canonicalTaskGraphEdges(project, tasks);
 }
 
 /** Graph edges for mindmap rendering (includes inferred critique rework back-edges when valid). */
@@ -27,7 +31,7 @@ export function graphEdgesForMindmap(project: Project | null, tasks: ProjectTask
   if (session?.active) {
     return session.confirmed_edges;
   }
-  const base = graphEdgesForDisplay(project, tasks);
+  const base = canonicalTaskGraphEdges(project, tasks);
   const taskIds = new Set(tasks.map((task) => task.task_id));
   if (taskGraphValidationIssues(base, taskIds).length > 0) return base;
   return ensureCritiqueBackEdges(tasks, base);
