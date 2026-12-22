@@ -144,6 +144,7 @@ import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
   agentDeclaresNoHumanReviewNeeded,
+  looksLikeGrillingAwaitingHuman,
   mergeAgentTurnText,
   buildOrchestrationReExecuteMessage,
   isTerminalAgentRunStatus,
@@ -3345,11 +3346,17 @@ export class LocalEngine {
     let task = await this.repo.getTask(taskId);
     if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED') return;
     if (task.output_type === 'subproject') return;
-    if (task.status !== 'DOING' || task.pending_action) return;
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const transcript = await this.repo.listTaskMessages(taskId);
     let assistant = transcript.find((message) => message.role === 'assistant' && message.run_id === run.id);
     const replyText = assistant?.content ?? await this.assistantText(task.cursor_agent_id!, run);
+    if (task.status === 'REVIEW' && !task.pending_action) {
+      if (assistant && agentTurnMayCompleteWorkflow(assistant.content, runSource)) {
+        await this.tryOrchestrationAutoApproveFromReview(task, assistant.content, runSource);
+      }
+      return;
+    }
+    if (task.status !== 'DOING' || task.pending_action) return;
     if (!assistant && isSubstantiveAgentResponse(replyText, runSource)) {
       const user = transcript.find((message) => message.role === 'user' && message.run_id === run.id);
       assistant = await this.record({
@@ -3401,6 +3408,8 @@ export class LocalEngine {
       }
     }
     if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
+    const mergedTurn = mergeAgentTurnText(assistant.content, runSource);
+    if (looksLikeGrillingAwaitingHuman(mergedTurn)) return;
     const base = sourceBranch(project);
     const existingOutput = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
@@ -3919,7 +3928,34 @@ export class LocalEngine {
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
     }
+    if (
+      action === 'none'
+      && runStatus === 'FINISHED'
+      && task.status === 'REVIEW'
+      && !task.pending_action
+      && terminalReply
+    ) {
+      await this.tryOrchestrationAutoApproveFromReview(task, assistantText, runSource);
+      const updated = await this.repo.getTask(task.task_id);
+      return updated ?? task;
+    }
     return task;
+  }
+
+  /**
+   * Orchestration auto-merge after agent declares no human review. Retried on poll while the
+   * task stays REVIEW (e.g. first merge failed with GitHub 404, or applyTaskRun already ran).
+   */
+  private async tryOrchestrationAutoApproveFromReview(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const project = await this.requireProject(task.project_id);
+    if (project.graph_orchestration?.status !== 'running') return;
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
+    await this.tryAutoApproveAfterAgentRun(task, assistantContent, run);
   }
 
   private markTaskDoingOnAgentChat(task: ProjectTask): void {

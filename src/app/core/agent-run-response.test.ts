@@ -85,4 +85,9 @@ describe('isWorkflowTerminalAgentReply', () => {
     const grilling = 'There are multiple decisions we need to make first: should we use A or B?';
     expect(isWorkflowTerminalAgentReply(grilling, { status: 'FINISHED', result: grilling })).toBe(false);
   });
+
+  it('rejects multi-question clarifications without the no-review sentinel', () => {
+    const clarifying = 'Which region should I target? Should the doc live under docs/ or battleplan/?';
+    expect(isWorkflowTerminalAgentReply(clarifying, { status: 'FINISHED', result: clarifying })).toBe(false);
+  });
 });
