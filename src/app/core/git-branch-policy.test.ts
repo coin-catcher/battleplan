@@ -12,6 +12,7 @@ import {
   isTaskWorkingBranchConfigured,
   mergeImportedTaskGraphsGit,
   mergeProjectGitPolicy,
+  preferConfiguredTaskWorkingBranch,
   resolvePersistedProjectWorkingBranch,
   sourceBranch,
   storedProjectWorkingBranchRaw,
@@ -138,6 +139,7 @@ describe('git-branch-policy', () => {
     } as import('./models').ProjectTask;
     expect(storedTaskWorkingBranchRaw(task, p)).toBe('cursor/task-branch');
     expect(isTaskWorkingBranchConfigured(task, p)).toBe(true);
+    expect(preferConfiguredTaskWorkingBranch(task, p, 'cursor/wrong-from-run')).toBe('cursor/task-branch');
   });
 
   it('does not persist Source as project_working_branch in task_graphs git block', () => {
