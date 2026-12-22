@@ -147,6 +147,30 @@ export function mergeLegacyTreeOrderingIntoGraph(
   return [...legacy, ...preserved];
 }
 
+/**
+ * Unified in-memory task graph: legacy tree/order from tasks plus stored fork/join/cycle.
+ * Use for UI binding (with optional mindmap overlays), mutations, orchestration, and persistence.
+ */
+export function canonicalTaskGraphEdges(
+  project: Pick<import('./models').Project, 'task_graph_edges'> | null,
+  tasks: ProjectTask[],
+): TaskGraphEdge[] {
+  if (!tasks.length) return [];
+  const taskIds = new Set(tasks.map((task) => task.task_id));
+  const stored = (project?.task_graph_edges ?? []).filter(
+    (edge) => taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
+  );
+  return mergeLegacyTreeOrderingIntoGraph(stored, tasks);
+}
+
+/** Baseline edge list before applying a graph edit in the UI or engine. */
+export function taskGraphEdgesBeforeMutation(
+  project: Pick<import('./models').Project, 'task_graph_edges'> | null,
+  tasks: ProjectTask[],
+): TaskGraphEdge[] {
+  return canonicalTaskGraphEdges(project, tasks);
+}
+
 export function taskEdgeKindLabel(kind: TaskEdgeKind): string {
   switch (kind) {
     case 'tree':
@@ -270,8 +294,7 @@ function directedCycleEdgeSets(edges: TaskGraphEdge[]): TaskGraphEdge[][] {
 }
 
 export function ensureProjectTaskGraph(project: Project, tasks: ProjectTask[]): TaskGraphEdge[] {
-  if (project.task_graph_edges?.length) return project.task_graph_edges;
-  return rebuildGraphEdgesFromLegacy(tasks);
+  return canonicalTaskGraphEdges(project, tasks);
 }
 
 export function mnemosyneDefaultRelativePath(projectId: string): string {

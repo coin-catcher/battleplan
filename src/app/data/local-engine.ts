@@ -223,6 +223,10 @@ import {
   type GraphOrchestrationRunState,
 } from '../core/graph-orchestration';
 import {
+  formatOrchestrationUnmetDependency,
+  orchestrationUnmetDependencies,
+} from '../core/orchestration-dispatch-diagnostics';
+import {
   graphOrchestrationTraceLog,
   summarizeTaskForOrchestrationTrace,
   truncateTraceText,
@@ -230,6 +234,7 @@ import {
 } from '../core/graph-orchestration-trace';
 import {
   applyGraphEdgesToLegacyFields,
+  canonicalTaskGraphEdges,
   ensureProjectTaskGraph,
   mergeLegacyTreeOrderingIntoGraph,
   rebuildGraphEdgesFromLegacy,
@@ -963,14 +968,22 @@ export class LocalEngine {
     const taskIds = new Set(tasks.map((task) => task.task_id));
     const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
     validateTaskGraphEdges(filtered, taskIds);
-    edges = filtered;
-    project.task_graph_edges = edges;
+    const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
+    project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
+    validateTaskGraphEdges(project.task_graph_edges, taskIds);
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
     for (const task of synced) {
       task.updated_at = this.now();
       await this.repo.saveTask(task);
+    }
+    await this.flushTaskGraphsDocument(projectId);
+    if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+      try {
+        await this.syncTaskGraphsToGitMirror(projectId);
+      } catch {
+        // Non-fatal when git sync is unavailable.
+      }
     }
     return synced;
   }
@@ -2209,6 +2222,31 @@ export class LocalEngine {
       updated_at: this.now(),
     };
     next = appendOrchestrationTransition(next, 'resume_task', { to_task_id: taskId });
+    project.graph_orchestration = next;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    if (next.status === 'running') await this.advanceGraphOrchestration(projectId);
+    return this.requireProject(projectId);
+  }
+
+  /** Approve an upstream cross-graph prerequisite so dispatch can proceed without that task DONE. */
+  async approveOrchestrationCrossGraphPrerequisite(
+    projectId: string,
+    fromTaskId: string,
+  ): Promise<Project> {
+    await this.requireTask(projectId, fromTaskId);
+    const { project, run } = await this.resolveOrchestrationRunForControl(projectId);
+    const approved = new Set(run.approved_external_prereq_ids ?? []);
+    approved.add(fromTaskId);
+    let next: typeof run = {
+      ...run,
+      approved_external_prereq_ids: [...approved],
+      updated_at: this.now(),
+    };
+    next = appendOrchestrationTransition(next, 'recover', {
+      from_task_id: fromTaskId,
+      detail: `approved cross-graph prerequisite ${fromTaskId}`,
+    });
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -4723,11 +4761,33 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
     const taskIds = new Set(tasks.map((task) => task.task_id));
-    project.task_graph_edges = mergeLegacyTreeOrderingIntoGraph(project.task_graph_edges, tasks);
-    project.task_graph_edges = filterGraphEdgesToTaskIds(project.task_graph_edges, taskIds);
-    validateTaskGraphEdges(project.task_graph_edges, taskIds);
+    const edges = filterGraphEdgesToTaskIds(canonicalTaskGraphEdges(project, tasks), taskIds);
+    validateTaskGraphEdges(edges, taskIds);
+    project.task_graph_edges = edges;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
+    const beforeById = new Map(tasks.map((task) => [task.task_id, task]));
+    for (const task of synced) {
+      const before = beforeById.get(task.task_id);
+      if (!before) continue;
+      const depsChanged = before.dependencies.join(',') !== task.dependencies.join(',');
+      const siblingsChanged = (before.sibling_dependencies ?? []).join(',') !== (task.sibling_dependencies ?? []).join(',');
+      if (!depsChanged && !siblingsChanged) continue;
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.flushTaskGraphsDocument(projectId);
+  }
+
+  private async flushTaskGraphsDocument(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git }),
+    );
   }
 
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {
@@ -4850,9 +4910,19 @@ export class LocalEngine {
         .slice(0, 8)
         .map((task) => {
           const reason = orchestrationDispatchBlockReason(task, tasks, edges, run!);
-          return reason ? { task_id: task.task_id, title: task.title, reason } : null;
+          if (!reason) return null;
+          const unmet = orchestrationUnmetDependencies(task, tasks, edges, run!).map((dep) => ({
+            from_task_id: dep.from_task_id,
+            from_title: dep.from_title,
+            from_status: dep.from_status,
+            edge_kind: dep.edge_kind,
+            block_kind: dep.block_kind,
+            needs_approval: dep.needs_approval,
+            summary: formatOrchestrationUnmetDependency(dep),
+          }));
+          return { task_id: task.task_id, title: task.title, reason, unmet_dependencies: unmet };
         })
-        .filter((row): row is { task_id: string; title: string; reason: string } => row !== null);
+        .filter((row) => row !== null);
       this.orchTrace(projectId, {
         kind: 'event',
         fn: 'advanceGraphOrchestration',

@@ -2,7 +2,11 @@ import { descendantTaskIds } from './execute-children';
 import { independentBatch } from './execute-children';
 import type { ProjectTask } from './models';
 import type { TaskGraphEdge } from './task-graph';
-import { edgeBlocksExecution, incomingEdges, outgoingEdges, prerequisitesMet } from './task-graph';
+import {
+  orchestrationPlanDependenciesSatisfied,
+  orchestrationUnmetDependencies,
+} from './orchestration-dispatch-diagnostics';
+import { incomingEdges, outgoingEdges, prerequisitesMet } from './task-graph';
 import { isDispatchableNodeKind } from './task-node-kind';
 import { validateTaskBrief } from './task-brief';
 import { effectiveTaskExecutePrompt } from './task-fields';
@@ -62,6 +66,8 @@ export interface GraphOrchestrationRunState {
   active_task_ids: string[];
   last_agent_runs: GraphOrchestrationAgentRun[];
   transitions: GraphOrchestrationTransition[];
+  /** Upstream tasks outside scope or across graph partitions approved to unblock dispatch. */
+  approved_external_prereq_ids?: string[];
 }
 
 export function orchestrationScopeTaskIds(
@@ -104,17 +110,7 @@ export function prerequisitesMetForOrchestration(
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
 ): boolean {
-  const byId = new Map(tasks.map((item) => [item.task_id, item]));
-  for (const edge of incomingEdges(task.task_id, edges)) {
-    if (run.descendants_only && run.root_task_id
-      && edge.kind === 'tree' && edge.from_task_id === run.root_task_id) {
-      continue;
-    }
-    const from = byId.get(edge.from_task_id);
-    if (!from) continue;
-    if (edgeBlocksExecution(from, edge)) return false;
-  }
-  return true;
+  return orchestrationPlanDependenciesSatisfied(task, tasks, edges, run);
 }
 
 /** Plan dependencies (task_graph_edges, synced with task brief / links) block dispatch when unsatisfied. */
@@ -143,7 +139,11 @@ export function orchestrationDispatchBlockReason(
   if (task.status !== 'TODO') return `status=${task.status}`;
   if (task.output_type === 'subproject') return 'output_type=subproject';
   if (!isDispatchableNodeKind(task.node_kind)) return `node_kind=${task.node_kind}`;
-  if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) return 'plan dependencies not met';
+  if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) {
+    const unmet = orchestrationUnmetDependencies(task, tasks, edges, run);
+    if (unmet.some((row) => row.needs_approval)) return 'cross-graph dependencies need approval';
+    return 'plan dependencies not met';
+  }
   if (!orchestrationTaskBriefAllowsDispatch(task)) return 'incomplete task brief';
   if (!effectiveTaskExecutePrompt(task)) return 'missing execute prompt';
   if (run.paused_task_ids.includes(task.task_id)) return 'paused by orchestration';
@@ -382,6 +382,7 @@ export function newGraphOrchestrationRun(
     updated_at: at,
     paused_task_ids: [],
     active_task_ids: [],
+    approved_external_prereq_ids: [],
     last_agent_runs: [],
     transitions: [],
   };

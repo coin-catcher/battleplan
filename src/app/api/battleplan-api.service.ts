@@ -390,6 +390,10 @@ export class BattleplanApi {
     return this.engine.forceAdvanceOrchestrationTask(projectId, taskId);
   }
 
+  approveOrchestrationCrossGraphPrerequisite(projectId: string, fromTaskId: string): Promise<Project> {
+    return this.engine.approveOrchestrationCrossGraphPrerequisite(projectId, fromTaskId);
+  }
+
   getGraphOrchestrationTraceText(projectId: string): string {
     return this.engine.getGraphOrchestrationTraceText(projectId);
   }
