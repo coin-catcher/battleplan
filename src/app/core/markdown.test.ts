@@ -2,8 +2,10 @@ import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 import {
   BATTLEPLAN_MARKED_OPTIONS,
+  extractQuadrantChartOnly,
   MARKDOWN_SYNTAX_FEATURES,
   prepareMarkdown,
+  repairSequenceDiagramLines,
 } from './markdown';
 
 function renderPrepared(source: string): string {
@@ -15,6 +17,35 @@ describe('prepareMarkdown', () => {
     expect(MARKDOWN_SYNTAX_FEATURES.length).toBeGreaterThanOrEqual(18);
     expect(MARKDOWN_SYNTAX_FEATURES).toContain('table');
     expect(MARKDOWN_SYNTAX_FEATURES).toContain('task_list');
+  });
+
+  it('does not wrap sequence-diagram prose after an unfenced quadrantChart', () => {
+    const source = [
+      'quadrantChart',
+      'title Release',
+      'x-axis Low --> High',
+      'y-axis Few --> Many',
+      'semver on cursor branch',
+      'BumpAgent->>GitHub: push version bump',
+    ].join('\n');
+    const prepared = prepareMarkdown(source);
+    const mermaidBody = prepared.match(/```mermaid\n([\s\S]*?)```/)?.[1] ?? '';
+    expect(mermaidBody).toContain('x-axis Low --> High');
+    expect(mermaidBody).not.toContain('BumpAgent->>');
+    expect(prepared).toContain('semver on cursor branch');
+    expect(prepared).toContain('BumpAgent->>GitHub: push version bump');
+  });
+
+  it('repairs soft-wrapped sequence diagram participant aliases', () => {
+    const broken = [
+      'sequenceDiagram',
+      'participant BumpAgent as bump semver on cursor',
+      'branch',
+      'Battleplan->>BumpAgent: start',
+    ].join('\n');
+    const fixed = repairSequenceDiagramLines(broken);
+    expect(fixed).toContain('participant BumpAgent as bump semver on cursor branch');
+    expect(extractQuadrantChartOnly('quadrantChart\nx-axis A --> B')).toBe('quadrantChart\nx-axis A --> B');
   });
 
   it('turns an unfenced quadrantChart into a mermaid block', () => {

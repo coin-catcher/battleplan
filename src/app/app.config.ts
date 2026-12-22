@@ -16,7 +16,12 @@ export const appConfig: ApplicationConfig = {
       },
       mermaidOptions: {
         provide: MERMAID_OPTIONS,
-        useValue: { startOnLoad: false, securityLevel: 'strict', theme: 'neutral' },
+        useValue: {
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: 'neutral',
+          suppressErrorRendering: true,
+        },
       },
     }),
   ],
