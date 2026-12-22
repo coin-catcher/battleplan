@@ -637,6 +637,7 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'prompts'" (click)="setProjectPageTab('prompts')">Prompts</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
               </nav>
               <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
@@ -715,6 +716,41 @@
                 <h2 class="task-details-title">Skills library</h2>
                 <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
               </section>
+            }
+            @if (projectPageTab() === 'graph') {
+              <div class="task-graph-panel project-graph-panel">
+                <p class="eyebrow graph-panel-lead">Tasks attached directly to the project (mindmap project → task links). Other hierarchy and order links are edited on each task’s Graph tab.</p>
+                <section class="graph-segment graph-segment-hierarchy">
+                  <header>
+                    <h3>Project root tasks</h3>
+                    <p>These tasks have no parent task in the tree</p>
+                  </header>
+                  <div class="graph-segment-body">
+                    <ul class="graph-edge-list">
+                      @for (root of projectRootTasks(); track root.task_id) {
+                        <li>
+                          <span class="graph-edge-chip tree">{{ root.title }}</span>
+                          <button type="button" class="ghost" (click)="openKanbanTask(root.task_id)">Open</button>
+                        </li>
+                      } @empty {
+                        <li class="graph-empty">No root tasks</li>
+                      }
+                    </ul>
+                    <label class="field">
+                      <span>Attach task to project root</span>
+                      <select [(ngModel)]="projectGraphAttachTaskId" name="projectGraphAttachTaskId">
+                        <option value="">Select task…</option>
+                        @for (task of store.tasks(); track task.task_id) {
+                          @if (!isProjectRootTask(task.task_id)) {
+                            <option [value]="task.task_id">{{ task.title }}</option>
+                          }
+                        }
+                      </select>
+                    </label>
+                    <button type="button" class="ghost" [disabled]="!projectGraphAttachTaskId" (click)="attachSelectedTaskToProjectRoot()">Attach to project</button>
+                  </div>
+                </section>
+              </div>
             }
             @if (projectPageTab() === 'agents') {
               <section class="project-settings-panel">
@@ -1345,10 +1381,26 @@
                               <span class="graph-edge-chip tree">{{ resolveTaskTitle(edge.from_task_id) }}</span>
                               <button type="button" class="ghost" (click)="removeTaskGraphEdge(edge.edge_id)">Remove</button>
                             </li>
-                          } @empty {
+                          }
+                          @if (isProjectRootTask(task.task_id) && parentGraphEdges(task.task_id).length === 0) {
+                            <li>
+                              <span class="graph-edge-chip tree">{{ store.project()?.title ?? 'Project' }} (project root)</span>
+                            </li>
+                          }
+                          @if (parentGraphEdges(task.task_id).length === 0 && !isProjectRootTask(task.task_id)) {
                             <li class="graph-empty">No parent link</li>
                           }
                         </ul>
+                        <label class="field">
+                          <span>Set parent task</span>
+                          <select [(ngModel)]="graphHierarchyParentId" [name]="'graphHierarchyParent-' + task.task_id">
+                            <option value="">Project root (no parent task)</option>
+                            @for (other of otherTasks(); track other.task_id) {
+                              <option [value]="other.task_id">{{ other.title }}</option>
+                            }
+                          </select>
+                        </label>
+                        <button type="button" class="ghost" (click)="setHierarchyParent(task.task_id)">Apply parent</button>
                       </div>
                       <div class="graph-lane">
                         <h4>Child tasks</h4>

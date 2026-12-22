@@ -5,7 +5,9 @@ import {
   dedupeTaskGraphEdges,
   graphEdgesForDisplay,
   recoverProjectTaskGraphFromStorage,
+  taskGraphEdgesForMutation,
 } from './task-graph-recovery';
+import { edgeKey } from './task-graph';
 import { layoutMindmap } from './mindmap';
 import { repairProjectTaskGraph } from './task-graph';
 
@@ -83,5 +85,35 @@ describe('task-graph-recovery', () => {
       kind: 'tree' as const,
     };
     expect(dedupeTaskGraphEdges([edge, edge])).toHaveLength(1);
+  });
+
+  it('taskGraphEdgesForMutation keeps legacy tree links when stored graph is empty', () => {
+    const parent = task('parent', { dependencies: ['child'] });
+    const child = task('child');
+    const proj = project([]);
+    const base = taskGraphEdgesForMutation(proj, [parent, child]);
+    expect(base.some((edge) => edge.edge_id === edgeKey('parent', 'child', 'tree'))).toBe(true);
+    const next = [
+      ...base,
+      {
+        edge_id: edgeKey('parent', 'sibling', 'tree'),
+        from_task_id: 'parent',
+        to_task_id: 'sibling',
+        kind: 'tree' as const,
+      },
+    ];
+    expect(next.filter((edge) => edge.kind === 'tree')).toHaveLength(2);
+  });
+
+  it('taskGraphEdgesForMutation preserves fork edges from storage while merging legacy tree', () => {
+    const parent = task('parent', { dependencies: ['child'] });
+    const child = task('child');
+    const fork = task('fork');
+    const proj = project([
+      { edge_id: 'fork:parent->fork', from_task_id: 'parent', to_task_id: 'fork', kind: 'fork' },
+    ]);
+    const edges = taskGraphEdgesForMutation(proj, [parent, child, fork]);
+    expect(edges.some((edge) => edge.kind === 'fork')).toBe(true);
+    expect(edges.some((edge) => edge.edge_id === edgeKey('parent', 'child', 'tree'))).toBe(true);
   });
 });
