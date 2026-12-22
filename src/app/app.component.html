@@ -123,6 +123,13 @@
                 [disabled]="store.busy()"
                 (click)="store.forceAdvanceOrchestrationTask()"
               >Continue graph</button>
+              <button
+                type="button"
+                class="ghost"
+                title="Why scoped tasks cannot dispatch yet (dependencies, briefs, cross-graph approval)"
+                [disabled]="store.busy()"
+                (click)="openGraphOrchestrationBlockersModal()"
+              >Why waiting…</button>
             </div>
           }
           <button
@@ -2232,6 +2239,67 @@
           [disabled]="releaseBranchesLoading || !releaseSourceBranchDraft || !releaseTargetBranchDraft"
           (click)="confirmReleaseChanges()"
         >Release</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (graphOrchestrationBlockersModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphOrchestrationBlockersModal()">
+    <section
+      class="modal orchestration-blockers-modal"
+      role="dialog"
+      aria-labelledby="orchestration-blockers-title"
+      aria-describedby="orchestration-blockers-desc"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="orchestration-blockers-title">Orchestration dispatch blockers</h2>
+        <p id="orchestration-blockers-desc" class="eyebrow">
+          Tasks in this run that cannot execute yet. Parent/child and in-scope plan edges must complete first.
+          Cross-graph links need approval or the upstream task DONE.
+          Critique return-path (cycle) edges do not block the first run.
+        </p>
+      </header>
+      @if (store.orchestrationDispatchBlockers().length === 0) {
+        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on an in-flight agent or paused tasks.</p>
+      } @else {
+        <ul class="orchestration-blockers-list">
+          @for (row of store.orchestrationDispatchBlockers(); track row.task_id) {
+            <li class="orchestration-blockers-item">
+              <p class="orchestration-blockers-task">
+                <strong>{{ row.title }}</strong>
+                <span class="orchestration-blockers-reason">{{ row.reason }}</span>
+              </p>
+              @if (row.diagnostics.unmet_dependencies.length) {
+                <ul class="orchestration-blockers-deps">
+                  @for (dep of row.diagnostics.unmet_dependencies; track dep.edge_id) {
+                    <li>
+                      <span>{{ dep.from_title }} ({{ dep.from_status }}) — {{ dep.edge_kind_label }}</span>
+                      @if (dep.block_kind === 'cross_graph') {
+                        <span class="orchestration-blockers-tag">cross-graph</span>
+                      } @else if (dep.block_kind === 'parent_child') {
+                        <span class="orchestration-blockers-tag">parent/child</span>
+                      }
+                      @if (dep.needs_approval) {
+                        <button
+                          type="button"
+                          class="ghost orchestration-blockers-approve"
+                          [disabled]="store.busy()"
+                          (click)="approveOrchestrationCrossGraph(dep.from_task_id)"
+                        >Approve override</button>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+      }
+      <div class="modal-actions">
+        <span class="grow"></span>
+        <button type="button" class="ghost" (click)="closeGraphOrchestrationBlockersModal()">Close</button>
       </div>
     </section>
   </div>

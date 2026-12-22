@@ -223,6 +223,10 @@ import {
   type GraphOrchestrationRunState,
 } from '../core/graph-orchestration';
 import {
+  formatOrchestrationUnmetDependency,
+  orchestrationUnmetDependencies,
+} from '../core/orchestration-dispatch-diagnostics';
+import {
   graphOrchestrationTraceLog,
   summarizeTaskForOrchestrationTrace,
   truncateTraceText,
@@ -2209,6 +2213,31 @@ export class LocalEngine {
       updated_at: this.now(),
     };
     next = appendOrchestrationTransition(next, 'resume_task', { to_task_id: taskId });
+    project.graph_orchestration = next;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    if (next.status === 'running') await this.advanceGraphOrchestration(projectId);
+    return this.requireProject(projectId);
+  }
+
+  /** Approve an upstream cross-graph prerequisite so dispatch can proceed without that task DONE. */
+  async approveOrchestrationCrossGraphPrerequisite(
+    projectId: string,
+    fromTaskId: string,
+  ): Promise<Project> {
+    await this.requireTask(projectId, fromTaskId);
+    const { project, run } = await this.resolveOrchestrationRunForControl(projectId);
+    const approved = new Set(run.approved_external_prereq_ids ?? []);
+    approved.add(fromTaskId);
+    let next: typeof run = {
+      ...run,
+      approved_external_prereq_ids: [...approved],
+      updated_at: this.now(),
+    };
+    next = appendOrchestrationTransition(next, 'recover', {
+      from_task_id: fromTaskId,
+      detail: `approved cross-graph prerequisite ${fromTaskId}`,
+    });
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -4850,9 +4879,19 @@ export class LocalEngine {
         .slice(0, 8)
         .map((task) => {
           const reason = orchestrationDispatchBlockReason(task, tasks, edges, run!);
-          return reason ? { task_id: task.task_id, title: task.title, reason } : null;
+          if (!reason) return null;
+          const unmet = orchestrationUnmetDependencies(task, tasks, edges, run!).map((dep) => ({
+            from_task_id: dep.from_task_id,
+            from_title: dep.from_title,
+            from_status: dep.from_status,
+            edge_kind: dep.edge_kind,
+            block_kind: dep.block_kind,
+            needs_approval: dep.needs_approval,
+            summary: formatOrchestrationUnmetDependency(dep),
+          }));
+          return { task_id: task.task_id, title: task.title, reason, unmet_dependencies: unmet };
         })
-        .filter((row): row is { task_id: string; title: string; reason: string } => row !== null);
+        .filter((row) => row !== null);
       this.orchTrace(projectId, {
         kind: 'event',
         fn: 'advanceGraphOrchestration',

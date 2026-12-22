@@ -405,6 +405,7 @@ export class AppComponent implements OnInit {
   readonly graphOrchestrationTraceModalOpen = signal(false);
   readonly graphOrchestrationTraceText = signal('');
   readonly graphOrchestrationTraceCopyNotice = signal('');
+  readonly graphOrchestrationBlockersModalOpen = signal(false);
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -906,6 +907,22 @@ export class AppComponent implements OnInit {
       default:
         break;
     }
+  }
+
+  openGraphOrchestrationBlockersModal(): void {
+    if (!this.store.project()) {
+      this.store.notice.set('Open a project to view orchestration dispatch blockers.');
+      return;
+    }
+    this.graphOrchestrationBlockersModalOpen.set(true);
+  }
+
+  closeGraphOrchestrationBlockersModal(): void {
+    this.graphOrchestrationBlockersModalOpen.set(false);
+  }
+
+  async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {
+    await this.store.approveOrchestrationCrossGraphPrerequisite(fromTaskId);
   }
 
   openGraphOrchestrationTraceModal(): void {

@@ -126,10 +126,19 @@ import {
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
 import {
+  compareOrchestrationDispatchOrder,
   isOrchestrationRunActive,
+  orchestrationDispatchBlockReason,
   orchestrationRunLabel,
   orchestrationScopeForRun,
+  tasksInOrchestrationScope,
 } from '../core/graph-orchestration';
+import {
+  orchestrationTaskDispatchDiagnostics,
+  summarizeOrchestrationDispatchBlockers,
+  type OrchestrationTaskDispatchDiagnostics,
+} from '../core/orchestration-dispatch-diagnostics';
+import { graphEdgesForRun } from '../core/task-ready';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_ATTEMPTS = 300;
@@ -640,6 +649,33 @@ export class BattleplanStore {
   readonly graphOrchestrationActive = computed(() => {
     const run = this.graphOrchestrationRun();
     return run?.status === 'running' || run?.status === 'paused';
+  });
+
+  /** Scoped tasks blocked from orchestration dispatch, with dependency detail for the UI. */
+  readonly orchestrationDispatchBlockers = computed(() => {
+    const run = this.graphOrchestrationRun();
+    const project = this.project();
+    if (!run || !project || !this.graphOrchestrationActive()) return [];
+    const tasks = this.tasks();
+    const edges = graphEdgesForRun(project, tasks);
+    const scoped = tasksInOrchestrationScope(tasks, orchestrationScopeForRun(run, tasks));
+    const rows: Array<{
+      task_id: string;
+      title: string;
+      reason: string;
+      diagnostics: OrchestrationTaskDispatchDiagnostics;
+    }> = [];
+    for (const task of scoped.sort(compareOrchestrationDispatchOrder)) {
+      const reason = orchestrationDispatchBlockReason(task, tasks, edges, run);
+      if (!reason) continue;
+      rows.push({
+        task_id: task.task_id,
+        title: task.title,
+        reason,
+        diagnostics: orchestrationTaskDispatchDiagnostics(task, tasks, edges, run),
+      });
+    }
+    return rows;
   });
   readonly rootProjects = computed(() => this.projects().filter((item) => !item.parent_project_id));
   readonly editorProject = computed(() => {
@@ -2320,7 +2356,28 @@ export class BattleplanStore {
       });
       this.applyProject(project);
       await this.reloadTasks();
-      this.notice.set(orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.');
+      const blockerSummary = summarizeOrchestrationDispatchBlockers(
+        this.orchestrationDispatchBlockers().map((row) => row.diagnostics),
+      );
+      if (blockerSummary) {
+        this.notice.set(
+          `${orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.'}\nWaiting: ${blockerSummary}`,
+        );
+      } else {
+        this.notice.set(orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.');
+      }
+      this.ensureOrchestrationWatches(project);
+    });
+  }
+
+  async approveOrchestrationCrossGraphPrerequisite(fromTaskId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const project = await this.api.approveOrchestrationCrossGraphPrerequisite(projectId, fromTaskId);
+      this.applyProject(project);
+      await this.reloadTasks();
+      this.notice.set('Cross-graph prerequisite approved for this orchestration run.');
       this.ensureOrchestrationWatches(project);
     });
   }
