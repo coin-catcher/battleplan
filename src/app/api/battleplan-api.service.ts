@@ -383,6 +383,10 @@ export class BattleplanApi {
     return this.engine.reconcileGraphOrchestration(projectId);
   }
 
+  forceAdvanceOrchestrationTask(projectId: string, taskId?: string): Promise<Project> {
+    return this.engine.forceAdvanceOrchestrationTask(projectId, taskId);
+  }
+
   getGraphOrchestrationTraceText(projectId: string): string {
     return this.engine.getGraphOrchestrationTraceText(projectId);
   }

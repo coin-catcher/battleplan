@@ -116,6 +116,13 @@
                 [disabled]="store.busy()"
                 (click)="store.toggleGraphOrchestrationPause()"
               >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
+              <button
+                type="button"
+                class="ghost"
+                title="Sync agent, retry auto-merge, and advance the graph when a task is stuck"
+                [disabled]="store.busy()"
+                (click)="store.forceAdvanceOrchestrationTask()"
+              >Continue graph</button>
             </div>
           }
           <button

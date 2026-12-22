@@ -248,6 +248,19 @@ export function isTaskWorkingBranchConfigured(
   return Boolean(storedTaskWorkingBranchRaw(task, project, docGit));
 }
 
+/** Task brief working branch overrides Cursor run metadata for merge/output. */
+export function preferConfiguredTaskWorkingBranch(
+  task: ProjectTask,
+  project: Project,
+  outputBranch?: string,
+  docGit?: TaskGraphsProjectGit | null,
+): string | undefined {
+  const configured = storedTaskWorkingBranchRaw(task, project, docGit)?.trim();
+  if (configured) return configured;
+  const trimmed = outputBranch?.trim();
+  return trimmed || undefined;
+}
+
 export function applyProjectWorkingBranchIfUnset(
   project: Project,
   candidate: string,

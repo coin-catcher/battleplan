@@ -2331,6 +2331,22 @@ export class BattleplanStore {
     });
   }
 
+  async forceAdvanceOrchestrationTask(taskId?: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const project = await this.api.forceAdvanceOrchestrationTask(projectId, taskId);
+      this.applyProject(project);
+      await this.reloadTasks();
+      this.notice.set(
+        taskId
+          ? 'Forced orchestration advance for the selected in-flight task.'
+          : 'Forced orchestration advance for in-flight tasks.',
+      );
+      this.ensureOrchestrationWatches(project);
+    });
+  }
+
   async toggleGraphOrchestrationPause(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
