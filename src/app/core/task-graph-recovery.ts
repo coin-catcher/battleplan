@@ -2,6 +2,7 @@ import type { Project, ProjectTask } from './models';
 import type { TaskGraphEdge } from './task-graph';
 import {
   applyGraphEdgesToLegacyFields,
+  canonicalTaskGraphEdges,
   mergeLegacyTreeOrderingIntoGraph,
   rebuildGraphEdgesFromLegacy,
   stripOrphanTaskReferences,
@@ -62,31 +63,14 @@ export function recoverProjectTaskGraphFromStorage(
   return { project: projectNext, tasks: synced, changed, issues };
 }
 
-/** Edges for mindmap when stored graph may be partial or invalid — union with legacy fields. */
+/** @deprecated Use {@link canonicalTaskGraphEdges} from `./task-graph` — same implementation. */
 export function graphEdgesForDisplay(project: Project | null, tasks: ProjectTask[]): TaskGraphEdge[] {
-  const taskIds = new Set(tasks.map((task) => task.task_id));
-  const stored = (project?.task_graph_edges ?? []).filter(
-    (edge) => taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
-  );
-  if (stored.length === 0) return rebuildGraphEdgesFromLegacy(tasks);
-  const legacy = rebuildGraphEdgesFromLegacy(tasks);
-  return dedupeTaskGraphEdges([...stored, ...legacy]);
+  return canonicalTaskGraphEdges(project, tasks);
 }
 
-/**
- * Full edge list to read before persisting graph edits. Merges stored fork/join/cycle edges
- * with legacy task dependency fields so a single add/remove does not drop tree/order links
- * that only existed on tasks or in the display union.
- */
-export function taskGraphEdgesForMutation(
-  project: Project | null,
-  tasks: ProjectTask[],
-): TaskGraphEdge[] {
-  const taskIds = new Set(tasks.map((task) => task.task_id));
-  const stored = (project?.task_graph_edges ?? []).filter(
-    (edge) => taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
-  );
-  let edges = mergeLegacyTreeOrderingIntoGraph(stored, tasks);
-  const legacy = rebuildGraphEdgesFromLegacy(tasks);
-  return dedupeTaskGraphEdges([...edges, ...legacy]);
+/** @deprecated Use {@link taskGraphEdgesBeforeMutation} from `./task-graph` — same implementation. */
+export function taskGraphEdgesForMutation(project: Project | null, tasks: ProjectTask[]): TaskGraphEdge[] {
+  return canonicalTaskGraphEdges(project, tasks);
 }
+
+export { canonicalTaskGraphEdges, taskGraphEdgesBeforeMutation } from './task-graph';

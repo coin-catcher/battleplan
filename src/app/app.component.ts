@@ -78,7 +78,7 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
-import { graphEdgesForDisplay, taskGraphEdgesForMutation } from './core/task-graph-recovery';
+import { taskGraphEdgesBeforeMutation } from './core/task-graph';
 import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
 import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
@@ -3030,12 +3030,11 @@ export class AppComponent implements OnInit {
 
   private taskGraphEdgesForEditor(): TaskGraphEdge[] {
     const project = this.store.project() ?? null;
-    const tasks = this.store.tasks();
     const session = project?.graph_recovery_session;
     if (session?.active) {
-      return graphEdgesForMindmap(project, tasks);
+      return graphEdgesForMindmap(project, this.store.tasks());
     }
-    return graphEdgesForDisplay(project, tasks);
+    return this.store.taskGraphEdges();
   }
 
   incomingGraphEdges(taskId: string): TaskGraphEdge[] {
@@ -3081,7 +3080,7 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
-    const edges = [...taskGraphEdgesForMutation(project, tasks)];
+    const edges = [...taskGraphEdgesBeforeMutation(project, tasks)];
     if (kind === 'cycle' && !breakCondition?.trim()) {
       this.store.error.set('Cycle edges require a break condition.');
       return;
@@ -3197,7 +3196,7 @@ export class AppComponent implements OnInit {
     if (!project) return;
     const tasks = this.store.tasks();
     const taskIds = new Set(tasks.map((task) => task.task_id));
-    const edges = taskGraphEdgesForMutation(project, tasks).filter(
+    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
       (edge) => edge.edge_id !== edgeId && taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
     );
     await this.store.updateProjectTaskGraph(edges);
@@ -3227,7 +3226,7 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
-    const edges = taskGraphEdgesForMutation(project, tasks).filter(
+    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
       (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
     );
     await this.persistTaskGraphEdges(edges);
@@ -3238,7 +3237,7 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
-    let edges = taskGraphEdgesForMutation(project, tasks).filter(
+    let edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
       (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
     );
     if (parentId) {

@@ -1,7 +1,7 @@
 import type { GraphDeltaNodePatch, GraphDeltaProposal } from './graph-delta';
 import { validateGraphDeltaProposal } from './graph-delta';
 import type { Project, ProjectTask } from './models';
-import { edgeKey, type TaskEdgeKind, type TaskGraphEdge } from './task-graph';
+import { canonicalTaskGraphEdges, edgeKey, type TaskEdgeKind, type TaskGraphEdge } from './task-graph';
 import { workflowKindToTaskFields } from './workflow-task-kind';
 
 export interface GraphDeltaApplyResult {
@@ -43,7 +43,7 @@ export function applyGraphDeltaToProject(
   const newId = options?.newTaskId ?? (() => crypto.randomUUID());
   const now = options?.now ?? (() => new Date().toISOString());
   const timestamp = now();
-  let nextProject = { ...project, task_graph_edges: [...(project.task_graph_edges ?? [])] };
+  let nextProject = { ...project, task_graph_edges: [...canonicalTaskGraphEdges(project, tasks)] };
   let nextTasks = tasks.map((task) => ({ ...task }));
   const created: string[] = [];
   const tempToId = new Map<string, string>();
