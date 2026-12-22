@@ -78,6 +78,8 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
+import { graphEdgesForDisplay } from './core/task-graph-recovery';
+import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
 import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
@@ -294,6 +296,7 @@ export class AppComponent implements OnInit {
   readonly taskEdgeKinds = TASK_EDGE_KINDS;
   readonly graphRecoverySession = computed(() => this.store.project()?.graph_recovery_session);
   readonly graphRecoveryModalOpen = computed(() => Boolean(this.graphRecoverySession()?.pending));
+  readonly graphRecoveryStartModalOpen = signal(false);
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
   private taskLinkSyncKey = '';
 
@@ -3006,14 +3009,22 @@ export class AppComponent implements OnInit {
     void this.store.openTask(taskId);
   }
 
+  private taskGraphEdgesForEditor(): TaskGraphEdge[] {
+    const project = this.store.project() ?? null;
+    const tasks = this.store.tasks();
+    const session = project?.graph_recovery_session;
+    if (session?.active) {
+      return graphEdgesForMindmap(project, tasks);
+    }
+    return graphEdgesForDisplay(project, tasks);
+  }
+
   incomingGraphEdges(taskId: string): TaskGraphEdge[] {
-    const edges = this.store.project()?.task_graph_edges ?? [];
-    return incomingEdges(taskId, edges);
+    return incomingEdges(taskId, this.taskGraphEdgesForEditor());
   }
 
   outgoingGraphEdges(taskId: string): TaskGraphEdge[] {
-    const edges = this.store.project()?.task_graph_edges ?? [];
-    return outgoingEdges(taskId, edges);
+    return outgoingEdges(taskId, this.taskGraphEdgesForEditor());
   }
 
   childGraphEdges(taskId: string): TaskGraphEdge[] {
@@ -3150,7 +3161,16 @@ export class AppComponent implements OnInit {
   }
 
   forceGraphRecovery(): void {
-    void this.store.forceStartGraphRecovery();
+    this.graphRecoveryStartModalOpen.set(true);
+  }
+
+  closeGraphRecoveryStartModal(): void {
+    this.graphRecoveryStartModalOpen.set(false);
+  }
+
+  startGraphRecoveryFrom(source: GraphRecoveryStorageSource): void {
+    this.graphRecoveryStartModalOpen.set(false);
+    void this.store.forceStartGraphRecovery(source);
   }
 
   async removeTaskGraphEdge(edgeId: string): Promise<void> {

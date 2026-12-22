@@ -507,6 +507,16 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .map-graph-recovery-action {
   margin-left: auto;
 }
+.graph-recovery-start-modal .graph-recovery-source-list {
+  margin: 0 0 16px;
+  padding-left: 1.2em;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.graph-recovery-start-modal .graph-recovery-source-list li + li {
+  margin-top: 10px;
+}
 .map-scaler { position: relative; }
 .map-canvas { position: relative; }
 .map-canvas svg { display: block; }
