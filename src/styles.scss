@@ -1746,6 +1746,70 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   flex-direction: column;
 }
 
+.modal-backdrop .modal.orchestration-blockers-modal {
+  width: min(720px, 100%);
+  max-height: min(88vh, 820px);
+  display: flex;
+  flex-direction: column;
+}
+
+.orchestration-blockers-empty {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+
+.orchestration-blockers-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  max-height: min(58vh, 560px);
+}
+
+.orchestration-blockers-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.orchestration-blockers-task {
+  margin: 0 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.orchestration-blockers-reason {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.orchestration-blockers-deps {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.orchestration-blockers-deps li {
+  margin: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.orchestration-blockers-tag {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.orchestration-blockers-approve {
+  font-size: 0.78rem;
+  padding: 2px 8px;
+}
+
 .orchestration-trace-pre {
   flex: 1;
   min-height: 200px;
