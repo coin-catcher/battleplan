@@ -134,6 +134,7 @@ import {
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
 import { planTaskWorkflowReconcile } from '../core/agent-workflow-reconcile';
+import { orchestrationAutoApproveAssistant } from '../core/orchestration-task-advance';
 import {
   CURSOR_EXECUTE_PLAN_USER_MESSAGE,
   type GrillingQuestion,
@@ -2256,6 +2257,7 @@ export class LocalEngine {
       meta: { active_task_ids: next.active_task_ids },
     });
     if (next.status === 'running') {
+      await this.nudgeActiveOrchestrationTasks(projectId, next.active_task_ids);
       this.orchHandoff(projectId, 'reconcileGraphOrchestration', 'advanceGraphOrchestration', undefined, {
         orchestration_run_id: next.run_id,
       });
@@ -2267,6 +2269,148 @@ export class LocalEngine {
       orchestration_run_id: next.run_id,
     });
     return this.requireProject(projectId);
+  }
+
+  /**
+   * User-initiated recovery: sync agent state, clear stuck merge, retry auto-approve / merge,
+   * then record completions and advance the graph.
+   */
+  async forceAdvanceOrchestrationTask(projectId: string, taskId?: string): Promise<Project> {
+    const { project, run } = await this.resolveOrchestrationRunForControl(projectId);
+    const ids = taskId ? [taskId] : [...run.active_task_ids];
+    if (ids.length === 0) {
+      throw new Error('No in-flight orchestration tasks to advance.');
+    }
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'forceAdvanceOrchestrationTask',
+      orchestration_run_id: run.run_id,
+      detail: taskId ? `task ${taskId}` : `active: ${ids.join(', ')}`,
+    });
+    for (const id of ids) {
+      if (!orchestrationScopeForRun(run, await this.listTasks(projectId)).has(id)) {
+        throw new Error('Task is outside the active orchestration run.');
+      }
+      await this.unstickOrchestrationTask(projectId, id, {
+        userInitiated: true,
+        strict: Boolean(taskId),
+      });
+    }
+    await this.autoDispatchReadyTasks(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'forceAdvanceOrchestrationTask',
+      orchestration_run_id: run.run_id,
+    });
+    return this.requireProject(projectId);
+  }
+
+  private async nudgeActiveOrchestrationTasks(projectId: string, activeTaskIds: string[]): Promise<void> {
+    for (const taskId of activeTaskIds) {
+      try {
+        await this.unstickOrchestrationTask(projectId, taskId, { userInitiated: false });
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'nudgeActiveOrchestrationTasks',
+          task_id: taskId,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  private async unstickOrchestrationTask(
+    projectId: string,
+    taskId: string,
+    options?: { userInitiated?: boolean; strict?: boolean },
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    if (project.graph_orchestration?.status !== 'running') return;
+    await this.restoreTaskReviewAfterMergeFailure(taskId);
+    const bundle = await this.listTaskMessages(taskId);
+    let task = bundle.task;
+    if (task.status === 'DONE') return;
+
+    const assistant = orchestrationAutoApproveAssistant(
+      bundle.messages,
+      taskId,
+      task.latest_run_id,
+    ) ?? bundle.messages.find(
+      (message) => message.scope === 'task'
+        && message.task_id === taskId
+        && message.role === 'assistant'
+        && message.run_id === task.latest_run_id,
+    );
+
+    let runSource: AgentRunTextSource | undefined;
+    let cursorRun: CursorRun | undefined;
+    if (task.cursor_agent_id && task.latest_run_id) {
+      try {
+        cursorRun = await this.cursor.getRun(task.cursor_agent_id, task.latest_run_id);
+        runSource = { ...cursorRun, status: normalizeAgentRunStatus(cursorRun.status) };
+      } catch {
+        // Cursor unavailable.
+      }
+    }
+
+    if (
+      task.status === 'DOING'
+      && cursorRun
+      && normalizeAgentRunStatus(cursorRun.status) === 'FINISHED'
+      && assistant
+      && agentTurnMayCompleteWorkflow(assistant.content, runSource)
+    ) {
+      await this.applyTaskRun(taskId, cursorRun);
+      task = await this.requireTaskById(taskId);
+    }
+
+    if (assistant && task.status === 'REVIEW') {
+      await this.tryOrchestrationAutoApproveFromReview(task, assistant.content, runSource);
+      task = await this.requireTaskById(taskId);
+    } else if (
+      options?.userInitiated
+      && task.status === 'REVIEW'
+      && (task.output_type === 'code' || task.output_type === 'research')
+    ) {
+      try {
+        await this.executeApproveMerge(taskId);
+        task = await this.requireTaskById(taskId);
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'unstickOrchestrationTask',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+        if (options.userInitiated) throw error;
+      }
+    }
+
+    if (task.status !== 'DONE' && options?.userInitiated && options?.strict) {
+      throw new Error(
+        'Task is still not done after force advance. Check orchestration trace, GitHub branches, and Source branch settings.',
+      );
+    }
+
+    if (task.status !== 'DONE') {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'unstickOrchestrationTask',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: `still ${task.status}${task.pending_action ? ` (pending ${task.pending_action})` : ''}`,
+      });
+    } else {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'unstickOrchestrationTask',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: 'task DONE',
+      });
+    }
   }
 
   async executeTask(taskId: string): Promise<ChatMessage> {
