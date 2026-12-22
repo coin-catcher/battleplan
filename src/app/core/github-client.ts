@@ -58,6 +58,24 @@ export function requireProjectGithubPat(project: { github_pat?: string }): strin
   return token;
 }
 
+export function isGithubNotFoundError(error: unknown): boolean {
+  return error instanceof Error && /GitHub API 404:/i.test(error.message);
+}
+
+/** Shown in orchestration traces when compare/PR merge hits GitHub 404. */
+export function formatGithubMergeRefsForDiagnostics(
+  owner: string,
+  repo: string,
+  base: string,
+  head: string,
+): string {
+  return (
+    `PR base "${base}" ← head "${head}" on ${owner}/${repo}. `
+    + 'GitHub "Not Found" usually means the base (project Source branch), the agent branch, or the repo URL is wrong or not pushed yet; '
+    + 'private repos without token access also return 404.'
+  );
+}
+
 export async function listGithubBranches(
   owner: string,
   repo: string,

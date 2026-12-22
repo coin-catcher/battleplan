@@ -62,6 +62,8 @@ import {
   listGithubBranches,
   listPullCommits,
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+  formatGithubMergeRefsForDiagnostics,
+  isGithubNotFoundError,
   measureBranchAhead,
   mergePullRequestWhenReady,
   formatBranchAheadError,
@@ -142,6 +144,7 @@ import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
   agentDeclaresNoHumanReviewNeeded,
+  looksLikeGrillingAwaitingHuman,
   mergeAgentTurnText,
   buildOrchestrationReExecuteMessage,
   isTerminalAgentRunStatus,
@@ -3340,14 +3343,20 @@ export class LocalEngine {
 
   private async applyTaskRun(taskId: string, run: CursorRun): Promise<void> {
     const runStatus = normalizeAgentRunStatus(run.status);
-    const task = await this.repo.getTask(taskId);
+    let task = await this.repo.getTask(taskId);
     if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED') return;
     if (task.output_type === 'subproject') return;
-    if (task.status !== 'DOING' || task.pending_action) return;
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const transcript = await this.repo.listTaskMessages(taskId);
     let assistant = transcript.find((message) => message.role === 'assistant' && message.run_id === run.id);
     const replyText = assistant?.content ?? await this.assistantText(task.cursor_agent_id!, run);
+    if (task.status === 'REVIEW' && !task.pending_action) {
+      if (assistant && agentTurnMayCompleteWorkflow(assistant.content, runSource)) {
+        await this.tryOrchestrationAutoApproveFromReview(task, assistant.content, runSource);
+      }
+      return;
+    }
+    if (task.status !== 'DOING' || task.pending_action) return;
     if (!assistant && isSubstantiveAgentResponse(replyText, runSource)) {
       const user = transcript.find((message) => message.role === 'user' && message.run_id === run.id);
       assistant = await this.record({
@@ -3399,6 +3408,8 @@ export class LocalEngine {
       }
     }
     if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
+    const mergedTurn = mergeAgentTurnText(assistant.content, runSource);
+    if (looksLikeGrillingAwaitingHuman(mergedTurn)) return;
     const base = sourceBranch(project);
     const existingOutput = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
@@ -3458,6 +3469,10 @@ export class LocalEngine {
         }
       }
     }
+    const taskBeforeReview = await this.repo.getTask(taskId);
+    if (!taskBeforeReview || taskBeforeReview.status !== 'DOING' || taskBeforeReview.pending_action) return;
+    task = taskBeforeReview;
+
     let transitionedToReview = false;
     if (task.status === 'DOING') {
       applyTaskStatusTransition(task, 'REVIEW', 'agent_finished');
@@ -3492,7 +3507,7 @@ export class LocalEngine {
     if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
     if (task.output_type !== 'code' && task.output_type !== 'research') return;
     const fresh = await this.repo.getTask(task.task_id);
-    if (!fresh || fresh.status !== 'REVIEW') return;
+    if (!fresh || fresh.status !== 'REVIEW' || fresh.pending_action === 'merge') return;
     const project = await this.requireProject(fresh.project_id);
     const token = project.github_pat?.trim();
     if (!token) return;
@@ -3513,8 +3528,20 @@ export class LocalEngine {
     const base = sourceBranch(project);
     let measured;
     try {
-      measured = await measureBranchAhead(slug.owner, slug.repo, base, branch, token);
-    } catch {
+      measured = await this.measureBranchAheadWithNotFoundRetry(slug.owner, slug.repo, base, branch, token);
+    } catch (error) {
+      if (isGithubNotFoundError(error)) {
+        this.orchTrace(fresh.project_id, {
+          kind: 'event',
+          fn: 'tryAutoApproveAfterAgentRun',
+          task_id: fresh.task_id,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: 'GitHub compare not ready for auto-approve (will retry merge once)',
+          meta: {
+            hint: formatGithubMergeRefsForDiagnostics(slug.owner, slug.repo, base, branch),
+          },
+        });
+      }
       measured = undefined;
     }
     if (measured && measured.aheadBy <= 0 && measured.behindBy <= 0) {
@@ -3559,13 +3586,37 @@ export class LocalEngine {
         );
         return;
       }
+      const message = error instanceof Error ? error.message : String(error);
+      const hint = formatGithubMergeRefsForDiagnostics(slug.owner, slug.repo, base, branch);
       this.orchTrace(fresh.project_id, {
         kind: 'error',
         fn: 'tryAutoApproveAfterAgentRun',
         task_id: fresh.task_id,
-        detail: error instanceof Error ? error.message : String(error),
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: isGithubNotFoundError(error) ? `${message} — ${hint}` : message,
       });
     }
+  }
+
+  private async measureBranchAheadWithNotFoundRetry(
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+    token: string,
+  ): Promise<{ aheadBy: number; behindBy: number; status: string; commits: import('../core/github-client').GithubCompareCommit[] }> {
+    const delays = [0, 2500, 5000];
+    let lastError: unknown;
+    for (const delayMs of delays) {
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        return await measureBranchAhead(owner, repo, base, head, token);
+      } catch (error) {
+        lastError = error;
+        if (!isGithubNotFoundError(error)) throw error;
+      }
+    }
+    throw lastError;
   }
 
   /** Agent declared NO_HUMAN_REVIEW; working branch matches Source (nothing left to PR). */
@@ -3877,7 +3928,34 @@ export class LocalEngine {
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
     }
+    if (
+      action === 'none'
+      && runStatus === 'FINISHED'
+      && task.status === 'REVIEW'
+      && !task.pending_action
+      && terminalReply
+    ) {
+      await this.tryOrchestrationAutoApproveFromReview(task, assistantText, runSource);
+      const updated = await this.repo.getTask(task.task_id);
+      return updated ?? task;
+    }
     return task;
+  }
+
+  /**
+   * Orchestration auto-merge after agent declares no human review. Retried on poll while the
+   * task stays REVIEW (e.g. first merge failed with GitHub 404, or applyTaskRun already ran).
+   */
+  private async tryOrchestrationAutoApproveFromReview(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const project = await this.requireProject(task.project_id);
+    if (project.graph_orchestration?.status !== 'running') return;
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
+    await this.tryAutoApproveAfterAgentRun(task, assistantContent, run);
   }
 
   private markTaskDoingOnAgentChat(task: ProjectTask): void {
