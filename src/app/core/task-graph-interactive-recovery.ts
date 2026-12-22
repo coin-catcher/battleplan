@@ -40,6 +40,9 @@ export type GraphRecoveryPending =
 export type GraphRecoveryMode = 'staged' | 'edge';
 export type GraphRecoveryPhase = 'connected' | 'orphaned';
 
+/** Where to load task graph structure before interactive recovery begins. */
+export type GraphRecoveryStorageSource = 'local' | 'git';
+
 export interface GraphRecoverySession {
   active: boolean;
   mode: GraphRecoveryMode;

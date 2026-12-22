@@ -208,8 +208,11 @@ export class BattleplanApi {
     return this.engine.resolveGraphRecovery(projectId, resolution);
   }
 
-  forceStartGraphRecovery(projectId: string): Promise<Project> {
-    return this.engine.forceStartGraphRecovery(projectId);
+  forceStartGraphRecovery(
+    projectId: string,
+    options?: { source?: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource },
+  ): Promise<Project> {
+    return this.engine.forceStartGraphRecovery(projectId, options);
   }
 
   tickGraphRecovery(projectId: string): Promise<Project> {
