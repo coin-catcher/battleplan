@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectTask } from './models';
 import {
   canonicalTaskGraphEdges,
+  replaceTaskTreeParent,
   ensureCritiqueBackEdges,
+  wouldTreeParentCreateCycle,
   mergeLegacyTreeOrderingIntoGraph,
   mnemosyneDefaultRelativePath,
   rebuildGraphEdgesFromLegacy,
@@ -186,5 +188,23 @@ describe('task-graph', () => {
     const edges = canonicalTaskGraphEdges(project, [parent, child, fan]);
     expect(edges.some((edge) => edge.kind === 'tree' && edge.from_task_id === 'parent' && edge.to_task_id === 'child')).toBe(true);
     expect(edges.some((edge) => edge.kind === 'fork')).toBe(true);
+  });
+
+  it('replaceTaskTreeParent swaps tree parent', () => {
+    const base = [
+      { edge_id: 'tree:a->t', from_task_id: 'a', to_task_id: 't', kind: 'tree' as const },
+    ];
+    const next = replaceTaskTreeParent(base, 't', 'b');
+    expect(next.some((edge) => edge.from_task_id === 'b' && edge.to_task_id === 't')).toBe(true);
+    expect(next.some((edge) => edge.from_task_id === 'a' && edge.to_task_id === 't')).toBe(false);
+  });
+
+  it('wouldTreeParentCreateCycle detects descendant parent', () => {
+    const edges = [
+      { edge_id: 'tree:p->c', from_task_id: 'p', to_task_id: 'c', kind: 'tree' as const },
+      { edge_id: 'tree:c->g', from_task_id: 'c', to_task_id: 'g', kind: 'tree' as const },
+    ];
+    expect(wouldTreeParentCreateCycle(edges, 'g', 'p')).toBe(true);
+    expect(wouldTreeParentCreateCycle(edges, 'p', 'g')).toBe(false);
   });
 });

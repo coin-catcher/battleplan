@@ -731,6 +731,9 @@
                         <li>
                           <span class="graph-edge-chip tree">{{ root.title }}</span>
                           <button type="button" class="ghost" (click)="openKanbanTask(root.task_id)">Open</button>
+                          @if (hasRedundantProjectRootLink(root.task_id)) {
+                            <button type="button" class="ghost" (click)="clearRedundantProjectRootLink(root.task_id)">Remove project link</button>
+                          }
                         </li>
                       } @empty {
                         <li class="graph-empty">No root tasks</li>
@@ -1382,9 +1385,12 @@
                               <button type="button" class="ghost" (click)="removeTaskGraphEdge(edge.edge_id)">Remove</button>
                             </li>
                           }
-                          @if (isProjectRootTask(task.task_id) && parentGraphEdges(task.task_id).length === 0) {
+                          @if (isProjectRootTask(task.task_id)) {
                             <li>
                               <span class="graph-edge-chip tree">{{ store.project()?.title ?? 'Project' }} (project root)</span>
+                              @if (hasRedundantProjectRootLink(task.task_id)) {
+                                <button type="button" class="ghost" (click)="clearRedundantProjectRootLink(task.task_id)">Remove project link</button>
+                              }
                             </li>
                           }
                           @if (parentGraphEdges(task.task_id).length === 0 && !isProjectRootTask(task.task_id)) {
@@ -1400,7 +1406,7 @@
                             }
                           </select>
                         </label>
-                        <button type="button" class="ghost" (click)="setHierarchyParent(task.task_id)">Apply parent</button>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="setHierarchyParent(task.task_id)">Apply parent</button>
                       </div>
                       <div class="graph-lane">
                         <h4>Child tasks</h4>

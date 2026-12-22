@@ -78,7 +78,6 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
-import { taskGraphEdgesBeforeMutation } from './core/task-graph';
 import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
 import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
@@ -112,13 +111,16 @@ import {
   edgeKey,
   incomingEdges,
   outgoingEdges,
+  replaceTaskTreeParent,
   taskEdgeKindLabel,
+  taskGraphEdgesBeforeMutation,
   TASK_EDGE_KINDS,
   validateTaskGraphEdges,
+  wouldTreeParentCreateCycle,
   type TaskEdgeKind,
   type TaskGraphEdge,
 } from './core/task-graph';
-import { normalChildIds, normalParentIds, rootTaskIds } from './core/dependencies';
+import { normalChildIds, normalParentIds, pickPrimaryParentId, rootTaskIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
 import { isDiscoveryRootTask as taskIsDiscoveryRoot } from './core/task-generate-eligibility';
@@ -3067,6 +3069,22 @@ export class AppComponent implements OnInit {
 
   setTaskPageTab(tab: 'chat' | 'analyze' | 'details' | 'graph'): void {
     this.taskPageTab.set(tab);
+    if (tab === 'graph') {
+      const task = this.store.selectedTask();
+      if (task) {
+        this.graphHierarchyParentId = this.primaryTreeParentDraft(task.task_id);
+      }
+    }
+  }
+
+  primaryTreeParentDraft(taskId: string): string {
+    const graphParents = this.parentGraphEdges(taskId);
+    if (graphParents.length > 0) return graphParents[0]!.from_task_id;
+    return pickPrimaryParentId(taskId, this.store.tasks()) ?? '';
+  }
+
+  hasRedundantProjectRootLink(taskId: string): boolean {
+    return this.isProjectRootTask(taskId) && this.parentGraphEdges(taskId).length > 0;
   }
 
   private async pushTaskGraphEdge(
@@ -3211,15 +3229,16 @@ export class AppComponent implements OnInit {
     return this.store.tasks().filter((task) => roots.has(task.task_id));
   }
 
-  private async persistTaskGraphEdges(edges: TaskGraphEdge[]): Promise<void> {
+  private async persistTaskGraphEdges(edges: TaskGraphEdge[]): Promise<boolean> {
     const tasks = this.store.tasks();
     try {
       validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
     } catch (error) {
       this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
-      return;
+      return false;
     }
     await this.store.updateProjectTaskGraph(edges);
+    return true;
   }
 
   async attachTaskToProjectRoot(taskId: string): Promise<void> {
@@ -3237,19 +3256,32 @@ export class AppComponent implements OnInit {
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
-    let edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
-      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
-    );
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
     if (parentId) {
-      const key = edgeKey(parentId, taskId, 'tree');
-      if (!edges.some((edge) => edge.edge_id === key)) {
-        edges = [
-          ...edges,
-          { edge_id: key, from_task_id: parentId, to_task_id: taskId, kind: 'tree' },
-        ];
+      if (wouldTreeParentCreateCycle(baseline, parentId, taskId)) {
+        this.store.error.set('Cannot set that parent: it would create a cycle in the task tree.');
+        return;
       }
     }
-    this.graphHierarchyParentId = '';
+    const edges = replaceTaskTreeParent(baseline, taskId, parentId || null);
+    const saved = await this.persistTaskGraphEdges(edges);
+    if (saved) {
+      this.graphHierarchyParentId = parentId;
+    }
+  }
+
+  async clearRedundantProjectRootLink(taskId: string): Promise<void> {
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    const parents = this.parentGraphEdges(taskId);
+    if (parents.length === 0) return;
+    let edges = taskGraphEdgesBeforeMutation(project, tasks);
+    const primary = parents[0]!;
+    const key = edgeKey(primary.from_task_id, taskId, 'tree');
+    if (!edges.some((edge) => edge.edge_id === key)) {
+      edges = replaceTaskTreeParent(edges, taskId, primary.from_task_id);
+    }
     await this.persistTaskGraphEdges(edges);
   }
 
