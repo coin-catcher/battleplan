@@ -884,9 +884,19 @@ export class LocalEngine {
     return workingTasks;
   }
 
-  async forceStartGraphRecovery(projectId: string): Promise<Project> {
+  async forceStartGraphRecovery(
+    projectId: string,
+    options?: { source?: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource },
+  ): Promise<Project> {
+    const source = options?.source ?? 'local';
     let project = await this.requireProject(projectId);
-    const tasks = await this.repo.listTasks(projectId);
+    let tasks: ProjectTask[];
+    if (source === 'git') {
+      tasks = await this.importTaskGraphsFromGitMirror(projectId);
+      project = await this.requireProject(projectId);
+    } else {
+      tasks = await this.repo.listTasks(projectId);
+    }
     const interactive = beginGraphRecoveryFromStorage(project, tasks, { mode: 'staged', force: true });
     project = interactive.project;
     delete project.graph_recovery_completed_at;

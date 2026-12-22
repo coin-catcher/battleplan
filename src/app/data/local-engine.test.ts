@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NO_HUMAN_REVIEW_NEEDED_SENTINEL } from '../core/agent-run-response';
 import { newGraphOrchestrationRun } from '../core/graph-orchestration';
+import {
+  battleplanTaskGraphsGitRelativePath,
+  buildTaskGraphsDocument,
+} from '../core/task-graphs-document';
 import type { ChatArtifact, ChatMessage, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from '../core/models';
 import type { CursorClient } from './cursor-browser';
 import { CursorAgentBusyError } from './cursor-agent-busy';
@@ -2114,6 +2118,72 @@ describe('LocalEngine', () => {
     const ledger = await repo.getAgentUsageLedger('p1');
     expect(ledger[openAiAgent.agent_id]?.requests_period).toBe(1);
     vi.unstubAllGlobals();
+  });
+
+  it('forceStartGraphRecovery from git loads task_graphs.json before interactive recovery', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    const project: Project = {
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      repo_url: 'https://github.com/coin-catcher/custom',
+      release_source_ref: 'develop',
+      task_graphs_format_version: 2,
+      task_graph_edges: [],
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    };
+    await repo.saveProject(project);
+    const parent: ProjectTask = {
+      project_id: 'p1',
+      task_id: 'parent-1',
+      title: 'Parent',
+      output_type: 'code',
+      status: 'TODO',
+      order: 0,
+      node_kind: 'task',
+      lifecycle_phase: 'build',
+      dependencies: [],
+      initial_prompt: 'p',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    };
+    const child: ProjectTask = {
+      project_id: 'p1',
+      task_id: 'child-1',
+      title: 'Child',
+      output_type: 'code',
+      status: 'TODO',
+      order: 1,
+      node_kind: 'task',
+      lifecycle_phase: 'build',
+      dependencies: [],
+      initial_prompt: 'c',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    };
+    await repo.saveTask(parent);
+    await repo.saveTask(child);
+    const edge = {
+      edge_id: 'tree:parent-1->child-1',
+      from_task_id: 'parent-1',
+      to_task_id: 'child-1',
+      kind: 'tree' as const,
+    };
+    const doc = buildTaskGraphsDocument(project, [parent, child]);
+    doc.task_graph_edges = [edge];
+    const gitPath = battleplanTaskGraphsGitRelativePath('p1');
+    await repo.writeGitMirrorFile('p1', gitPath, JSON.stringify(doc));
+    const next = await engine.forceStartGraphRecovery('p1', { source: 'git' });
+    expect(next.graph_recovery_session?.active).toBe(true);
+    expect(
+      next.graph_recovery_session?.source_edge_pool?.some((row) => row.edge_id === edge.edge_id),
+    ).toBe(true);
+    const savedChild = await repo.getTask('child-1');
+    expect(savedChild?.dependencies).toEqual([]);
+    const savedParent = await repo.getTask('parent-1');
+    expect(savedParent?.dependencies).toContain('child-1');
   });
 
   it('blocks execution for abandoned tasks', async () => {

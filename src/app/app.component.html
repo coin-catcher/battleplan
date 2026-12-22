@@ -2089,6 +2089,35 @@
   </div>
 }
 
+@if (graphRecoveryStartModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphRecoveryStartModal()">
+    <section
+      class="modal graph-recovery-start-modal"
+      role="dialog"
+      aria-labelledby="graph-recovery-start-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="graph-recovery-start-title">Start graph recovery</h2>
+        <p class="task-meta-hint">Choose where Battleplan should read task graph structure (edges, mindmap fields) before stepping through recovery.</p>
+      </header>
+      <ul class="graph-recovery-source-list">
+        <li>
+          <strong>From Git (Source Branch)</strong> — loads <code>task_graphs.json</code> from the repository Source Branch (or the local git mirror when offline). Use this when local links were corrupted but the graph was synced to Git.
+        </li>
+        <li>
+          <strong>From local storage (legacy)</strong> — uses on-disk task files, <code>project_config</code>, and merged legacy dependency fields. Use when Git does not have a good copy yet.
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="ghost" (click)="closeGraphRecoveryStartModal()">Cancel</button>
+        <button type="button" class="ghost" [disabled]="store.busy()" (click)="startGraphRecoveryFrom('local')">Local storage</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="startGraphRecoveryFrom('git')">Source Branch (Git)</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (graphRecoveryModalOpen()) {
   @if (graphRecoverySession()?.pending; as pending) {
   <div class="modal-backdrop graph-recovery-backdrop" role="presentation">

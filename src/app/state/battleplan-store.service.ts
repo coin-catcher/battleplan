@@ -2128,14 +2128,20 @@ export class BattleplanStore {
     }, ms);
   }
 
-  async forceStartGraphRecovery(): Promise<void> {
+  async forceStartGraphRecovery(
+    source: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource,
+  ): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     await this.run(async () => {
-      const project = await this.api.forceStartGraphRecovery(projectId);
+      const project = await this.api.forceStartGraphRecovery(projectId, { source });
       this.applyProject(project);
       await this.reloadTasks();
-      this.notice.set('Graph recovery started from local storage.');
+      this.notice.set(
+        source === 'git'
+          ? 'Graph recovery started from task_graphs.json on the Source Branch (Git).'
+          : 'Graph recovery started from local task files and project config.',
+      );
       this.syncGraphRecoveryAutoAdvance();
     });
   }
