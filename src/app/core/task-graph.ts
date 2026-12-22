@@ -131,6 +131,57 @@ export function outgoingEdges(taskId: string, edges: TaskGraphEdge[]): TaskGraph
   return edges.filter((edge) => edge.from_task_id === taskId);
 }
 
+/** Tree child ids reachable from `rootId` (does not include `rootId`). */
+export function treeDescendantIds(rootId: string, edges: TaskGraphEdge[]): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.kind !== 'tree') continue;
+    const list = children.get(edge.from_task_id) ?? [];
+    list.push(edge.to_task_id);
+    children.set(edge.from_task_id, list);
+  }
+  const out = new Set<string>();
+  const stack = [...(children.get(rootId) ?? [])];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
+    out.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return out;
+}
+
+export function wouldTreeParentCreateCycle(
+  edges: TaskGraphEdge[],
+  newParentId: string,
+  taskId: string,
+): boolean {
+  if (newParentId === taskId) return true;
+  const treeWithoutIncoming = edges.filter(
+    (edge) => edge.kind === 'tree' && edge.to_task_id !== taskId,
+  );
+  return treeDescendantIds(taskId, treeWithoutIncoming).has(newParentId);
+}
+
+export function replaceTaskTreeParent(
+  edges: TaskGraphEdge[],
+  taskId: string,
+  newParentId: string | null,
+): TaskGraphEdge[] {
+  const next = edges.filter((edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId));
+  const parent = newParentId?.trim();
+  if (parent && parent !== taskId) {
+    const key = edgeKey(parent, taskId, 'tree');
+    next.push({
+      edge_id: key,
+      from_task_id: parent,
+      to_task_id: taskId,
+      kind: 'tree',
+    });
+  }
+  return next;
+}
+
 const ADVANCED_EDGE_KINDS = new Set<TaskEdgeKind>(['fork', 'join', 'cycle']);
 
 /** Re-sync tree/ordering from legacy task fields while keeping fork/join/cycle edges. */
