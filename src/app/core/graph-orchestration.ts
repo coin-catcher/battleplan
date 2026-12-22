@@ -104,10 +104,14 @@ export function prerequisitesMetForOrchestration(
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
 ): boolean {
+  const scope = orchestrationScopeForRun(run, tasks);
   const byId = new Map(tasks.map((item) => [item.task_id, item]));
   for (const edge of incomingEdges(task.task_id, edges)) {
     if (run.descendants_only && run.root_task_id
       && edge.kind === 'tree' && edge.from_task_id === run.root_task_id) {
+      continue;
+    }
+    if (run.root_task_id && !scope.has(edge.from_task_id)) {
       continue;
     }
     const from = byId.get(edge.from_task_id);

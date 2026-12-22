@@ -51,6 +51,20 @@ describe('graph-orchestration', () => {
     expect([...scope]).toEqual(['child']);
   });
 
+  it('ignores plan dependencies outside a rooted subgraph scope', () => {
+    const upstream = task({ task_id: 'up', title: 'Upstream', status: 'TODO' });
+    const root = task({ task_id: 'root', title: 'Root', initial_prompt: 'go', status: 'TODO', order: 1 });
+    const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go', order: 2 });
+    const edges: TaskGraphEdge[] = [
+      { edge_id: 'plan:up->root', from_task_id: 'up', to_task_id: 'root', kind: 'plan' },
+      { edge_id: 'tree:root->child', from_task_id: 'root', to_task_id: 'child', kind: 'tree' },
+    ];
+    const run = newGraphOrchestrationRun('root', 'run-1', '2020-01-01T00:00:00.000Z', { descendantsOnly: false });
+    expect(isOrchestrationDispatchCandidate(root, [upstream, root, child], edges, run)).toBe(true);
+    expect(isOrchestrationDispatchCandidate(child, [upstream, root, child], edges, run)).toBe(false);
+    expect(orchestrationDispatchBatch([upstream, root, child], edges, run).map((item) => item.task_id)).toEqual(['root']);
+  });
+
   it('allows descendants_only runs to skip tree prereq from scope root', () => {
     const root = task({ task_id: 'root', title: 'Root', dependencies: ['child'], status: 'TODO' });
     const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go' });
