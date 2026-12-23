@@ -17,6 +17,11 @@ import { fetchAgentStatisticsLive } from './agent-statistics';
 import { FileRepository } from './file-repository';
 import { downloadReleaseAsset, installDownloadedRelease } from './release-installer';
 import {
+  downloadProgressMessage,
+  downloadProgressPercent,
+  type UpdateInstallProgressPayload,
+} from './update-install-progress';
+import {
   BATTLEPLAN_RELEASE_REPO,
   githubAuthHeaders,
   isNewerVersion,
@@ -341,6 +346,11 @@ async function fetchGithubReleases(token: string): Promise<GithubRelease[]> {
   return await response.json() as GithubRelease[];
 }
 
+function sendUpdateInstallProgress(payload: UpdateInstallProgressPayload): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('update:progress', payload);
+}
+
 function notifyUpdateAvailable(release: GithubRelease, version: string, asset: GithubReleaseAsset): void {
   pendingRelease = { version, asset };
   mainWindow?.webContents.send('update:available', {
@@ -399,14 +409,46 @@ async function installPendingRelease(): Promise<{ ok: boolean; message?: string 
   try {
     const token = await requireGithubPat();
     const destination = path.join(app.getPath('temp'), pendingRelease.asset.name);
+    sendUpdateInstallProgress({
+      phase: 'preparing',
+      message: `Preparing to download Battleplan ${pendingRelease.version}…`,
+    });
     await downloadReleaseAsset({
       assetApiUrl: pendingRelease.asset.url,
       token,
       destinationPath: destination,
+      onProgress: ({ receivedBytes, totalBytes }) => {
+        sendUpdateInstallProgress({
+          phase: 'downloading',
+          message: downloadProgressMessage(receivedBytes, totalBytes),
+          percent: downloadProgressPercent(receivedBytes, totalBytes),
+          receivedBytes,
+          totalBytes,
+        });
+      },
+    });
+    sendUpdateInstallProgress({
+      phase: 'saving',
+      message: 'Installer saved. Starting setup…',
+    });
+    sendUpdateInstallProgress({
+      phase: 'launching',
+      message: process.platform === 'darwin'
+        ? 'Opening the installer. Follow the macOS prompts to replace Battleplan.'
+        : 'Running the installer. Windows or Linux may prompt for permission.',
     });
     await installDownloadedRelease(destination, process.platform);
     if (process.platform === 'win32' || process.platform === 'linux') {
-      app.quit();
+      sendUpdateInstallProgress({
+        phase: 'quitting',
+        message: 'Closing Battleplan so the new version can install…',
+      });
+      setTimeout(() => app.quit(), 400);
+    } else {
+      sendUpdateInstallProgress({
+        phase: 'quitting',
+        message: 'Complete the installer, then reopen Battleplan from Applications.',
+      });
     }
     return { ok: true };
   } catch (error) {

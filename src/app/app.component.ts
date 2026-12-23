@@ -23,6 +23,7 @@ import {
   displayReleasePostMergePrompt,
   normalizeReleasePostMergePromptForSave,
 } from './core/release-version';
+import { updateInstallStepStatus as resolveUpdateInstallStepStatus } from './core/update-install-ui';
 import {
   fieldsFromTaskEditorKind,
   MINDMAP_CONNECT_TASK_KINDS,
@@ -254,6 +255,12 @@ export class AppComponent implements OnInit {
   readonly themeId = signal<ThemeId>('harbor');
   readonly paneWidth = signal(640);
   readonly updatePrompt = signal<{ version: string; notes: string } | null>(null);
+  readonly updateInstalling = signal(false);
+  readonly updateInstallPhase = signal<
+    'preparing' | 'downloading' | 'saving' | 'launching' | 'quitting' | null
+  >(null);
+  readonly updateInstallMessage = signal('');
+  readonly updateDownloadPercent = signal<number | null>(null);
   readonly unsavedPromptOpen = signal(false);
   readonly autoSaveEnabled = signal(false);
   private pendingNavigation: (() => Promise<void>) | null = null;
@@ -845,6 +852,23 @@ export class AppComponent implements OnInit {
     electronBridge()?.on('update:status', (payload) => {
       const info = payload as { upToDate?: boolean; current?: string };
       if (info.upToDate) this.zone.run(() => this.store.notice.set(`Battleplan ${info.current ?? ''} is up to date.`));
+    });
+    electronBridge()?.on('update:progress', (payload) => {
+      const info = payload as {
+        phase?: 'preparing' | 'downloading' | 'saving' | 'launching' | 'quitting';
+        message?: string;
+        percent?: number;
+      };
+      this.zone.run(() => {
+        this.updateInstalling.set(true);
+        if (info.phase) this.updateInstallPhase.set(info.phase);
+        if (info.message?.trim()) this.updateInstallMessage.set(info.message.trim());
+        if (info.phase === 'downloading' && typeof info.percent === 'number') {
+          this.updateDownloadPercent.set(info.percent);
+        } else if (info.phase !== 'downloading') {
+          this.updateDownloadPercent.set(null);
+        }
+      });
     });
   }
 
@@ -2153,12 +2177,27 @@ export class AppComponent implements OnInit {
   }
 
   dismissUpdate(): void {
+    if (this.updateInstalling()) return;
     this.updatePrompt.set(null);
   }
 
+  updateInstallStepStatus(step: 'download' | 'launch' | 'quit'): 'pending' | 'active' | 'done' {
+    return resolveUpdateInstallStepStatus(step, this.updateInstallPhase());
+  }
+
   installUpdate(): void {
+    this.updateInstalling.set(true);
+    this.updateInstallPhase.set('preparing');
+    this.updateInstallMessage.set('Preparing download…');
+    this.updateDownloadPercent.set(null);
     void electronBridge()?.invoke<{ ok: boolean; message?: string }>('update:install').then((result) => {
-      if (!result.ok) this.store.error.set(result.message ?? 'Could not install the update.');
+      if (!result.ok) {
+        this.updateInstalling.set(false);
+        this.updateInstallPhase.set(null);
+        this.updateInstallMessage.set('');
+        this.updateDownloadPercent.set(null);
+        this.store.error.set(result.message ?? 'Could not install the update.');
+      }
     });
   }
 
