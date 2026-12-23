@@ -247,6 +247,12 @@ import {
 } from '../core/task-graph';
 import { graphEdgesForDisplay } from '../core/task-graph-recovery';
 import {
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphDisposition,
+  summarizeTaskGraphEdges,
+} from '../core/task-graph-tab-debug';
+import {
   beginGraphRecoveryFromStorage,
   finalizeGraphRecoveryProject,
   resolveGraphRecoverySession,
@@ -963,40 +969,68 @@ export class LocalEngine {
   }
 
   async updateProjectTaskGraph(projectId: string, edges: import('../core/task-graph').TaskGraphEdge[]): Promise<ProjectTask[]> {
-    const project = await this.requireProject(projectId);
-    const tasks = await this.repo.listTasks(projectId);
-    const taskIds = new Set(tasks.map((task) => task.task_id));
-    const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
-    validateTaskGraphEdges(filtered, taskIds);
-    const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
-    project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
-    validateTaskGraphEdges(project.task_graph_edges, taskIds);
-    if (project.graph_recovery_session?.active) {
-      const projectNext = { ...project };
-      delete projectNext.graph_recovery_session;
-      delete projectNext.task_graph_validation_issue;
-      Object.assign(project, projectNext);
-    }
-    const timestamp = this.now();
-    for (const task of synced) {
-      task.updated_at = timestamp;
-    }
-    await this.repo.saveTasks(synced);
-    project.updated_at = timestamp;
-    const existingGraph = await this.repo.readTaskGraphsDocument(projectId);
-    await this.repo.writeTaskGraphsDocument(
-      projectId,
-      buildTaskGraphsDocument(project, synced, { existingGit: existingGraph?.git }),
-    );
-    await this.repo.saveProject(project);
-    if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
-      try {
-        await this.syncTaskGraphsToGitMirror(projectId);
-      } catch {
-        // Non-fatal when git sync is unavailable.
+    logGraphTabTrace('engine', 'update_project_task_graph:start', {
+      project_id: projectId,
+      proposed: summarizeTaskGraphEdges(edges),
+    });
+    try {
+      const project = await this.requireProject(projectId);
+      const tasks = await this.repo.listTasks(projectId);
+      logGraphTabTrace('engine', 'update_project_task_graph:loaded', {
+        project_id: projectId,
+        disposition_before: summarizeTaskGraphDisposition(project, tasks),
+      });
+      const taskIds = new Set(tasks.map((task) => task.task_id));
+      const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
+      validateTaskGraphEdges(filtered, taskIds);
+      const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
+      project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
+      validateTaskGraphEdges(project.task_graph_edges, taskIds);
+      logGraphTabTrace('engine', 'update_project_task_graph:normalized', {
+        project_id: projectId,
+        filtered: summarizeTaskGraphEdges(filtered),
+        canonical: summarizeTaskGraphEdges(project.task_graph_edges),
+        cleared_recovery: Boolean(project.graph_recovery_session?.active),
+      });
+      if (project.graph_recovery_session?.active) {
+        const projectNext = { ...project };
+        delete projectNext.graph_recovery_session;
+        delete projectNext.task_graph_validation_issue;
+        Object.assign(project, projectNext);
       }
+      const timestamp = this.now();
+      for (const task of synced) {
+        task.updated_at = timestamp;
+      }
+      await this.repo.saveTasks(synced);
+      project.updated_at = timestamp;
+      const existingGraph = await this.repo.readTaskGraphsDocument(projectId);
+      const doc = buildTaskGraphsDocument(project, synced, { existingGit: existingGraph?.git });
+      await this.repo.writeTaskGraphsDocument(projectId, doc);
+      logGraphTabTrace('engine', 'update_project_task_graph:document_written', {
+        project_id: projectId,
+        doc_edge_summary: summarizeTaskGraphEdges(doc.task_graph_edges),
+        doc_node_count: doc.nodes.length,
+      });
+      await this.repo.saveProject(project);
+      if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+        try {
+          await this.syncTaskGraphsToGitMirror(projectId);
+          logGraphTabTrace('engine', 'update_project_task_graph:git_sync_ok', { project_id: projectId });
+        } catch (error) {
+          logGraphTabError('engine', 'update_project_task_graph:git_sync_failed', error, { project_id: projectId });
+        }
+      }
+      const reloaded = await this.repo.listTasks(projectId);
+      logGraphTabTrace('engine', 'update_project_task_graph:done', {
+        project_id: projectId,
+        disposition_after: summarizeTaskGraphDisposition(project, reloaded),
+      });
+      return synced;
+    } catch (error) {
+      logGraphTabError('engine', 'update_project_task_graph', error, { project_id: projectId });
+      throw error;
     }
-    return synced;
   }
 
   async projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
