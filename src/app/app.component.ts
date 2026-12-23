@@ -3070,11 +3070,6 @@ export class AppComponent implements OnInit {
   }
 
   private taskGraphEdgesForEditor(): TaskGraphEdge[] {
-    const project = this.store.project() ?? null;
-    const session = project?.graph_recovery_session;
-    if (session?.active) {
-      return graphEdgesForMindmap(project, this.store.tasks());
-    }
     return this.store.taskGraphEdges();
   }
 
@@ -3151,19 +3146,23 @@ export class AppComponent implements OnInit {
       kind,
       break_condition: breakCondition?.trim() || undefined,
     });
-    try {
-      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
-    } catch (error) {
-      this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
-      return;
-    }
-    await this.store.updateProjectTaskGraph(edges);
+    const saved = await this.persistTaskGraphEdges(edges);
+    if (!saved) return;
   }
 
   async addHierarchyChildLink(taskId: string): Promise<void> {
     const childId = this.graphHierarchyChildId.trim();
+    if (!childId) {
+      this.store.error.set('Select a child task first.');
+      return;
+    }
+    const before = this.graphHierarchyChildId;
     await this.pushTaskGraphEdge(taskId, taskId, childId, 'tree');
-    this.graphHierarchyChildId = '';
+    if (!this.store.error()) {
+      this.graphHierarchyChildId = '';
+    } else {
+      this.graphHierarchyChildId = before;
+    }
   }
 
   async addOrderingPrerequisite(taskId: string): Promise<void> {

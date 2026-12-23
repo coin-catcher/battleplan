@@ -138,6 +138,7 @@ import {
   summarizeOrchestrationDispatchBlockers,
   type OrchestrationTaskDispatchDiagnostics,
 } from '../core/orchestration-dispatch-diagnostics';
+import { canonicalTaskGraphEdges } from '../core/task-graph';
 import { graphEdgesForRun } from '../core/task-ready';
 
 const POLL_INTERVAL_MS = 3000;
@@ -2146,7 +2147,16 @@ export class BattleplanStore {
     await this.run(async () => {
       const tasks = await this.api.updateProjectTaskGraph(projectId, edges);
       for (const task of tasks) this.replaceTask(task);
-      this.projects.set(await this.api.listProjects());
+      const projects = await this.api.listProjects();
+      const canonical = canonicalTaskGraphEdges(
+        { task_graph_edges: edges },
+        tasks,
+      );
+      this.projects.set(projects.map((item) => (
+        item.project_id === projectId
+          ? { ...item, task_graph_edges: canonical }
+          : item
+      )));
       this.notice.set('Task graph updated.');
     });
   }

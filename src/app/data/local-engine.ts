@@ -971,13 +971,24 @@ export class LocalEngine {
     const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
     project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
     validateTaskGraphEdges(project.task_graph_edges, taskIds);
-    project.updated_at = this.now();
-    await this.repo.saveProject(project);
-    for (const task of synced) {
-      task.updated_at = this.now();
-      await this.repo.saveTask(task);
+    if (project.graph_recovery_session?.active) {
+      const projectNext = { ...project };
+      delete projectNext.graph_recovery_session;
+      delete projectNext.task_graph_validation_issue;
+      Object.assign(project, projectNext);
     }
-    await this.flushTaskGraphsDocument(projectId);
+    const timestamp = this.now();
+    for (const task of synced) {
+      task.updated_at = timestamp;
+    }
+    await this.repo.saveTasks(synced);
+    project.updated_at = timestamp;
+    const existingGraph = await this.repo.readTaskGraphsDocument(projectId);
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(project, synced, { existingGit: existingGraph?.git }),
+    );
+    await this.repo.saveProject(project);
     if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
       try {
         await this.syncTaskGraphsToGitMirror(projectId);
