@@ -2146,10 +2146,24 @@
         <p>Battleplan {{ update.version }} is ready to install.</p>
       </header>
       <p class="update-notes">{{ update.notes }}</p>
-      <div class="modal-actions">
-        <button type="button" class="ghost" (click)="dismissUpdate()">Not now</button>
-        <button type="button" class="primary" (click)="installUpdate()">Download and restart</button>
-      </div>
+      @if (updateInstalling()) {
+        <div class="update-install-panel" role="status" aria-live="polite">
+          <p class="update-install-message">{{ updateInstallMessage() }}</p>
+          @if (updateDownloadPercent() !== null) {
+            <progress class="update-progress" [value]="updateDownloadPercent()!" max="100"></progress>
+          }
+          <ol class="update-steps">
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('download')">Download installer from GitHub</li>
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('launch')">Run the installer</li>
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('quit')">Close Battleplan and finish the update</li>
+          </ol>
+        </div>
+      } @else {
+        <div class="modal-actions">
+          <button type="button" class="ghost" (click)="dismissUpdate()">Not now</button>
+          <button type="button" class="primary" (click)="installUpdate()">Download and restart</button>
+        </div>
+      }
     </section>
   </div>
 }
