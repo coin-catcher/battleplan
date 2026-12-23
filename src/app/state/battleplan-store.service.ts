@@ -139,6 +139,11 @@ import {
   type OrchestrationTaskDispatchDiagnostics,
 } from '../core/orchestration-dispatch-diagnostics';
 import { canonicalTaskGraphEdges } from '../core/task-graph';
+import {
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphEdges,
+} from '../core/task-graph-tab-debug';
 import { graphEdgesForRun } from '../core/task-ready';
 
 const POLL_INTERVAL_MS = 3000;
@@ -2143,21 +2148,53 @@ export class BattleplanStore {
 
   async updateProjectTaskGraph(edges: import('../core/task-graph').TaskGraphEdge[]): Promise<void> {
     const projectId = this.projectId();
-    if (!projectId) return;
+    if (!projectId) {
+      logGraphTabTrace('store', 'update_project_task_graph:skipped', { reason: 'no_project_id' });
+      return;
+    }
+    logGraphTabTrace('store', 'update_project_task_graph:start', {
+      project_id: projectId,
+      proposed: summarizeTaskGraphEdges(edges),
+      busy: this.busy(),
+    });
     await this.run(async () => {
-      const tasks = await this.api.updateProjectTaskGraph(projectId, edges);
-      for (const task of tasks) this.replaceTask(task);
-      const projects = await this.api.listProjects();
-      const canonical = canonicalTaskGraphEdges(
-        { task_graph_edges: edges },
-        tasks,
-      );
-      this.projects.set(projects.map((item) => (
-        item.project_id === projectId
-          ? { ...item, task_graph_edges: canonical }
-          : item
-      )));
-      this.notice.set('Task graph updated.');
+      try {
+        const tasks = await this.api.updateProjectTaskGraph(projectId, edges);
+        logGraphTabTrace('store', 'update_project_task_graph:engine_returned', {
+          project_id: projectId,
+          task_count: tasks.length,
+          returned_dependencies_sample: tasks.slice(0, 5).map((task) => ({
+            task_id: task.task_id,
+            dependencies: task.dependencies,
+            sibling_dependencies: task.sibling_dependencies ?? [],
+          })),
+        });
+        for (const task of tasks) this.replaceTask(task);
+        const projects = await this.api.listProjects();
+        const canonical = canonicalTaskGraphEdges(
+          { task_graph_edges: edges },
+          tasks,
+        );
+        this.projects.set(projects.map((item) => (
+          item.project_id === projectId
+            ? { ...item, task_graph_edges: canonical }
+            : item
+        )));
+        logGraphTabTrace('store', 'update_project_task_graph:done', {
+          project_id: projectId,
+          canonical: summarizeTaskGraphEdges(canonical),
+          ui_edges: summarizeTaskGraphEdges(this.taskGraphEdges()),
+        });
+        this.notice.set('Task graph updated.');
+      } catch (error) {
+        logGraphTabError('store', 'update_project_task_graph', error, { project_id: projectId });
+        throw error;
+      }
+    });
+    logGraphTabTrace('store', 'update_project_task_graph:finished', {
+      project_id: projectId,
+      error: this.error(),
+      notice: this.notice(),
     });
   }
 

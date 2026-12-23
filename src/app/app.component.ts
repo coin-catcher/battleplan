@@ -121,6 +121,12 @@ import {
   type TaskEdgeKind,
   type TaskGraphEdge,
 } from './core/task-graph';
+import {
+  logGraphTabDisposition,
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphEdges,
+} from './core/task-graph-tab-debug';
 import { normalChildIds, normalParentIds, pickPrimaryParentId, rootTaskIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
@@ -1266,6 +1272,23 @@ export class AppComponent implements OnInit {
 
   setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'): void {
     this.projectPageTab.set(tab);
+    if (tab === 'graph') {
+      this.logGraphUi('project_graph_tab_opened');
+    }
+  }
+
+  private logGraphUi(
+    step: string,
+    extra: Record<string, unknown> = {},
+    focusTaskId?: string,
+  ): void {
+    logGraphTabDisposition('ui', step, this.store.project() ?? null, this.store.tasks(), focusTaskId, {
+      busy: this.store.busy(),
+      error: this.store.error(),
+      notice: this.store.notice(),
+      selection_kind: this.store.selection().kind,
+      ...extra,
+    });
   }
 
   projectGitRepoFolder(project: import('./core/models').Project): string {
@@ -3107,6 +3130,13 @@ export class AppComponent implements OnInit {
       const task = this.store.selectedTask();
       if (task) {
         this.graphHierarchyParentId = this.primaryTreeParentDraft(task.task_id);
+        this.logGraphUi('task_graph_tab_opened', {
+          draft_parent_id: this.graphHierarchyParentId,
+          parent_edges: this.parentGraphEdges(task.task_id).map((edge) => edge.edge_id),
+          child_edges: this.childGraphEdges(task.task_id).map((edge) => edge.edge_id),
+        }, task.task_id);
+      } else {
+        logGraphTabTrace('ui', 'task_graph_tab_opened:no_selected_task');
       }
     }
   }
@@ -3128,17 +3158,29 @@ export class AppComponent implements OnInit {
     kind: TaskEdgeKind,
     breakCondition?: string,
   ): Promise<void> {
-    if (!from || !to || from === to) return;
+    this.logGraphUi('push_edge:start', { task_id: taskId, from, to, kind, breakCondition }, taskId);
+    if (!from || !to || from === to) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'invalid_from_to', from, to, task_id: taskId, kind });
+      return;
+    }
     const project = this.store.project();
-    if (!project) return;
+    if (!project) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'no_project', task_id: taskId, kind });
+      return;
+    }
     const tasks = this.store.tasks();
-    const edges = [...taskGraphEdgesBeforeMutation(project, tasks)];
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = [...baseline];
     if (kind === 'cycle' && !breakCondition?.trim()) {
       this.store.error.set('Cycle edges require a break condition.');
+      logGraphTabTrace('ui', 'push_edge:validation_failed', { reason: 'missing_break_condition', task_id: taskId });
       return;
     }
     const key = edgeKey(from, to, kind);
-    if (edges.some((edge) => edge.edge_id === key)) return;
+    if (edges.some((edge) => edge.edge_id === key)) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'edge_already_exists', edge_id: key, task_id: taskId });
+      return;
+    }
     edges.push({
       edge_id: key,
       from_task_id: from,
@@ -3146,14 +3188,21 @@ export class AppComponent implements OnInit {
       kind,
       break_condition: breakCondition?.trim() || undefined,
     });
+    this.logGraphUi('push_edge:proposed', {
+      edge_id: key,
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
     const saved = await this.persistTaskGraphEdges(edges);
-    if (!saved) return;
+    this.logGraphUi(saved ? 'push_edge:done' : 'push_edge:failed', { edge_id: key, saved }, taskId);
   }
 
   async addHierarchyChildLink(taskId: string): Promise<void> {
     const childId = this.graphHierarchyChildId.trim();
+    this.logGraphUi('add_child_link:click', { child_id: childId }, taskId);
     if (!childId) {
       this.store.error.set('Select a child task first.');
+      logGraphTabTrace('ui', 'add_child_link:missing_child', { task_id: taskId });
       return;
     }
     const before = this.graphHierarchyChildId;
@@ -3167,12 +3216,18 @@ export class AppComponent implements OnInit {
 
   async addOrderingPrerequisite(taskId: string): Promise<void> {
     const fromId = this.graphOrderFromId.trim();
+    this.logGraphUi('add_ordering_link:click', { from_id: fromId }, taskId);
     await this.pushTaskGraphEdge(taskId, fromId, taskId, 'ordering');
     this.graphOrderFromId = '';
   }
 
   async addFlowGraphLink(taskId: string): Promise<void> {
     const fromId = this.graphFlowFromId.trim();
+    this.logGraphUi('add_flow_link:click', {
+      from_id: fromId,
+      kind: this.graphFlowKind,
+      break_condition: this.graphFlowBreakCondition,
+    }, taskId);
     await this.pushTaskGraphEdge(
       taskId,
       fromId,
@@ -3249,13 +3304,24 @@ export class AppComponent implements OnInit {
 
   async removeTaskGraphEdge(edgeId: string): Promise<void> {
     const project = this.store.project();
-    if (!project) return;
+    const task = this.store.selectedTask();
+    this.logGraphUi('remove_edge:click', { edge_id: edgeId }, task?.task_id);
+    if (!project) {
+      logGraphTabTrace('ui', 'remove_edge:skipped', { reason: 'no_project', edge_id: edgeId });
+      return;
+    }
     const tasks = this.store.tasks();
-    const taskIds = new Set(tasks.map((task) => task.task_id));
-    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
+    const taskIds = new Set(tasks.map((row) => row.task_id));
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = baseline.filter(
       (edge) => edge.edge_id !== edgeId && taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
     );
-    await this.store.updateProjectTaskGraph(edges);
+    this.logGraphUi('remove_edge:proposed', {
+      edge_id: edgeId,
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, task?.task_id);
+    await this.persistTaskGraphEdges(edges);
   }
 
   isProjectRootTask(taskId: string): boolean {
@@ -3268,52 +3334,69 @@ export class AppComponent implements OnInit {
   }
 
   private async persistTaskGraphEdges(edges: TaskGraphEdge[]): Promise<boolean> {
+    const project = this.store.project();
     const tasks = this.store.tasks();
+    const focus = this.store.selectedTask()?.task_id;
+    this.logGraphUi('persist:start', { proposed: summarizeTaskGraphEdges(edges) }, focus);
     try {
       validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
     } catch (error) {
       this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
+      logGraphTabError('ui', 'persist:validate_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
       return false;
     }
-    await this.store.updateProjectTaskGraph(edges);
+    try {
+      await this.store.updateProjectTaskGraph(edges);
+    } catch (error) {
+      logGraphTabError('ui', 'persist:store_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
+      throw error;
+    }
+    this.logGraphUi('persist:done', {
+      store_task_graph_edges: summarizeTaskGraphEdges(this.store.project()?.task_graph_edges ?? []),
+      ui_task_graph_edges: summarizeTaskGraphEdges(this.store.taskGraphEdges()),
+    }, focus);
     return true;
-  }
-
-  async attachTaskToProjectRoot(taskId: string): Promise<void> {
-    const project = this.store.project();
-    if (!project) return;
-    const tasks = this.store.tasks();
-    const edges = taskGraphEdgesBeforeMutation(project, tasks).filter(
-      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
-    );
-    await this.persistTaskGraphEdges(edges);
   }
 
   async setHierarchyParent(taskId: string): Promise<void> {
     const parentId = this.graphHierarchyParentId.trim();
+    this.logGraphUi('set_parent:click', { parent_id: parentId || null }, taskId);
     const project = this.store.project();
-    if (!project) return;
+    if (!project) {
+      logGraphTabTrace('ui', 'set_parent:skipped', { reason: 'no_project', task_id: taskId });
+      return;
+    }
     const tasks = this.store.tasks();
     const baseline = taskGraphEdgesBeforeMutation(project, tasks);
     if (parentId) {
       if (wouldTreeParentCreateCycle(baseline, parentId, taskId)) {
         this.store.error.set('Cannot set that parent: it would create a cycle in the task tree.');
+        logGraphTabTrace('ui', 'set_parent:cycle_blocked', { task_id: taskId, parent_id: parentId });
         return;
       }
     }
     const edges = replaceTaskTreeParent(baseline, taskId, parentId || null);
+    this.logGraphUi('set_parent:proposed', {
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
     const saved = await this.persistTaskGraphEdges(edges);
     if (saved) {
       this.graphHierarchyParentId = parentId;
+      this.logGraphUi('set_parent:done', { parent_id: parentId || null }, taskId);
     }
   }
 
   async clearRedundantProjectRootLink(taskId: string): Promise<void> {
+    this.logGraphUi('clear_project_root:click', {}, taskId);
     const project = this.store.project();
     if (!project) return;
     const tasks = this.store.tasks();
     const parents = this.parentGraphEdges(taskId);
-    if (parents.length === 0) return;
+    if (parents.length === 0) {
+      logGraphTabTrace('ui', 'clear_project_root:skipped', { reason: 'no_graph_parent', task_id: taskId });
+      return;
+    }
     let edges = taskGraphEdgesBeforeMutation(project, tasks);
     const primary = parents[0]!;
     const key = edgeKey(primary.from_task_id, taskId, 'tree');
@@ -3325,9 +3408,26 @@ export class AppComponent implements OnInit {
 
   async attachSelectedTaskToProjectRoot(): Promise<void> {
     const taskId = this.projectGraphAttachTaskId.trim();
+    this.logGraphUi('attach_project_root:click', { task_id: taskId });
     if (!taskId) return;
     await this.attachTaskToProjectRoot(taskId);
     this.projectGraphAttachTaskId = '';
+  }
+
+  async attachTaskToProjectRoot(taskId: string): Promise<void> {
+    this.logGraphUi('detach_to_project_root:start', {}, taskId);
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = baseline.filter(
+      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
+    );
+    this.logGraphUi('detach_to_project_root:proposed', {
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
+    await this.persistTaskGraphEdges(edges);
   }
 
   taskBriefLabel(field: (typeof TASK_BRIEF_FIELDS)[number]): string {
