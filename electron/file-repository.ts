@@ -124,7 +124,9 @@ export class FileRepository implements BattleplanRepository {
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const doc = await this.readProjectDocument(entry.name);
-      if (doc?.project) projects.push(doc.project);
+      if (!doc?.project) continue;
+      const graphs = await this.readTaskGraphsDocument(entry.name);
+      projects.push(hydrateProjectFromTaskGraphs(doc.project, graphs));
     }
     return projects.sort((left, right) => right.updated_at.localeCompare(left.updated_at));
   }
@@ -151,7 +153,17 @@ export class FileRepository implements BattleplanRepository {
   }
 
   async saveTasks(tasks: ProjectTask[]): Promise<void> {
-    for (const task of tasks) await this.saveTask(task);
+    for (const task of tasks) {
+      const doc = await this.readTaskDocument(task.project_id, task.task_id);
+      const next: TaskDocument = {
+        task,
+        messages: doc?.messages ?? [],
+        code_output: doc?.code_output ?? null,
+        research_output: doc?.research_output ?? null,
+        artifacts: doc?.artifacts ?? [],
+      };
+      await this.writeTaskDocument(task.project_id, task.task_id, next);
+    }
   }
 
   async getTask(taskId: string): Promise<ProjectTask | null> {
