@@ -6,6 +6,7 @@ import {
   inheritedTaskPromptContext,
   mergeTaskBriefWithDefaults,
   normalizeTaskBrief,
+  taskBriefsEqual,
   validateTaskBrief,
 } from './task-brief';
 import type { ProjectTask } from './models';
@@ -79,5 +80,12 @@ describe('task-brief', () => {
     const merged = mergeTaskBriefWithDefaults({ ...emptyTaskBrief(), goal: 'custom' }, defaults);
     expect(merged.goal).toBe('custom');
     expect(merged.scope).toBe(defaults.scope);
+  });
+
+  it('taskBriefsEqual ignores whitespace and missing git', () => {
+    const left = { ...emptyTaskBrief(), goal: 'Ship', git: { working_branch: 'cursor/x' } };
+    const right = { ...emptyTaskBrief(), goal: ' Ship ', git: { working_branch: 'cursor/x' } };
+    expect(taskBriefsEqual(left, right)).toBe(true);
+    expect(taskBriefsEqual(left, { ...left, goal: 'Other' })).toBe(false);
   });
 });

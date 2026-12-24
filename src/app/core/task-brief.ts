@@ -188,6 +188,21 @@ export function buildDefaultTaskBrief(input: TaskBriefBuildInput): TaskBrief {
 }
 
 /** Fills missing brief fields from defaults; preserves user-edited non-empty values. */
+/** Stable compare for change messages (ignores empty vs missing git). */
+export function taskBriefsEqual(left: TaskBrief | undefined, right: TaskBrief | undefined): boolean {
+  const normalize = (brief: TaskBrief | undefined): TaskBrief => {
+    const base = emptyTaskBrief();
+    if (!brief) return base;
+    for (const field of TASK_BRIEF_FIELDS) {
+      base[field] = brief[field]?.trim() ?? '';
+    }
+    const branch = brief.git?.working_branch?.trim();
+    if (branch) base.git = { working_branch: branch };
+    return base;
+  };
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
 export function mergeTaskBriefWithDefaults(existing: TaskBrief | undefined, defaults: TaskBrief): TaskBrief {
   const base = emptyTaskBrief();
   for (const field of TASK_BRIEF_FIELDS) {

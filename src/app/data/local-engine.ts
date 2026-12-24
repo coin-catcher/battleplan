@@ -126,6 +126,7 @@ import {
   emptyTaskBrief,
   formatTaskBriefMarkdown,
   mergeTaskBriefWithDefaults,
+  taskBriefsEqual,
   type TaskBrief,
   type TaskBriefBuildInput,
 } from '../core/task-brief';
@@ -1612,8 +1613,12 @@ export class LocalEngine {
       task.brief = completeBriefForTask(task, project);
       changes.push('Task brief regenerated.');
     } else if (patch.brief !== undefined) {
-      task.brief = completeBriefForTask(task, project, patch.brief);
-      changes.push('Task brief updated.');
+      const previousCanonical = completeBriefForTask(task, project, task.brief);
+      const nextBrief = completeBriefForTask(task, project, patch.brief);
+      task.brief = nextBrief;
+      if (!taskBriefsEqual(previousCanonical, nextBrief)) {
+        changes.push('Task brief updated.');
+      }
     }
     if (patch.code_agent_id !== undefined) {
       const next = patch.code_agent_id.trim();

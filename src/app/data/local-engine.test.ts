@@ -484,6 +484,30 @@ describe('LocalEngine', () => {
     expect(updated.dar).toBe('Revised rules');
   });
 
+  it('logs Task brief updated only when brief content changes', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask('p1', { title: 'Implement', output_type: 'code' });
+    const briefNoteCount = async () => (
+      await repo.listTaskMessages(task.task_id)
+    ).filter((note) => note.content.includes('Task brief updated')).length;
+    const patched = await engine.updateTask('p1', task.task_id, {
+      brief: { ...(task.brief ?? { goal: '', scope: '', context: '', acceptance: '', verify: '', timebox: '', forbidden: '', report: '', standing: '' }), goal: 'Updated goal' },
+    });
+    expect(await briefNoteCount()).toBe(1);
+    const stored = await repo.getTask(task.task_id);
+    const countBeforeResave = await briefNoteCount();
+    await engine.updateTask('p1', task.task_id, { brief: stored!.brief! });
+    expect(await briefNoteCount()).toBe(countBeforeResave);
+  });
+
   it('allows code → research kind correction when only research output exists', async () => {
     const repo = new MemoryRepository();
     let tick = 0;
