@@ -115,6 +115,7 @@ import {
   accidentalDependencyCycleTitleLines,
   accidentalDependencyCycles,
   ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE,
+  taskGraphValidationOptionsForProject,
   replaceTaskTreeParent,
   taskEdgeKindLabel,
   taskGraphEdgesBeforeMutation,
@@ -3347,16 +3348,25 @@ export class AppComponent implements OnInit {
   ): Promise<boolean> {
     const tasks = this.store.tasks();
     const focus = this.store.selectedTask()?.task_id;
+    const project = this.store.project();
+    const validateOptions = {
+      ...taskGraphValidationOptionsForProject(project),
+      ...options,
+      allowAccidentalDependencyCycles:
+        Boolean(options?.allowAccidentalDependencyCycles)
+        || Boolean(project?.task_graph_allow_accidental_cycles),
+    };
     this.logGraphUi('persist:start', {
       proposed: summarizeTaskGraphEdges(edges),
-      allowAccidentalDependencyCycles: options?.allowAccidentalDependencyCycles ?? false,
+      allowAccidentalDependencyCycles: validateOptions.allowAccidentalDependencyCycles ?? false,
+      project_allows_accidental_cycles: Boolean(project?.task_graph_allow_accidental_cycles),
     }, focus);
     try {
-      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)), options);
+      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)), validateOptions);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Invalid graph edge.';
       const cycles = accidentalDependencyCycles(edges);
-      if (!options?.allowAccidentalDependencyCycles && cycles.length > 0 && message.includes('Accidental dependency cycle')) {
+      if (!validateOptions.allowAccidentalDependencyCycles && cycles.length > 0 && message.includes('Accidental dependency cycle')) {
         const cycleLines = accidentalDependencyCycleTitleLines(cycles, tasks);
         this.graphCycleWarning.set({ edges, cycleLines });
         logGraphTabTrace('ui', 'persist:cycle_warning', {
@@ -3371,7 +3381,7 @@ export class AppComponent implements OnInit {
       return false;
     }
     try {
-      await this.store.updateProjectTaskGraph(edges, options);
+      await this.store.updateProjectTaskGraph(edges, validateOptions);
     } catch (error) {
       logGraphTabError('ui', 'persist:store_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
       throw error;

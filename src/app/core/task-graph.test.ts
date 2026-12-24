@@ -4,6 +4,8 @@ import {
   accidentalDependencyCycleTitleLines,
   accidentalDependencyCycles,
   canonicalTaskGraphEdges,
+  taskGraphValidationIssues,
+  taskGraphValidationOptionsForProject,
   replaceTaskTreeParent,
   ensureCritiqueBackEdges,
   wouldTreeParentCreateCycle,
@@ -220,6 +222,13 @@ describe('task-graph', () => {
     const ids = new Set(['a', 'b', 'c']);
     expect(() => validateTaskGraphEdges(edges, ids)).toThrow(/Accidental dependency cycle/i);
     expect(() => validateTaskGraphEdges(edges, ids, { allowAccidentalDependencyCycles: true })).not.toThrow();
+    expect(taskGraphValidationIssues(edges, ids)).toHaveLength(1);
+    expect(taskGraphValidationIssues(edges, ids, { allowAccidentalDependencyCycles: true })).toHaveLength(0);
+    expect(
+      taskGraphValidationIssues(edges, ids, taskGraphValidationOptionsForProject({
+        task_graph_allow_accidental_cycles: true,
+      } as Project)),
+    ).toHaveLength(0);
   });
 
   it('wouldTreeParentCreateCycle detects descendant parent', () => {

@@ -243,6 +243,7 @@ import {
   seedProjectGraphDefaults,
   stripOrphanTaskReferences,
   taskGraphValidationIssues,
+  taskGraphValidationOptionsForProject,
   validateTaskGraphEdges,
 } from '../core/task-graph';
 import { graphEdgesForDisplay } from '../core/task-graph-recovery';
@@ -852,15 +853,17 @@ export class LocalEngine {
     project = graphResult.project;
     const repairedGraphTasks = graphResult.tasks;
     const taskIds = new Set(repairedGraphTasks.map((task) => task.task_id));
+    const graphValidateOptions = taskGraphValidationOptionsForProject(project);
     const displayIssues = taskGraphValidationIssues(
       graphEdgesForDisplay(project, repairedGraphTasks),
       taskIds,
+      graphValidateOptions,
     );
     const validationIssues = displayIssues.length > 0
       ? displayIssues
-      : taskGraphValidationIssues(project.task_graph_edges ?? [], taskIds);
+      : taskGraphValidationIssues(project.task_graph_edges ?? [], taskIds, graphValidateOptions);
     if (validationIssues.length > 0) {
-      if (project.graph_recovery_completed_at) {
+      if (project.graph_recovery_completed_at || project.task_graph_allow_accidental_cycles) {
         project = {
           ...project,
           task_graph_validation_issue: validationIssues[0],
@@ -1001,6 +1004,13 @@ export class LocalEngine {
         delete projectNext.graph_recovery_session;
         delete projectNext.task_graph_validation_issue;
         Object.assign(project, projectNext);
+      }
+      if (options?.allowAccidentalDependencyCycles) {
+        project.task_graph_allow_accidental_cycles = true;
+        if (!project.graph_recovery_completed_at) {
+          project.graph_recovery_completed_at = this.now();
+        }
+        delete project.task_graph_validation_issue;
       }
       const timestamp = this.now();
       for (const task of synced) {

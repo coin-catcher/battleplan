@@ -51,6 +51,7 @@ export interface TaskGraphDispositionSummary {
   graph_recovery_mode?: string;
   graph_recovery_confirmed_edges?: number;
   task_graph_validation_issue?: string;
+  task_graph_allow_accidental_cycles?: boolean;
   task_graphs_format_version?: number;
   focus_task_id?: string;
   focus?: {
@@ -127,6 +128,7 @@ export function summarizeTaskGraphDisposition(
     graph_recovery_mode: session?.mode,
     graph_recovery_confirmed_edges: session?.confirmed_edges?.length,
     task_graph_validation_issue: project?.task_graph_validation_issue,
+    task_graph_allow_accidental_cycles: project?.task_graph_allow_accidental_cycles,
     task_graphs_format_version: project?.task_graphs_format_version,
     focus_task_id: focusTaskId,
     focus,

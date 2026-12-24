@@ -270,9 +270,21 @@ export function prerequisitesMet(
   return true;
 }
 
-export function taskGraphValidationIssues(edges: TaskGraphEdge[], taskIds: Set<string>): string[] {
+export function taskGraphValidationOptionsForProject(
+  project: Pick<import('./models').Project, 'task_graph_allow_accidental_cycles'> | null | undefined,
+): { allowAccidentalDependencyCycles?: boolean } | undefined {
+  return project?.task_graph_allow_accidental_cycles
+    ? { allowAccidentalDependencyCycles: true }
+    : undefined;
+}
+
+export function taskGraphValidationIssues(
+  edges: TaskGraphEdge[],
+  taskIds: Set<string>,
+  options?: { allowAccidentalDependencyCycles?: boolean },
+): string[] {
   try {
-    validateTaskGraphEdges(edges, taskIds);
+    validateTaskGraphEdges(edges, taskIds, options);
     return [];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -456,9 +468,10 @@ export function repairProjectTaskGraph(
   );
   if (edges.length !== (project.task_graph_edges ?? []).length) changed = true;
 
+  const graphValidateOptions = taskGraphValidationOptionsForProject(project);
   if (!options?.filterOnly) {
     let merged = mergeLegacyTreeOrderingIntoGraph(edges, stripped.tasks);
-    const safeForCritique = taskGraphValidationIssues(merged, taskIds).length === 0;
+    const safeForCritique = taskGraphValidationIssues(merged, taskIds, graphValidateOptions).length === 0;
     if (options?.inferCritiqueCycles !== false && safeForCritique) {
       const withCritiqueCycles = ensureCritiqueBackEdges(stripped.tasks, merged);
       if (JSON.stringify(withCritiqueCycles) !== JSON.stringify(merged)) changed = true;
@@ -466,17 +479,19 @@ export function repairProjectTaskGraph(
     }
     if (JSON.stringify(merged) !== JSON.stringify(edges)) changed = true;
     edges = merged;
-    if (options?.validate) validateTaskGraphEdges(edges, taskIds);
+    if (options?.validate) validateTaskGraphEdges(edges, taskIds, graphValidateOptions);
   }
 
   const synced = applyGraphEdgesToLegacyFields(stripped.tasks, edges);
-  const issues = taskGraphValidationIssues(edges, taskIds);
+  const issues = taskGraphValidationIssues(edges, taskIds, graphValidateOptions);
   const projectNext: Project = {
     ...project,
     task_graph_edges: edges,
-    ...(issues[0] ? { task_graph_validation_issue: issues[0] } : {}),
+    ...(issues[0] && !project.task_graph_allow_accidental_cycles
+      ? { task_graph_validation_issue: issues[0] }
+      : {}),
   };
-  if (!issues[0] && project.task_graph_validation_issue) {
+  if ((!issues[0] || project.task_graph_allow_accidental_cycles) && project.task_graph_validation_issue) {
     delete projectNext.task_graph_validation_issue;
   }
   return { project: projectNext, tasks: synced, changed };
