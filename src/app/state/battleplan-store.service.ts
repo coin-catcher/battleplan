@@ -131,12 +131,11 @@ import {
   orchestrationDispatchBlockReason,
   orchestrationRunLabel,
   orchestrationScopeForRun,
-  orchestrationScopedInFlightTasks,
   tasksInOrchestrationScope,
 } from '../core/graph-orchestration';
 import {
   orchestrationTaskDispatchDiagnostics,
-  summarizeOrchestrationWaitingNotice,
+  summarizeOrchestrationDispatchBlockers,
   type OrchestrationTaskDispatchDiagnostics,
 } from '../core/orchestration-dispatch-diagnostics';
 import { canonicalTaskGraphEdges } from '../core/task-graph';
@@ -2414,22 +2413,12 @@ export class BattleplanStore {
       });
       this.applyProject(project);
       await this.reloadTasks();
-      const run = this.graphOrchestrationRun();
-      const scoped = run
-        ? tasksInOrchestrationScope(this.tasks(), orchestrationScopeForRun(run, this.tasks()))
-        : [];
-      const waitingSummary = run
-        ? summarizeOrchestrationWaitingNotice({
-          inFlightTasks: orchestrationScopedInFlightTasks(scoped, run).map((task) => ({
-            title: task.title,
-            status: task.status,
-          })),
-          dependencyDiagnostics: this.orchestrationDispatchBlockers().map((row) => row.diagnostics),
-        })
-        : undefined;
-      if (waitingSummary) {
+      const blockerSummary = summarizeOrchestrationDispatchBlockers(
+        this.orchestrationDispatchBlockers().map((row) => row.diagnostics),
+      );
+      if (blockerSummary) {
         this.notice.set(
-          `${orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.'}\nWaiting: ${waitingSummary}`,
+          `${orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.'}\nWaiting: ${blockerSummary}`,
         );
       } else {
         this.notice.set(orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.');

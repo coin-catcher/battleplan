@@ -172,18 +172,3 @@ export function summarizeOrchestrationDispatchBlockers(
   }
   return lines.join('\n');
 }
-
-/** Prefer the in-flight scoped task (REVIEW/DOING) over downstream dependency noise in UI notices. */
-export function summarizeOrchestrationWaitingNotice(input: {
-  inFlightTasks: Array<{ title: string; status: ProjectTask['status'] }>;
-  dependencyDiagnostics: OrchestrationTaskDispatchDiagnostics[];
-}): string | undefined {
-  if (input.inFlightTasks.length > 0) {
-    const primary = input.inFlightTasks[0]!;
-    const more = input.inFlightTasks.length > 1
-      ? ` (+${input.inFlightTasks.length - 1} more in flight)`
-      : '';
-    return `${primary.title} is ${primary.status} — finish merge/approve (or Continue graph) before the next task dispatches${more}.`;
-  }
-  return summarizeOrchestrationDispatchBlockers(input.dependencyDiagnostics);
-}

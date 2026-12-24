@@ -217,9 +217,7 @@ import {
   orchestrationDispatchBlockReason,
   orchestrationExecutableTasks,
   orchestrationRunAcceptsControl,
-  orchestrationIdleNudgeTaskIds,
   orchestrationScopeForRun,
-  orchestrationScopedInFlightTasks,
   reconcileRunningTasks,
   tasksInOrchestrationScope,
   type GraphOrchestrationRunState,
@@ -4913,11 +4911,7 @@ export class LocalEngine {
     });
   }
 
-  private async advanceGraphOrchestration(
-    projectId: string,
-    options?: { idleRecoveryDepth?: number },
-  ): Promise<void> {
-    const idleRecoveryDepth = options?.idleRecoveryDepth ?? 0;
+  private async advanceGraphOrchestration(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     let run = project.graph_orchestration;
     if (!run || run.status !== 'running') return;
@@ -4997,39 +4991,6 @@ export class LocalEngine {
           : 'no dispatch (no executable tasks)',
         meta: { dispatch_block_hints: blockHints },
       });
-      if (
-        idleRecoveryDepth === 0
-        && orchestrationScopedInFlightTasks(scoped, run).length > 0
-      ) {
-        run = reconcileRunningTasks(tasks, run);
-        project.graph_orchestration = run;
-        project.updated_at = this.now();
-        await this.repo.saveProject(project);
-        const nudgeIds = orchestrationIdleNudgeTaskIds(run, scoped);
-        if (nudgeIds.length > 0) {
-          this.orchTrace(projectId, {
-            kind: 'event',
-            fn: 'advanceGraphOrchestration',
-            orchestration_run_id: run.run_id,
-            detail: `idle recovery nudge (${nudgeIds.join(', ')})`,
-            meta: { nudge_task_ids: nudgeIds },
-          });
-          this.orchHandoff(projectId, 'advanceGraphOrchestration', 'nudgeActiveOrchestrationTasks', undefined, {
-            orchestration_run_id: run.run_id,
-            meta: { nudge_task_ids: nudgeIds },
-          });
-          await this.nudgeActiveOrchestrationTasks(projectId, nudgeIds);
-          this.orchHandoff(projectId, 'nudgeActiveOrchestrationTasks', 'recordOrchestrationCompletions', undefined, {
-            orchestration_run_id: run.run_id,
-          });
-          await this.recordOrchestrationCompletions(projectId);
-          this.orchHandoff(projectId, 'recordOrchestrationCompletions', 'advanceGraphOrchestration', 'idle-recovery', {
-            orchestration_run_id: run.run_id,
-          });
-          await this.advanceGraphOrchestration(projectId, { idleRecoveryDepth: 1 });
-          return;
-        }
-      }
     }
     for (const candidate of batch) {
       this.orchHandoff(projectId, 'advanceGraphOrchestration', 'executeTask', candidate.title, {
