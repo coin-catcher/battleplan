@@ -2168,6 +2168,35 @@
   </div>
 }
 
+@if (graphCycleWarning(); as cycleWarning) {
+  <div class="modal-backdrop" role="presentation" (click)="dismissGraphCycleWarning()">
+    <section
+      class="modal graph-cycle-warning-modal"
+      role="dialog"
+      aria-labelledby="graph-cycle-warning-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="graph-cycle-warning-title">Dependency cycle warning</h2>
+        <p class="task-meta-hint">
+          This graph edit closes a dependency loop through tree, ordering, fork, or join links (not an intentional <code>cycle</code> edge with a break condition).
+          You can cancel and adjust links, or save anyway to keep your manual Graph tab edit.
+        </p>
+      </header>
+      <p class="banner warn" role="alert">{{ ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE }}</p>
+      <ul class="graph-cycle-warning-list">
+        @for (line of cycleWarning.cycleLines; track line) {
+          <li>{{ line }}</li>
+        }
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="ghost" [disabled]="store.busy()" (click)="dismissGraphCycleWarning()">Cancel</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmGraphCycleWarningOverride()">Save anyway</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (graphRecoveryStartModalOpen()) {
   <div class="modal-backdrop" role="presentation" (click)="closeGraphRecoveryStartModal()">
     <section
