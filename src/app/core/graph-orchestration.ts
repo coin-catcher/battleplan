@@ -206,13 +206,34 @@ export function terminalTaskIds(
   return terminals;
 }
 
+export function orchestrationScopedInFlightTasks(
+  scoped: ProjectTask[],
+  run: GraphOrchestrationRunState,
+): ProjectTask[] {
+  return scoped.filter(
+    (task) => (task.status === 'DOING' || task.status === 'REVIEW')
+      && !run.paused_task_ids.includes(task.task_id),
+  );
+}
+
 function orchestrationScopeInFlight(
   scoped: ProjectTask[],
   run: GraphOrchestrationRunState,
 ): boolean {
-  return scoped.some(
-    (task) => (task.status === 'DOING' || task.status === 'REVIEW') && !run.paused_task_ids.includes(task.task_id),
-  );
+  return orchestrationScopedInFlightTasks(scoped, run).length > 0;
+}
+
+/** Task ids to sync when orchestration is idle but scoped work is still DOING/REVIEW. */
+export function orchestrationIdleNudgeTaskIds(
+  run: GraphOrchestrationRunState,
+  scoped: ProjectTask[],
+): string[] {
+  const inFlight = orchestrationScopedInFlightTasks(scoped, run);
+  if (inFlight.length === 0) return [];
+  const active = new Set(run.active_task_ids);
+  const fromActive = run.active_task_ids.filter((id) => inFlight.some((task) => task.task_id === id));
+  if (fromActive.length > 0) return fromActive;
+  return inFlight.map((task) => task.task_id);
 }
 
 export function isOrchestrationRunComplete(

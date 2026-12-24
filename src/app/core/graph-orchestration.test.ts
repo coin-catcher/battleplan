@@ -11,7 +11,9 @@ import {
   orchestrationExecutableTasks,
   orchestrationTaskBriefAllowsDispatch,
   orchestrationRunAcceptsControl,
+  orchestrationIdleNudgeTaskIds,
   orchestrationScopeTaskIds,
+  orchestrationScopedInFlightTasks,
   planExecutionWaves,
   reconcileRunningTasks,
   terminalTaskIds,
@@ -176,6 +178,19 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationRunComplete([doing, done], [], run)).toBe(false);
     expect(orchestrationRunAcceptsControl(run, [doing, done])).toBe(true);
     expect(healOrchestrationRunForControl(run, [doing, done]).status).toBe('running');
+  });
+
+  it('lists scoped in-flight tasks and prefers active_task_ids for idle nudge', () => {
+    const review = task({ task_id: 'r', title: 'Root', status: 'REVIEW', cursor_agent_id: 'a1' });
+    const child = task({ task_id: 'c', title: 'Child', status: 'TODO' });
+    const run = newGraphOrchestrationRun('r', 'run-1', '2020-01-01T00:00:00.000Z');
+    run.active_task_ids = ['r'];
+    const scoped = [review, child];
+    expect(orchestrationScopedInFlightTasks(scoped, run).map((item) => item.task_id)).toEqual(['r']);
+    expect(orchestrationExecutableTasks([review, child], [], run)).toEqual([]);
+    expect(orchestrationIdleNudgeTaskIds(run, scoped)).toEqual(['r']);
+    run.active_task_ids = [];
+    expect(orchestrationIdleNudgeTaskIds(run, scoped)).toEqual(['r']);
   });
 
   it('reconciles active agent runs after reload', () => {
