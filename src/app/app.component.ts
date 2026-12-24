@@ -640,67 +640,7 @@ export class AppComponent implements OnInit {
         this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
         return;
       }
-      this.boundTaskFormId = task.task_id;
-      this.taskLinkSyncKey = linkSyncKey;
-      this.taskPageTab.set('chat');
-      this.taskTitle = task.title;
-      this.taskInitialPrompt = taskInitialPrompt(task);
-      this.outputType = task.output_type;
-      this.taskEditorKind = taskEditorKindFromTask(task);
-      this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
-      this.taskExecuteMode = task.execute_config?.mode ?? 'script';
-      this.taskExecuteScript = task.execute_config?.script ?? '';
-      this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
-      this.dependencies = [...task.dependencies];
-      this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
-      this.taskResearchAgentId = task.research_agent_id ?? '';
-      this.taskCodeAgentId = task.code_agent_id ?? '';
-      this.taskCursorChatLink = taskCursorChatLinkForTask(task);
-      if (task.cursor_use_plan_mode !== undefined) {
-        this.store.cursorUsePlanMode.set(task.cursor_use_plan_mode);
-      }
-      const project = this.store.project();
-      const briefInput = {
-        title: task.title,
-        initialPrompt: taskInitialPrompt(task),
-        dar: taskDar(task),
-        outputType: task.output_type,
-        nodeKind: task.node_kind,
-        projectDar: project?.dar,
-        repoUrl: project?.repo_url,
-        lifecyclePhase: task.lifecycle_phase,
-      };
-      if (this.store.canShowGraphGapAudit(task)) {
-        this.store.refreshGraphGapAuditSelection();
-      }
-      this.taskBriefForm = mergeTaskBriefWithDefaults(
-        task.brief,
-        applyTaskBriefDefaults(briefInput, {
-          lifecyclePhase: task.lifecycle_phase,
-          nodeKind: task.node_kind,
-        }),
-      );
-      const defaultRepo = project?.repo_url?.trim() ?? '';
-      if (task.output_type === 'code') {
-        const out = this.store.codeOutput(task.task_id);
-        this.codeRepo = out?.repo?.trim() || defaultRepo;
-        this.codeBranch = task.brief?.git?.working_branch?.trim()
-          || out?.branch?.trim()
-          || currentWorkingBranchTask(task, project!);
-        this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
-        this.codeMessage = out?.pr_message ?? '';
-        this.codeLink = out?.pr_link ?? '';
-      } else if (task.output_type === 'research') {
-        const out = this.store.researchOutput(task.task_id);
-        this.researchRepo = out?.repo?.trim() || defaultRepo;
-        this.researchBranch = task.brief?.git?.working_branch?.trim()
-          || out?.branch?.trim()
-          || currentWorkingBranchTask(task, project!);
-        this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
-        this.researchMessage = out?.pr_message ?? '';
-        this.researchLink = out?.pr_link ?? '';
-        this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
-      }
+      this.bindTaskEditorFromTask(task, { resetPageTab: true });
     });
 
     effect(() => {
@@ -1160,6 +1100,10 @@ export class AppComponent implements OnInit {
       }));
       if (!this.store.error()) {
         this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
+        const updated = this.store.selectedTask();
+        if (updated) {
+          this.bindTaskEditorFromTask(updated);
+        }
       }
     } else if (selection.kind === 'agent' || selection.kind === 'agent-create') {
       await this.store.saveAgentFromEditor(this.agentEditorForm());
@@ -1194,6 +1138,73 @@ export class AppComponent implements OnInit {
     const reason = this.store.error() ?? 'Unknown error.';
     this.store.notice.set(`Save failed: ${reason}`);
     return false;
+  }
+
+  private bindTaskEditorFromTask(task: ProjectTask, options?: { resetPageTab?: boolean }): void {
+    const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+    this.boundTaskFormId = task.task_id;
+    this.taskLinkSyncKey = linkSyncKey;
+    if (options?.resetPageTab) {
+      this.taskPageTab.set('chat');
+    }
+    this.taskTitle = task.title;
+    this.taskInitialPrompt = taskInitialPrompt(task);
+    this.outputType = task.output_type;
+    this.taskEditorKind = taskEditorKindFromTask(task);
+    this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
+    this.taskExecuteMode = task.execute_config?.mode ?? 'script';
+    this.taskExecuteScript = task.execute_config?.script ?? '';
+    this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
+    this.dependencies = [...task.dependencies];
+    this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+    this.taskResearchAgentId = task.research_agent_id ?? '';
+    this.taskCodeAgentId = task.code_agent_id ?? '';
+    this.taskCursorChatLink = taskCursorChatLinkForTask(task);
+    if (task.cursor_use_plan_mode !== undefined) {
+      this.store.cursorUsePlanMode.set(task.cursor_use_plan_mode);
+    }
+    const project = this.store.project();
+    const briefInput = {
+      title: task.title,
+      initialPrompt: taskInitialPrompt(task),
+      dar: taskDar(task),
+      outputType: task.output_type,
+      nodeKind: task.node_kind,
+      projectDar: project?.dar,
+      repoUrl: project?.repo_url,
+      lifecyclePhase: task.lifecycle_phase,
+    };
+    if (options?.resetPageTab && this.store.canShowGraphGapAudit(task)) {
+      this.store.refreshGraphGapAuditSelection();
+    }
+    this.taskBriefForm = mergeTaskBriefWithDefaults(
+      task.brief,
+      applyTaskBriefDefaults(briefInput, {
+        lifecyclePhase: task.lifecycle_phase,
+        nodeKind: task.node_kind,
+      }),
+    );
+    const defaultRepo = project?.repo_url?.trim() ?? '';
+    if (task.output_type === 'code') {
+      const out = this.store.codeOutput(task.task_id);
+      this.codeRepo = out?.repo?.trim() || defaultRepo;
+      this.codeBranch = task.brief?.git?.working_branch?.trim()
+        || out?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
+      this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
+      this.codeMessage = out?.pr_message ?? '';
+      this.codeLink = out?.pr_link ?? '';
+    } else if (task.output_type === 'research') {
+      const out = this.store.researchOutput(task.task_id);
+      this.researchRepo = out?.repo?.trim() || defaultRepo;
+      this.researchBranch = task.brief?.git?.working_branch?.trim()
+        || out?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
+      this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
+      this.researchMessage = out?.pr_message ?? '';
+      this.researchLink = out?.pr_link ?? '';
+      this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
+    }
   }
 
   private async guardUnsavedChanges(navigate: () => Promise<void>): Promise<void> {

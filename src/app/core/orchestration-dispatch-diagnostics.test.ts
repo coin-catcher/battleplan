@@ -55,6 +55,44 @@ describe('orchestration-dispatch-diagnostics', () => {
     expect(isOrchestrationDispatchCandidate(child, [root, child], edges, run)).toBe(false);
   });
 
+  it('does not block Spec onsite redeploy when DevOps critique cycle is still TODO', () => {
+    const queue = task({
+      task_id: 'queue',
+      title: 'Spec redeploy queue',
+      status: 'DONE',
+      dependencies: ['onsite'],
+      order: 89,
+    });
+    const onsite = task({
+      task_id: 'onsite',
+      title: 'Spec onsite redeploy agent',
+      initial_prompt: 'go',
+      order: 90,
+    });
+    const redeploy = task({ task_id: 'redeploy', title: 'Redeploy message standard', order: 91 });
+    const critique = task({
+      task_id: 'critique',
+      title: 'DevOps readiness critique',
+      node_kind: 'critique',
+      order: 94,
+    });
+    const edges: TaskGraphEdge[] = [
+      { edge_id: 'tree:queue->onsite', from_task_id: 'queue', to_task_id: 'onsite', kind: 'tree' },
+      { edge_id: 'tree:onsite->redeploy', from_task_id: 'onsite', to_task_id: 'redeploy', kind: 'tree' },
+      {
+        edge_id: 'cycle:critique->onsite',
+        from_task_id: 'critique',
+        to_task_id: 'onsite',
+        kind: 'cycle',
+        break_condition: 'critique_pass',
+      },
+    ];
+    const tasks = [queue, onsite, redeploy, critique];
+    const run = newGraphOrchestrationRun('queue', 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationUnmetDependencies(onsite, tasks, edges, run)).toHaveLength(0);
+    expect(isOrchestrationDispatchCandidate(onsite, tasks, edges, run)).toBe(true);
+  });
+
   it('does not block forward dispatch on critique return-path cycle edges', () => {
     const work = task({ task_id: 'work', title: 'Work', initial_prompt: 'go', order: 1 });
     const critique = task({

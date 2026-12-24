@@ -7,10 +7,11 @@ export function collectUpstreamTaskIds(
   task: ProjectTask,
   all: ProjectTask[],
   edges?: TaskGraphEdge[],
+  options?: { excludeCycle?: boolean },
 ): string[] {
   const byId = new Map(all.map((t) => [t.task_id, t]));
   if (edges?.length) {
-    const fromGraph = prerequisiteTaskIds(task.task_id, edges);
+    const fromGraph = prerequisiteTaskIds(task.task_id, edges, options);
     return fromGraph.filter((id) => byId.has(id));
   }
   const upstream = new Set<string>();
