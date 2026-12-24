@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { applyTaskBriefDefaults } from './task-lifecycle';
 import { agentCreateEditorDirty, agentEditorDirty, projectEditorDirty, taskEditorDirty } from './editor-dirty';
+import { mergeTaskBriefWithDefaults } from './task-brief';
 import { defaultOptionValues } from './agent-types';
 import { emptyTaskBrief } from './task-brief';
 import type { Project, ProjectAgent, ProjectTask } from './models';
@@ -118,6 +120,29 @@ describe('taskEditorDirty', () => {
       dependencies: [],
       sibling_dependencies: [],
     }, task)).toBe(true);
+  });
+
+  it('is clean when editor brief matches persisted brief after bind merge', () => {
+    const task = { ...baseTask(), brief: brief() };
+    const formBrief = mergeTaskBriefWithDefaults(
+      task.brief,
+      applyTaskBriefDefaults({
+        title: task.title,
+        initialPrompt: task.initial_prompt ?? '',
+        dar: task.dar ?? '',
+        outputType: task.output_type,
+      }, {}),
+    );
+    const saved = { ...task, brief: formBrief };
+    expect(taskEditorDirty({
+      title: saved.title,
+      brief: formBrief,
+      initial_prompt: saved.initial_prompt ?? '',
+      output_type: saved.output_type,
+      editor_kind: 'code',
+      dependencies: [...saved.dependencies],
+      sibling_dependencies: [...(saved.sibling_dependencies ?? [])],
+    }, saved)).toBe(false);
   });
 
   it('detects workflow kind changes when output_type stays research', () => {
