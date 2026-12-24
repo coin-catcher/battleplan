@@ -2146,7 +2146,10 @@ export class BattleplanStore {
     });
   }
 
-  async updateProjectTaskGraph(edges: import('../core/task-graph').TaskGraphEdge[]): Promise<void> {
+  async updateProjectTaskGraph(
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) {
       logGraphTabTrace('store', 'update_project_task_graph:skipped', { reason: 'no_project_id' });
@@ -2159,7 +2162,7 @@ export class BattleplanStore {
     });
     await this.run(async () => {
       try {
-        const tasks = await this.api.updateProjectTaskGraph(projectId, edges);
+        const tasks = await this.api.updateProjectTaskGraph(projectId, edges, options);
         logGraphTabTrace('store', 'update_project_task_graph:engine_returned', {
           project_id: projectId,
           task_count: tasks.length,

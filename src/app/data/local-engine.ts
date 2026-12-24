@@ -968,7 +968,11 @@ export class LocalEngine {
     return project;
   }
 
-  async updateProjectTaskGraph(projectId: string, edges: import('../core/task-graph').TaskGraphEdge[]): Promise<ProjectTask[]> {
+  async updateProjectTaskGraph(
+    projectId: string,
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<ProjectTask[]> {
     logGraphTabTrace('engine', 'update_project_task_graph:start', {
       project_id: projectId,
       proposed: summarizeTaskGraphEdges(edges),
@@ -982,10 +986,10 @@ export class LocalEngine {
       });
       const taskIds = new Set(tasks.map((task) => task.task_id));
       const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
-      validateTaskGraphEdges(filtered, taskIds);
+      validateTaskGraphEdges(filtered, taskIds, options);
       const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
       project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
-      validateTaskGraphEdges(project.task_graph_edges, taskIds);
+      validateTaskGraphEdges(project.task_graph_edges, taskIds, options);
       logGraphTabTrace('engine', 'update_project_task_graph:normalized', {
         project_id: projectId,
         filtered: summarizeTaskGraphEdges(filtered),

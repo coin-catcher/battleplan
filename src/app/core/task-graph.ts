@@ -280,7 +280,43 @@ export function taskGraphValidationIssues(edges: TaskGraphEdge[], taskIds: Set<s
   }
 }
 
-export function validateTaskGraphEdges(edges: TaskGraphEdge[], taskIds: Set<string>): void {
+export const ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE =
+  'Accidental dependency cycle (tree/ordering/fork/join only). Remove or retime edges so the graph is acyclic, or model rework as kind "cycle" with break_condition.';
+
+export interface AccidentalDependencyCycleReport {
+  /** Closed walk of task ids along the cycle (first and last id match). */
+  task_ids: string[];
+  edges: TaskGraphEdge[];
+}
+
+export function accidentalDependencyCycles(edges: TaskGraphEdge[]): AccidentalDependencyCycleReport[] {
+  const reports: AccidentalDependencyCycleReport[] = [];
+  for (const cycleEdges of directedCycleEdgeSets(edges)) {
+    if (cycleEdges.some((edge) => edge.kind === 'cycle')) continue;
+    if (!cycleEdges.length) continue;
+    const task_ids: string[] = [cycleEdges[0]!.from_task_id];
+    for (const edge of cycleEdges) task_ids.push(edge.to_task_id);
+    reports.push({ task_ids, edges: cycleEdges });
+  }
+  return reports;
+}
+
+export function accidentalDependencyCycleTitleLines(
+  cycles: AccidentalDependencyCycleReport[],
+  tasks: ProjectTask[],
+): string[] {
+  const byId = new Map(tasks.map((task) => [task.task_id, task.title]));
+  return cycles.map((cycle, index) => {
+    const labels = cycle.task_ids.map((id) => byId.get(id)?.trim() || `Untitled task (${id.slice(0, 8)}…)`);
+    return `Cycle ${index + 1}: ${labels.join(' → ')}`;
+  });
+}
+
+export function validateTaskGraphEdges(
+  edges: TaskGraphEdge[],
+  taskIds: Set<string>,
+  options?: { allowAccidentalDependencyCycles?: boolean },
+): void {
   for (const edge of edges) {
     if (!taskIds.has(edge.from_task_id) || !taskIds.has(edge.to_task_id)) {
       throw new Error('Graph edge references an unknown task.');
@@ -296,9 +332,8 @@ export function validateTaskGraphEdges(edges: TaskGraphEdge[], taskIds: Set<stri
   for (const cycleEdges of cycles) {
     const loopEdges = cycleEdges.filter((edge) => edge.kind === 'cycle');
     if (loopEdges.length === 0) {
-      throw new Error(
-        'Accidental dependency cycle (tree/ordering/fork/join only). Remove or retime edges so the graph is acyclic, or model rework as kind "cycle" with break_condition.',
-      );
+      if (options?.allowAccidentalDependencyCycles) continue;
+      throw new Error(ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE);
     }
     for (const edge of loopEdges) {
       if (!edge.break_condition?.trim()) {
