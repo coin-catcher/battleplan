@@ -112,6 +112,10 @@ import {
   edgeKey,
   incomingEdges,
   outgoingEdges,
+  accidentalDependencyCycleTitleLines,
+  accidentalDependencyCycles,
+  ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE,
+  taskGraphValidationOptionsForProject,
   replaceTaskTreeParent,
   taskEdgeKindLabel,
   taskGraphEdgesBeforeMutation,
@@ -314,7 +318,12 @@ export class AppComponent implements OnInit {
   readonly graphRecoverySession = computed(() => this.store.project()?.graph_recovery_session);
   readonly graphRecoveryModalOpen = computed(() => Boolean(this.graphRecoverySession()?.pending));
   readonly graphRecoveryStartModalOpen = signal(false);
+  readonly graphCycleWarning = signal<{
+    edges: TaskGraphEdge[];
+    cycleLines: string[];
+  } | null>(null);
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
+  readonly ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE = ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE;
   private taskLinkSyncKey = '';
 
   readonly kanbanScopeOptions = computed(() => listKanbanScopeOptions(this.store.tasks()));
@@ -3333,29 +3342,72 @@ export class AppComponent implements OnInit {
     return this.store.tasks().filter((task) => roots.has(task.task_id));
   }
 
-  private async persistTaskGraphEdges(edges: TaskGraphEdge[]): Promise<boolean> {
-    const project = this.store.project();
+  private async persistTaskGraphEdges(
+    edges: TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<boolean> {
     const tasks = this.store.tasks();
     const focus = this.store.selectedTask()?.task_id;
-    this.logGraphUi('persist:start', { proposed: summarizeTaskGraphEdges(edges) }, focus);
+    const project = this.store.project();
+    const validateOptions = {
+      ...taskGraphValidationOptionsForProject(project),
+      ...options,
+      allowAccidentalDependencyCycles:
+        Boolean(options?.allowAccidentalDependencyCycles)
+        || Boolean(project?.task_graph_allow_accidental_cycles),
+    };
+    this.logGraphUi('persist:start', {
+      proposed: summarizeTaskGraphEdges(edges),
+      allowAccidentalDependencyCycles: validateOptions.allowAccidentalDependencyCycles ?? false,
+      project_allows_accidental_cycles: Boolean(project?.task_graph_allow_accidental_cycles),
+    }, focus);
     try {
-      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
+      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)), validateOptions);
     } catch (error) {
-      this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
+      const message = error instanceof Error ? error.message : 'Invalid graph edge.';
+      const cycles = accidentalDependencyCycles(edges);
+      if (!validateOptions.allowAccidentalDependencyCycles && cycles.length > 0 && message.includes('Accidental dependency cycle')) {
+        const cycleLines = accidentalDependencyCycleTitleLines(cycles, tasks);
+        this.graphCycleWarning.set({ edges, cycleLines });
+        logGraphTabTrace('ui', 'persist:cycle_warning', {
+          cycle_lines: cycleLines,
+          cycle_count: cycles.length,
+          proposed: summarizeTaskGraphEdges(edges),
+        });
+        return false;
+      }
+      this.store.error.set(message);
       logGraphTabError('ui', 'persist:validate_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
       return false;
     }
     try {
-      await this.store.updateProjectTaskGraph(edges);
+      await this.store.updateProjectTaskGraph(edges, validateOptions);
     } catch (error) {
       logGraphTabError('ui', 'persist:store_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
       throw error;
     }
+    this.graphCycleWarning.set(null);
     this.logGraphUi('persist:done', {
       store_task_graph_edges: summarizeTaskGraphEdges(this.store.project()?.task_graph_edges ?? []),
       ui_task_graph_edges: summarizeTaskGraphEdges(this.store.taskGraphEdges()),
     }, focus);
     return true;
+  }
+
+  dismissGraphCycleWarning(): void {
+    this.graphCycleWarning.set(null);
+    logGraphTabTrace('ui', 'persist:cycle_warning_dismissed');
+  }
+
+  confirmGraphCycleWarningOverride(): void {
+    const pending = this.graphCycleWarning();
+    if (!pending) return;
+    this.graphCycleWarning.set(null);
+    logGraphTabTrace('ui', 'persist:cycle_warning_confirmed', {
+      cycle_lines: pending.cycleLines,
+      proposed: summarizeTaskGraphEdges(pending.edges),
+    });
+    void this.persistTaskGraphEdges(pending.edges, { allowAccidentalDependencyCycles: true });
   }
 
   async setHierarchyParent(taskId: string): Promise<void> {

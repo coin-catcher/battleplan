@@ -197,8 +197,12 @@ export class BattleplanApi {
     return this.engine.deleteTask(projectId, taskId);
   }
 
-  updateProjectTaskGraph(projectId: string, edges: import('../core/task-graph').TaskGraphEdge[]): Promise<ProjectTask[]> {
-    return this.engine.updateProjectTaskGraph(projectId, edges);
+  updateProjectTaskGraph(
+    projectId: string,
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<ProjectTask[]> {
+    return this.engine.updateProjectTaskGraph(projectId, edges, options);
   }
 
   resolveGraphRecovery(

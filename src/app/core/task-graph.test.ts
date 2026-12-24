@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectTask } from './models';
 import {
+  accidentalDependencyCycleTitleLines,
+  accidentalDependencyCycles,
   canonicalTaskGraphEdges,
+  taskGraphValidationIssues,
+  taskGraphValidationOptionsForProject,
   replaceTaskTreeParent,
   ensureCritiqueBackEdges,
   wouldTreeParentCreateCycle,
@@ -197,6 +201,34 @@ describe('task-graph', () => {
     const next = replaceTaskTreeParent(base, 't', 'b');
     expect(next.some((edge) => edge.from_task_id === 'b' && edge.to_task_id === 't')).toBe(true);
     expect(next.some((edge) => edge.from_task_id === 'a' && edge.to_task_id === 't')).toBe(false);
+  });
+
+  it('accidentalDependencyCycles lists task titles for warnings', () => {
+    const edges = [
+      { edge_id: 'tree:a->b', from_task_id: 'a', to_task_id: 'b', kind: 'tree' as const },
+      { edge_id: 'tree:b->c', from_task_id: 'b', to_task_id: 'c', kind: 'tree' as const },
+      { edge_id: 'tree:c->a', from_task_id: 'c', to_task_id: 'a', kind: 'tree' as const },
+    ];
+    const cycles = accidentalDependencyCycles(edges);
+    expect(cycles).toHaveLength(1);
+    const lines = accidentalDependencyCycleTitleLines(cycles, [
+      task('a', { title: 'Alpha' }),
+      task('b', { title: 'Beta' }),
+      task('c', { title: 'Gamma' }),
+    ]);
+    expect(lines[0]).toContain('Alpha');
+    expect(lines[0]).toContain('Beta');
+    expect(lines[0]).toContain('Gamma');
+    const ids = new Set(['a', 'b', 'c']);
+    expect(() => validateTaskGraphEdges(edges, ids)).toThrow(/Accidental dependency cycle/i);
+    expect(() => validateTaskGraphEdges(edges, ids, { allowAccidentalDependencyCycles: true })).not.toThrow();
+    expect(taskGraphValidationIssues(edges, ids)).toHaveLength(1);
+    expect(taskGraphValidationIssues(edges, ids, { allowAccidentalDependencyCycles: true })).toHaveLength(0);
+    expect(
+      taskGraphValidationIssues(edges, ids, taskGraphValidationOptionsForProject({
+        task_graph_allow_accidental_cycles: true,
+      } as Project)),
+    ).toHaveLength(0);
   });
 
   it('wouldTreeParentCreateCycle detects descendant parent', () => {

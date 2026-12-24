@@ -96,6 +96,8 @@ export interface Project {
   task_graph_edges?: import('./task-graph').TaskGraphEdge[];
   /** Set when stored edges fail validation; project still loads for mindmap recovery. */
   task_graph_validation_issue?: string;
+  /** User approved saving despite accidental dependency cycles (Graph tab); skips recovery re-entry. */
+  task_graph_allow_accidental_cycles?: boolean;
   /** Step-by-step graph recovery; mindmap shows tasks first, then confirmed edges only. */
   graph_recovery_session?: import('./task-graph-interactive-recovery').GraphRecoverySession;
   /** Tasks kept on disk but intentionally omitted from the validated task graph. */
