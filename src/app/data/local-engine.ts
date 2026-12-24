@@ -2572,7 +2572,9 @@ export class LocalEngine {
       await this.assertDependenciesDone(task);
       const projectTasks = await this.listTasks(task.project_id);
       const graphEdges = graphEdgesForRun(project, projectTasks);
-      const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
+      const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges, {
+        excludeCycle: orchActive,
+      });
       if (upstreamIds.length) {
         await this.repo.stageUpstreamInputsForTask(
           task.project_id,
@@ -2642,7 +2644,10 @@ export class LocalEngine {
     await this.assertDependenciesDone(task);
     const projectTasks = await this.listTasks(task.project_id);
     const graphEdges = graphEdgesForRun(project, projectTasks);
-    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
+    const orchestrationRunning = project.graph_orchestration?.status === 'running';
+    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges, {
+      excludeCycle: orchestrationRunning,
+    });
     if (upstreamIds.length) {
       await this.repo.stageUpstreamInputsForTask(
         task.project_id,
@@ -4306,8 +4311,13 @@ export class LocalEngine {
     const project = await this.requireProject(task.project_id);
     const tasks = await this.repo.listTasks(task.project_id);
     const edges = ensureProjectTaskGraph(project, tasks);
-    if (!prerequisitesMet(task, tasks, edges, { includeTree: false })) {
-      throw new Error('Task graph prerequisites are not satisfied (ordering/fork/join/cycle upstream tasks must be DONE, or cycle break must apply).');
+    const orchestrationRunning = project.graph_orchestration?.status === 'running';
+    if (!prerequisitesMet(task, tasks, edges, { includeTree: false, excludeCycle: orchestrationRunning })) {
+      throw new Error(
+        orchestrationRunning
+          ? 'Task graph prerequisites are not satisfied (ordering/fork/join upstream tasks must be DONE).'
+          : 'Task graph prerequisites are not satisfied (ordering/fork/join/cycle upstream tasks must be DONE, or cycle break must apply).',
+      );
     }
   }
 
