@@ -13,6 +13,7 @@ import {
   mnemosyneDefaultRelativePath,
   rebuildGraphEdgesFromLegacy,
   repairProjectTaskGraph,
+  prerequisitesMet,
   validateTaskGraphEdges,
 } from './task-graph';
 import type { Project } from './models';
@@ -238,5 +239,21 @@ describe('task-graph', () => {
     ];
     expect(wouldTreeParentCreateCycle(edges, 'g', 'p')).toBe(true);
     expect(wouldTreeParentCreateCycle(edges, 'p', 'g')).toBe(false);
+  });
+
+  it('prerequisitesMet can ignore incoming cycle edges for orchestration execute', () => {
+    const work = task('work');
+    const critique = task('critique', { status: 'TODO', node_kind: 'critique' });
+    const edges = [
+      {
+        edge_id: 'cycle:critique->work',
+        from_task_id: 'critique',
+        to_task_id: 'work',
+        kind: 'cycle' as const,
+        break_condition: 'pass',
+      },
+    ];
+    expect(prerequisitesMet(work, [work, critique], edges, { includeTree: false })).toBe(false);
+    expect(prerequisitesMet(work, [work, critique], edges, { includeTree: false, excludeCycle: true })).toBe(true);
   });
 });

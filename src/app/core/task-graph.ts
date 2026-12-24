@@ -239,8 +239,16 @@ export function taskEdgeKindLabel(kind: TaskEdgeKind): string {
   }
 }
 
-export function prerequisiteTaskIds(taskId: string, edges: TaskGraphEdge[]): string[] {
-  return [...new Set(incomingEdges(taskId, edges).map((edge) => edge.from_task_id))];
+export function prerequisiteTaskIds(
+  taskId: string,
+  edges: TaskGraphEdge[],
+  options?: { excludeCycle?: boolean },
+): string[] {
+  return [...new Set(
+    incomingEdges(taskId, edges)
+      .filter((edge) => !options?.excludeCycle || edge.kind !== 'cycle')
+      .map((edge) => edge.from_task_id),
+  )];
 }
 
 export function edgeBlocksExecution(from: ProjectTask, edge: TaskGraphEdge): boolean {
@@ -257,12 +265,14 @@ export function prerequisitesMet(
   task: ProjectTask,
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
-  options?: { includeTree?: boolean },
+  options?: { includeTree?: boolean; excludeCycle?: boolean },
 ): boolean {
   const includeTree = options?.includeTree !== false;
+  const excludeCycle = options?.excludeCycle === true;
   const byId = new Map(tasks.map((item) => [item.task_id, item]));
   for (const edge of incomingEdges(task.task_id, edges)) {
     if (!includeTree && edge.kind === 'tree') continue;
+    if (excludeCycle && edge.kind === 'cycle') continue;
     const from = byId.get(edge.from_task_id);
     if (!from) continue;
     if (edgeBlocksExecution(from, edge)) return false;
