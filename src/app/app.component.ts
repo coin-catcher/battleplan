@@ -64,7 +64,6 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
-import { withRecoveryMapPositions } from './core/graph-recovery-placement';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
 import {
   clampMindmapZoom,
@@ -180,15 +179,12 @@ export class AppComponent implements OnInit {
     const revealed = session?.active && session.mode === 'staged'
       ? new Set(session.revealed_task_ids ?? [])
       : null;
-    let tasks = this.store.tasks()
+    const tasks = this.store.tasks()
       .filter((task) => !revealed || revealed.has(task.task_id))
       .map((task) => {
         const pin = pins[task.task_id];
         return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
       });
-    if (project && revealed) {
-      tasks = withRecoveryMapPositions(project, tasks, revealed);
-    }
     const projectDrag = pins['project'];
     const projectPin = projectDrag
       ?? (project && Number.isFinite(project.map_x) && Number.isFinite(project.map_y)
@@ -1789,10 +1785,12 @@ export class AppComponent implements OnInit {
       this.mapDraggingNodeId.set(null);
       const pins = this.dragPins();
       if (dragged) {
-        for (const id of dragIds) {
-          const pin = pins[id];
-          if (pin) void this.store.placeNode(id, pin.x, pin.y);
-        }
+        void (async () => {
+          for (const id of dragIds) {
+            const pin = pins[id];
+            if (pin) await this.store.placeNode(id, pin.x, pin.y);
+          }
+        })();
       } else {
         this.selectMapNode(node);
       }

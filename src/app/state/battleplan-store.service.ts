@@ -600,6 +600,7 @@ export class BattleplanStore {
         : undefined,
       project.status,
       project.task_graph_edges,
+      { applyCanvasFrame: true },
     );
     const projectNode = layout.nodes.find((node) => node.id === 'project');
     if (!projectNode) return false;

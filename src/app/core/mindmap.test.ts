@@ -40,7 +40,7 @@ function task(id: string, partial: Partial<ProjectTask> = {}, order = 0): Projec
 
 describe('mindmap', () => {
   it('uses a fixed half-viewport world canvas with the project centered', () => {
-    const layout = layoutMindmap('Plan', []);
+    const layout = layoutMindmap('Plan', [], undefined, undefined, undefined, { applyCanvasFrame: true });
     const span = mindmapCanvasWorldSpan();
     expect(layout.width).toBe(span);
     expect(layout.height).toBe(span);
@@ -253,6 +253,15 @@ describe('mindmap', () => {
     expect(mindmapNodeCenterFitsCanvas(far.x, far.y, size.width, size.height, span)).toBe(true);
     const corner = placeTaskOnMindmap(-10_000, span + 10_000, size, span);
     expect(mindmapNodeCenterFitsCanvas(corner.x, corner.y, size.width, size.height, span)).toBe(true);
+  });
+
+  it('preserves pinned map coordinates on layout without canvas reframing', () => {
+    const center = mindmapCanvasCenter();
+    const pinned = task('pinned', { map_x: 2100, map_y: 2200 });
+    const layout = layoutMindmap('Plan', [pinned], { x: center.x, y: center.y });
+    const node = layout.nodes.find((item) => item.id === 'pinned')!;
+    expect(node.x).toBe(2100);
+    expect(node.y).toBe(2200);
   });
 
   it('keeps every layout task node fully inside the canvas', () => {

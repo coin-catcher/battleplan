@@ -53,6 +53,11 @@ export interface MindmapLayout {
   edges: MindmapEdge[];
 }
 
+export interface MindmapLayoutOptions {
+  /** When true, rigidly center/scales the graph (one-time migration only — not for live layout). */
+  applyCanvasFrame?: boolean;
+}
+
 export const PROJECT_RADIUS = 68;
 export const TASK_WIDTH = 156;
 export const TASK_HEIGHT = 64;
@@ -378,6 +383,7 @@ export function layoutMindmap(
   projectPin?: { x: number; y: number },
   projectStatus?: TaskStatus,
   graphEdges?: TaskGraphEdge[],
+  options?: MindmapLayoutOptions,
 ): MindmapLayout {
   const byId = new Map(tasks.map((task) => [task.task_id, task]));
   const depth = depthByNormalLinks(tasks);
@@ -464,8 +470,10 @@ export function layoutMindmap(
   }
   separateUnpinned(nodes, tasks);
   clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
-  applyMindmapCanvasFrame(nodes, minCanvasSpan);
-  clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
+  if (options?.applyCanvasFrame) {
+    applyMindmapCanvasFrame(nodes, minCanvasSpan);
+    clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
+  }
 
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const project = nodeById.get('project');
