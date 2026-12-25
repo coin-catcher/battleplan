@@ -17,6 +17,11 @@ export const TASK_BRIEF_FIELDS = [
 
 export type TaskBriefField = (typeof TASK_BRIEF_FIELDS)[number];
 
+/** Git-synced branch config on task-brief.json (not part of brief release validation). */
+export interface TaskBriefGit {
+  working_branch?: string;
+}
+
 export interface TaskBrief {
   goal: string;
   scope: string;
@@ -27,6 +32,7 @@ export interface TaskBrief {
   forbidden: string;
   report: string;
   standing: string;
+  git?: TaskBriefGit;
 }
 
 export interface TaskBriefValidationIssue {
@@ -48,6 +54,14 @@ export function emptyTaskBrief(): TaskBrief {
   };
 }
 
+function normalizeTaskBriefGit(raw: unknown): TaskBriefGit | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const working = typeof record['working_branch'] === 'string' ? record['working_branch'].trim() : '';
+  if (!working) return undefined;
+  return { working_branch: working };
+}
+
 export function normalizeTaskBrief(raw: unknown): TaskBrief | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const record = raw as Record<string, unknown>;
@@ -61,6 +75,11 @@ export function normalizeTaskBrief(raw: unknown): TaskBrief | undefined {
     }
     brief[field] = value.trim();
     if (brief[field]) any = true;
+  }
+  const git = normalizeTaskBriefGit(record['git']);
+  if (git) {
+    brief.git = git;
+    any = true;
   }
   return any ? brief : undefined;
 }
@@ -169,11 +188,29 @@ export function buildDefaultTaskBrief(input: TaskBriefBuildInput): TaskBrief {
 }
 
 /** Fills missing brief fields from defaults; preserves user-edited non-empty values. */
+/** Stable compare for change messages (ignores empty vs missing git). */
+export function taskBriefsEqual(left: TaskBrief | undefined, right: TaskBrief | undefined): boolean {
+  const normalize = (brief: TaskBrief | undefined): TaskBrief => {
+    const base = emptyTaskBrief();
+    if (!brief) return base;
+    for (const field of TASK_BRIEF_FIELDS) {
+      base[field] = brief[field]?.trim() ?? '';
+    }
+    const branch = brief.git?.working_branch?.trim();
+    if (branch) base.git = { working_branch: branch };
+    return base;
+  };
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
 export function mergeTaskBriefWithDefaults(existing: TaskBrief | undefined, defaults: TaskBrief): TaskBrief {
   const base = emptyTaskBrief();
   for (const field of TASK_BRIEF_FIELDS) {
     const saved = existing?.[field]?.trim();
     base[field] = saved || defaults[field];
+  }
+  if (existing?.git?.working_branch?.trim()) {
+    base.git = { working_branch: existing.git.working_branch.trim() };
   }
   return base;
 }

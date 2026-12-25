@@ -36,6 +36,12 @@
 | Focus switch | Task cache + `coalesceCachedTaskStatus` keeps DOING on mindmap while background poll active. |
 | **AgentService coordinator** (grill 2026-11-14) | Global async coordinator: `registerPendingReply` on Send/Execute/Approve only; `pendingReply` set; `taskNeedsAgentSessionWatch` + cached messages in `syncTaskWatches`; broadcast via bridge `onTaskConversation` (persists task + cache / mindmap). Optional `observeTask` for focused live transcript. |
 
+### Cursor Cloud agent sync (grill 2026-12-13)
+
+**Symptoms:** “Waiting for Cursor…” forever; first grilling message only; premature DOING→REVIEW.
+
+**Audit:** `cursor-cloud-agent-audit.md` — REST v1 via `BrowserCursor`; fixes for in-flight stream import + terminal-reply heuristics on branch.
+
 ### Manual task status latency (grill 2026-11-14)
 
 **Goal:** Status dropdown → save + mindmap color + history line in **≤1s**.

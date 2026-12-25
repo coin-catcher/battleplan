@@ -67,10 +67,18 @@ export class BattleplanApi {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    project_working_branch?: string;
+    release_post_merge_prompt?: string;
+    prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
     return this.engine.updateProject(projectId, patch);
+  }
+
+  setProjectCursorPlanMode(projectId: string, usePlanMode: boolean): Promise<Project> {
+    return this.engine.setProjectCursorPlanMode(projectId, usePlanMode);
   }
 
   transitionProject(projectId: string, status: TaskStatus, manual: boolean): Promise<Project> {
@@ -113,6 +121,37 @@ export class BattleplanApi {
     return this.engine.createTask(projectId, input);
   }
 
+  importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.importTaskGraphsFromGitMirror(projectId);
+  }
+
+  pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    return this.engine.pullTaskGraphsFromSourceBranch(projectId);
+  }
+
+  projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
+    return this.engine.projectNeedsTaskGraphsFormatUpgrade(projectId);
+  }
+
+  confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    return this.engine.confirmTaskGraphsFormatUpgrade(projectId);
+  }
+
+  syncTaskGraphsToGitMirror(projectId: string): Promise<void> {
+    return this.engine.syncTaskGraphsToGitMirror(projectId);
+  }
+
+  applyGraphDeltaProposal(projectId: string, proposal: import('../core/graph-delta').GraphDeltaProposal): Promise<ProjectTask[]> {
+    return this.engine.applyGraphDeltaProposal(projectId, proposal);
+  }
+
+  applyTaskGraphsDocument(
+    projectId: string,
+    document: import('../core/task-graphs-document').TaskGraphsDocument,
+  ): Promise<ProjectTask[]> {
+    return this.engine.applyTaskGraphsDocument(projectId, document);
+  }
+
   updateTask(projectId: string, taskId: string, patch: Record<string, unknown>): Promise<ProjectTask> {
     return this.engine.updateTask(projectId, taskId, {
       title: typeof patch['title'] === 'string' ? patch['title'] : undefined,
@@ -143,15 +182,27 @@ export class BattleplanApi {
       regenerate_brief: patch['regenerate_brief'] === true ? true : undefined,
       node_kind: patch['node_kind'] as import('../core/task-node-kind').TaskNodeKind | undefined,
       lifecycle_phase: patch['lifecycle_phase'] as import('../core/models').LifecyclePhase | undefined,
+      cursor_chat_link: typeof patch['cursor_chat_link'] === 'string' ? patch['cursor_chat_link'] : undefined,
+      cursor_use_plan_mode: typeof patch['cursor_use_plan_mode'] === 'boolean'
+        ? patch['cursor_use_plan_mode']
+        : undefined,
     });
+  }
+
+  setTaskCursorPlanMode(taskId: string, usePlanMode: boolean): Promise<ProjectTask> {
+    return this.engine.setTaskCursorPlanMode(taskId, usePlanMode);
   }
 
   deleteTask(projectId: string, taskId: string): Promise<void> {
     return this.engine.deleteTask(projectId, taskId);
   }
 
-  updateProjectTaskGraph(projectId: string, edges: import('../core/task-graph').TaskGraphEdge[]): Promise<ProjectTask[]> {
-    return this.engine.updateProjectTaskGraph(projectId, edges);
+  updateProjectTaskGraph(
+    projectId: string,
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<ProjectTask[]> {
+    return this.engine.updateProjectTaskGraph(projectId, edges, options);
   }
 
   resolveGraphRecovery(
@@ -161,8 +212,11 @@ export class BattleplanApi {
     return this.engine.resolveGraphRecovery(projectId, resolution);
   }
 
-  forceStartGraphRecovery(projectId: string): Promise<Project> {
-    return this.engine.forceStartGraphRecovery(projectId);
+  forceStartGraphRecovery(
+    projectId: string,
+    options?: { source?: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource },
+  ): Promise<Project> {
+    return this.engine.forceStartGraphRecovery(projectId, options);
   }
 
   tickGraphRecovery(projectId: string): Promise<Project> {
@@ -197,6 +251,10 @@ export class BattleplanApi {
     return this.engine.listProjectMessages(projectId, options);
   }
 
+  getProjectContext(projectId: string): Promise<import('../core/project-context').ProjectContextBundle> {
+    return this.engine.getProjectContext(projectId);
+  }
+
   listPendingChanges(projectId: string): Promise<PendingChange[]> {
     return this.engine.listPendingChanges(projectId);
   }
@@ -213,6 +271,14 @@ export class BattleplanApi {
     return this.engine.savePendingChanges(projectId, changes);
   }
 
+  recomputePendingChanges(projectId: string, context?: {
+    tasks: ProjectTask[];
+    codeOutputs: Record<string, TaskCodeOutput | null>;
+    researchOutputs: Record<string, TaskResearchOutput | null>;
+  }): Promise<PendingChange[]> {
+    return this.engine.recomputePendingChanges(projectId, context);
+  }
+
   syncPendingChanges(projectId: string, input: {
     tasks: ProjectTask[];
     codeOutputs: Record<string, TaskCodeOutput | null>;
@@ -222,8 +288,12 @@ export class BattleplanApi {
     return this.engine.syncPendingChanges(projectId, input);
   }
 
-  sendProjectMessage(projectId: string, message: string): Promise<ChatMessage> {
-    return this.engine.sendProjectMessage(projectId, message);
+  sendProjectMessage(
+    projectId: string,
+    message: string,
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<ChatMessage> {
+    return this.engine.sendProjectMessage(projectId, message, options);
   }
 
   generateTasks(projectId: string): Promise<ChatMessage> {
@@ -268,12 +338,17 @@ export class BattleplanApi {
     task: ProjectTask;
     artifacts: ConversationPage['artifacts'];
     latestAgentRun?: AgentRunTextSource;
+    cursorUsePlanMode?: boolean;
   }> {
     return this.engine.listTaskMessages(taskId, options);
   }
 
-  sendTaskMessage(taskId: string, message: string): Promise<ChatMessage> {
-    return this.engine.sendTaskMessage(taskId, message);
+  sendTaskMessage(
+    taskId: string,
+    message: string,
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<ChatMessage> {
+    return this.engine.sendTaskMessage(taskId, message, options);
   }
 
   executeTask(taskId: string): Promise<ChatMessage> {
@@ -313,6 +388,22 @@ export class BattleplanApi {
 
   reconcileGraphOrchestration(projectId: string): Promise<Project> {
     return this.engine.reconcileGraphOrchestration(projectId);
+  }
+
+  forceAdvanceOrchestrationTask(projectId: string, taskId?: string): Promise<Project> {
+    return this.engine.forceAdvanceOrchestrationTask(projectId, taskId);
+  }
+
+  approveOrchestrationCrossGraphPrerequisite(projectId: string, fromTaskId: string): Promise<Project> {
+    return this.engine.approveOrchestrationCrossGraphPrerequisite(projectId, fromTaskId);
+  }
+
+  getGraphOrchestrationTraceText(projectId: string): string {
+    return this.engine.getGraphOrchestrationTraceText(projectId);
+  }
+
+  clearGraphOrchestrationTrace(projectId: string): void {
+    this.engine.clearGraphOrchestrationTrace(projectId);
   }
 
   relocateMindmapLink(
@@ -374,6 +465,10 @@ export class BattleplanApi {
 
   saveProjectUiState(projectId: string, state: ProjectWorkspaceUiState): Promise<void> {
     return this.repository.saveProjectUiState(projectId, state);
+  }
+
+  agentHasQueuedCursorRuns(agentId: string): boolean {
+    return this.engine.agentHasQueuedCursorRuns(agentId);
   }
 }
 

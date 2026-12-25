@@ -5,6 +5,9 @@ export const AGENT_RESPONSE_PLACEHOLDER =
 /** Agent includes this exact token when grilling is unnecessary (Battleplan may auto-approve). */
 export const NO_HUMAN_REVIEW_NEEDED_SENTINEL = 'NO_HUMAN_REVIEW_NEEDED';
 
+/** Common agent typo; treated the same as {@link NO_HUMAN_REVIEW_NEEDED_SENTINEL}. */
+export const NO_HUMAN_REVIEW_REQUIRED_ALIAS = 'NO_HUMAN_REVIEW_REQUIRED';
+
 /** Appended to new task agent instructions (Cursor launch). */
 export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = [
   'For any grilling questions that are part of the response, explain the decision that is being requested',
@@ -13,8 +16,16 @@ export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = [
   `then respond with ${NO_HUMAN_REVIEW_NEEDED_SENTINEL} (exact token) on its own line at the end of your message.`,
 ].join(' ');
 
+export function mergeAgentTurnText(content: string, run?: AgentRunTextSource): string {
+  const parts = [run?.result?.trim(), content.trim()].filter(Boolean);
+  return parts.join('\n');
+}
+
 export function agentDeclaresNoHumanReviewNeeded(content: string): boolean {
-  return content.includes(NO_HUMAN_REVIEW_NEEDED_SENTINEL);
+  const text = content.trim();
+  if (!text) return false;
+  return text.includes(NO_HUMAN_REVIEW_NEEDED_SENTINEL)
+    || text.includes(NO_HUMAN_REVIEW_REQUIRED_ALIAS);
 }
 
 /** User message for orchestration re-execute (continues existing agent chat). */
@@ -45,6 +56,7 @@ export interface AgentRunTextSource {
   result?: string;
   status?: string;
   git?: { branches?: unknown[] };
+  mode?: 'agent' | 'plan';
 }
 
 const TERMINAL_AGENT_RUN_STATUSES = new Set([
@@ -60,6 +72,48 @@ const TERMINAL_AGENT_RUN_STATUSES = new Set([
 export function isTerminalAgentRunStatus(status?: string): boolean {
   const normalized = (status ?? '').trim().toUpperCase();
   return Boolean(normalized && TERMINAL_AGENT_RUN_STATUSES.has(normalized));
+}
+
+/** Agent is asking the human to choose (grilling); not a workflow-complete turn. */
+export function looksLikeGrillingAwaitingHuman(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (agentDeclaresNoHumanReviewNeeded(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  const grillingHints = [
+    'decisions we need',
+    'need to make first',
+    'which option',
+    'which of these',
+    'please choose',
+    'pick one',
+    'your preference',
+    'clarif',
+    'before i proceed',
+    'before we proceed',
+    'open questions',
+  ];
+  const hasHint = grillingHints.some((hint) => lower.includes(hint));
+  const hasQuestion = trimmed.includes('?');
+  if (hasHint && hasQuestion) return true;
+  if (hasHint && lower.length < 400) return true;
+  const questionCount = (trimmed.match(/\?/g) ?? []).length;
+  if (questionCount >= 2 && trimmed.length < 1200) return true;
+  return false;
+}
+
+/** Plan run finished but user has not approved Build / agent has not pushed a branch. */
+export function cursorPlanRunAwaitingBuild(content: string, run?: AgentRunTextSource): boolean {
+  const branches = run?.git?.branches;
+  if (Array.isArray(branches) && branches.length > 0) return false;
+  const merged = `${run?.result?.trim() ?? ''}\n${content.trim()}`.trim();
+  if (!merged) return false;
+  const planHeader = /(^|\n)#+\s*(plan|implementation\s+plan|proposed\s+plan)(\b|:)/im.test(merged);
+  const planArtifactCue = /artifacts\/plans\/|\.plan\.md(?:\b|$)|\/plans\//i.test(merged);
+  if (run?.mode === 'plan' && (planHeader || merged.length >= 120)) return true;
+  if (planHeader && merged.length >= 80) return true;
+  if (planArtifactCue && merged.length >= 80) return true;
+  return false;
 }
 
 function looksLikeInterimAcknowledgment(text: string): boolean {
@@ -106,15 +160,23 @@ export function isWorkflowTerminalAgentReply(content: string, run?: AgentRunText
   const result = run?.result?.trim() ?? '';
   const body = (result || content).trim();
 
-  const runStatus = (run?.status ?? '').trim().toUpperCase();
-  if (isTerminalAgentRunStatus(runStatus)) {
-    return true;
-  }
-
+  if (cursorPlanRunAwaitingBuild(content, run)) return false;
   if (looksLikeInterimAcknowledgment(body)) return false;
+  if (looksLikeGrillingAwaitingHuman(body)) return false;
+
   const branches = run?.git?.branches;
   if (Array.isArray(branches) && branches.length > 0) return true;
-  if (result && !looksLikeInterimAcknowledgment(result)) return true;
+  if (agentDeclaresNoHumanReviewNeeded(body)) return true;
+
+  if (isTerminalAgentRunStatus(run?.status)) {
+    if (result && !looksLikeInterimAcknowledgment(result) && !looksLikeGrillingAwaitingHuman(result)) {
+      return true;
+    }
+    if (body.length >= 160 && !looksLikeGrillingAwaitingHuman(body)) return true;
+    return false;
+  }
+
+  if (result && !looksLikeInterimAcknowledgment(result) && !looksLikeGrillingAwaitingHuman(result)) return true;
   if (body.length >= 160) return true;
   return body.length >= 40 && !looksLikeInterimAcknowledgment(body);
 }

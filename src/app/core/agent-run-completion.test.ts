@@ -22,6 +22,19 @@ describe('agentTurnMayCompleteWorkflow', () => {
     })).toBe(true);
   });
 
+  it('does not complete FINISHED plan-mode run awaiting Build approval', () => {
+    const planBody = '# Plan\n\n' + 'Step one. '.repeat(20);
+    expect(agentTurnMayCompleteWorkflow(planBody, {
+      status: 'FINISHED',
+      result: planBody,
+      mode: 'plan',
+    })).toBe(false);
+  });
+
+  it('does not complete FINISHED run that is only an interim acknowledgment', () => {
+    expect(agentTurnMayCompleteWorkflow('Got it.', { status: 'FINISHED', result: 'Got it.' })).toBe(false);
+  });
+
   it('does not complete FINISHED run while only placeholder text is synced', () => {
     expect(agentTurnMayCompleteWorkflow(AGENT_RESPONSE_PLACEHOLDER, { status: 'FINISHED' })).toBe(false);
   });

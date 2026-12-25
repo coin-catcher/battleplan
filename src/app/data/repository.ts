@@ -10,6 +10,7 @@ import type {
   TaskResearchOutput,
 } from '../core/models';
 import type { ProjectWorkspaceUiState } from '../core/project-ui-state';
+import type { TaskGraphsDocument } from '../core/task-graphs-document';
 
 export interface BattleplanRepository {
   saveProject(project: Project): Promise<void>;
@@ -25,8 +26,10 @@ export interface BattleplanRepository {
 
   getCodeOutput(taskId: string): Promise<TaskCodeOutput | null>;
   saveCodeOutput(output: TaskCodeOutput): Promise<void>;
+  clearCodeOutput(taskId: string): Promise<void>;
   getResearchOutput(taskId: string): Promise<TaskResearchOutput | null>;
   saveResearchOutput(output: TaskResearchOutput): Promise<void>;
+  clearResearchOutput(taskId: string): Promise<void>;
 
   listProjectMessages(projectId: string): Promise<ChatMessage[]>;
   listTaskMessages(taskId: string): Promise<ChatMessage[]>;
@@ -50,6 +53,10 @@ export interface BattleplanRepository {
   writeGitMirrorFile(projectId: string, gitRelativePath: string, content: string): Promise<void>;
   readGitMirrorFile(projectId: string, gitRelativePath: string): Promise<string | null>;
   ensureLocalWorkspaceLayout(): Promise<void>;
+
+  readTaskGraphsDocument(projectId: string): Promise<TaskGraphsDocument | null>;
+  writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void>;
+  taskGraphsFileExists(projectId: string): Promise<boolean>;
   stageUpstreamInputsForTask(
     projectId: string,
     taskId: string,

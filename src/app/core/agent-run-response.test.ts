@@ -6,6 +6,7 @@ import {
   isSubstantiveAgentResponse,
   isTerminalAgentRunStatus,
   isWorkflowTerminalAgentReply,
+  mergeAgentTurnText,
   NO_HUMAN_REVIEW_NEEDED_SENTINEL,
 } from './agent-run-response';
 
@@ -40,6 +41,18 @@ describe('agentDeclaresNoHumanReviewNeeded', () => {
     expect(agentDeclaresNoHumanReviewNeeded(`Summary.\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}`)).toBe(true);
     expect(agentDeclaresNoHumanReviewNeeded('Needs your input on scope.')).toBe(false);
   });
+
+  it('accepts NO_HUMAN_REVIEW_REQUIRED alias', () => {
+    expect(agentDeclaresNoHumanReviewNeeded('Done.\nNO_HUMAN_REVIEW_REQUIRED')).toBe(true);
+  });
+});
+
+describe('mergeAgentTurnText', () => {
+  it('combines run result and transcript', () => {
+    expect(mergeAgentTurnText('chat', { result: 'api' })).toBe('api\nchat');
+    expect(mergeAgentTurnText('', { result: `x\n${NO_HUMAN_REVIEW_NEEDED_SENTINEL}` }))
+      .toContain(NO_HUMAN_REVIEW_NEEDED_SENTINEL);
+  });
 });
 
 describe('isTerminalAgentRunStatus', () => {
@@ -63,8 +76,18 @@ describe('isWorkflowTerminalAgentReply', () => {
     expect(isWorkflowTerminalAgentReply('Done', { git: { branches: [{ branch: 'feat/x' }] } })).toBe(true);
   });
 
-  it('accepts any substantive reply when the run is terminal', () => {
+  it('accepts substantive completion when the run is terminal', () => {
     expect(isWorkflowTerminalAgentReply('Fixed the bug.', { status: 'FINISHED', result: 'Fixed the bug.' })).toBe(true);
-    expect(isWorkflowTerminalAgentReply('Short fix.', { status: 'FINISHED' })).toBe(true);
+    expect(isWorkflowTerminalAgentReply('Short fix.', { status: 'FINISHED', result: 'Short fix.' })).toBe(true);
+  });
+
+  it('rejects grilling prompts even when Cursor marks the run FINISHED', () => {
+    const grilling = 'There are multiple decisions we need to make first: should we use A or B?';
+    expect(isWorkflowTerminalAgentReply(grilling, { status: 'FINISHED', result: grilling })).toBe(false);
+  });
+
+  it('rejects multi-question clarifications without the no-review sentinel', () => {
+    const clarifying = 'Which region should I target? Should the doc live under docs/ or battleplan/?';
+    expect(isWorkflowTerminalAgentReply(clarifying, { status: 'FINISHED', result: clarifying })).toBe(false);
   });
 });

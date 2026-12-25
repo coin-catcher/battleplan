@@ -6,7 +6,7 @@ import { projectRepoSlug } from './pending-changes';
 import { assertBattleplanGitMirrorPath, normalizeGitMirrorRelativePath, repoFolderFromDraftPaths } from './git-mirror-path';
 import { normalizeTaskBrief, TASK_BRIEF_FIELDS, type TaskBrief, type TaskBriefField } from './task-brief';
 
-const DEFAULT_DEVELOP_BRANCH = 'develop';
+import { agentSyncBaseBranch } from './git-branch-policy';
 
 type GithubContentsEntry = {
   path?: string;
@@ -200,7 +200,7 @@ export async function resolveDiscoveryAgentBranch(input: {
   replyText?: string;
   branchHint?: string;
 }): Promise<string> {
-  const base = input.project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+  const base = agentSyncBaseBranch(input.project);
   const names = new Set<string>();
   const hint = input.branchHint?.trim();
   if (hint) names.add(hint);
@@ -209,14 +209,17 @@ export async function resolveDiscoveryAgentBranch(input: {
   const cursorBranch = input.replyText?.match(/\b(cursor\/[\w./-]+)/i)?.[1];
   if (cursorBranch) names.add(cursorBranch);
 
+  const agentIds = new Set<string>();
   const source = input.sourceTask;
-  if (source?.cursor_agent_id) {
+  if (source?.cursor_agent_id?.trim()) agentIds.add(source.cursor_agent_id.trim());
+  if (input.project.cursor_agent_id?.trim()) agentIds.add(input.project.cursor_agent_id.trim());
+  for (const agentId of agentIds) {
     try {
-      const runs = await input.cursor.listRuns(source.cursor_agent_id);
+      const runs = await input.cursor.listRuns(agentId);
       for (const summary of runs) {
         if (summary.status !== 'FINISHED' && summary.status !== 'STOPPED') continue;
         try {
-          const run = await input.cursor.getRun(source.cursor_agent_id, summary.id);
+          const run = await input.cursor.getRun(agentId, summary.id);
           for (const name of branchNamesFromRun(run)) names.add(name);
         } catch {
           continue;

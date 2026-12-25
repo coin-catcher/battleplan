@@ -12,7 +12,18 @@ import type {
   TaskStatus,
 } from './core/models';
 import { TASK_STATUSES } from './core/models';
+import {
+  currentWorkingBranchProject,
+  currentWorkingBranchTask,
+  sourceBranch,
+  targetBranch,
+} from './core/git-branch-policy';
 import { releaseSourceBranch, releaseTargetBranch } from './core/pending-changes';
+import {
+  displayReleasePostMergePrompt,
+  normalizeReleasePostMergePromptForSave,
+} from './core/release-version';
+import { updateInstallStepStatus as resolveUpdateInstallStepStatus } from './core/update-install-ui';
 import {
   fieldsFromTaskEditorKind,
   MINDMAP_CONNECT_TASK_KINDS,
@@ -39,6 +50,7 @@ import type { AgentOptionDefinition } from './core/agent-types';
 import { isAgentDraftId } from './core/agent-id';
 import { AgentStatsComponent } from './components/agent-stats/agent-stats.component';
 import { AgentConnectionService } from './data/agent-connection.service';
+import { buildChatTimeline, type ChatTimelineItem } from './core/chat-timeline';
 import { isMarkdownPath, prepareMarkdown } from './core/markdown';
 import { MINDMAP_THEMES, normalizeMindmapTheme, type MindmapThemeId } from './core/mindmap-theme';
 import { applyTheme, THEMES, type ThemeId } from './core/themes';
@@ -50,6 +62,9 @@ import {
   cardinalAnchor,
   CONNECT_ARROW_LENGTH_PX,
   layoutMindmap,
+  layoutMindmapOptionsForProject,
+  mindmapEdgeSvgAttributes,
+  resolvePersistedMindmapPin,
   mindmapNodesInWorldRect,
   normalizeWorldRect,
   offsetFromCardinal,
@@ -64,6 +79,9 @@ import {
   type WorldRect,
 } from './core/mindmap';
 import { graphEdgesForMindmap } from './core/task-ready';
+import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
+import { withRecoveryMapPositions } from './core/graph-recovery-placement';
+import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
 import {
   clampMindmapZoom,
@@ -94,20 +112,53 @@ import {
   edgeKey,
   incomingEdges,
   outgoingEdges,
+  accidentalDependencyCycleTitleLines,
+  accidentalDependencyCycles,
+  ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE,
+  taskGraphValidationOptionsForProject,
+  replaceTaskTreeParent,
   taskEdgeKindLabel,
+  taskGraphEdgesBeforeMutation,
   TASK_EDGE_KINDS,
   validateTaskGraphEdges,
+  wouldTreeParentCreateCycle,
   type TaskEdgeKind,
   type TaskGraphEdge,
 } from './core/task-graph';
-import { normalChildIds, normalParentIds } from './core/dependencies';
+import {
+  logGraphTabDisposition,
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphEdges,
+} from './core/task-graph-tab-debug';
+import { normalChildIds, normalParentIds, pickPrimaryParentId, rootTaskIds } from './core/dependencies';
 import { libraryAgentsForKind, taskResearchChatStarted } from './core/agent-bindings';
 import { BattleplanStore } from './state/battleplan-store.service';
 import { isDiscoveryRootTask as taskIsDiscoveryRoot } from './core/task-generate-eligibility';
+import {
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from './core/brainstorm-session';
+import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
+import {
+  PLAN_ARTIFACT_PATH_RE,
+  resolveAgentInteractionPrompt,
+  resolvePlanBuildEligibility,
+  type PlanBuildEligibility,
+} from './core/agent-interaction-prompt';
+import {
+  BATTLEPLAN_PROMPT_DEFINITIONS,
+  battleplanPromptFormFromProject,
+  normalizePromptOverridesForSave,
+  type BattleplanPromptId,
+} from './core/battleplan-prompt-config';
+import { battleplanProjectDir } from './core/battleplan-storage';
+import { graphDeltaOpCountsFromAssistant } from './core/graph-delta-stats';
+import { ExternalLinksClickDirective } from './core/external-link-click.directive';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, MarkdownComponent, AgentStatsComponent],
+  imports: [FormsModule, MarkdownComponent, AgentStatsComponent, ExternalLinksClickDirective],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
@@ -118,6 +169,7 @@ export class AppComponent implements OnInit {
   readonly preferences = inject(AppPreferences);
   readonly portability = inject(ProjectPortability);
   readonly desktop = isElectronApp();
+  readonly taskGraphsFormatUpgradeBody = TASK_GRAPHS_FORMAT_UPGRADE_BODY;
   readonly themes = THEMES;
   readonly mindmapThemes = MINDMAP_THEMES;
   private readonly zone = inject(NgZone);
@@ -179,23 +231,28 @@ export class AppComponent implements OnInit {
     const revealed = session?.active && session.mode === 'staged'
       ? new Set(session.revealed_task_ids ?? [])
       : null;
-    const tasks = this.store.tasks()
+    let tasks = this.store.tasks()
       .filter((task) => !revealed || revealed.has(task.task_id))
       .map((task) => {
         const pin = pins[task.task_id];
         return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
       });
+    const draggingMindmap = Boolean(this.mapDraggingNodeId()) || Object.keys(pins).length > 0;
+    if (project && revealed && !draggingMindmap) {
+      tasks = withRecoveryMapPositions(project, tasks, revealed);
+    }
     const projectDrag = pins['project'];
     const projectPin = projectDrag
-      ?? (project && Number.isFinite(project.map_x) && Number.isFinite(project.map_y)
-        ? { x: project.map_x as number, y: project.map_y as number }
-        : undefined);
+      ?? (project ? resolvePersistedMindmapPin(project.map_x, project.map_y) : undefined);
+    const layoutOptions = layoutMindmapOptionsForProject(project, tasks);
+    const useFramedCoordinates = shouldApplyFramedMindmapLayout(project, tasks, layoutOptions, draggingMindmap);
     return layoutMindmap(
       project?.title ?? 'Project',
       tasks,
       projectPin,
       project?.status,
       graphEdgesForMindmap(project ?? null, tasks),
+      { useFramedCoordinates },
     );
   });
 
@@ -208,6 +265,12 @@ export class AppComponent implements OnInit {
   readonly themeId = signal<ThemeId>('harbor');
   readonly paneWidth = signal(640);
   readonly updatePrompt = signal<{ version: string; notes: string } | null>(null);
+  readonly updateInstalling = signal(false);
+  readonly updateInstallPhase = signal<
+    'preparing' | 'downloading' | 'saving' | 'launching' | 'quitting' | null
+  >(null);
+  readonly updateInstallMessage = signal('');
+  readonly updateDownloadPercent = signal<number | null>(null);
   readonly unsavedPromptOpen = signal(false);
   readonly autoSaveEnabled = signal(false);
   private pendingNavigation: (() => Promise<void>) | null = null;
@@ -217,24 +280,33 @@ export class AppComponent implements OnInit {
   repoUrl = '';
   startingRef = 'main';
   projectRepo = '';
-  projectBranch = 'main';
+  projectBranch = 'develop';
+  projectTargetBranch = 'main';
+  projectWorkingBranch = '';
   projectGithubPat = '';
   projectDar = '';
+  releasePostMergePrompt = '';
   defaultResearchAgentId = '';
   defaultCodeAgentId = '';
   mindmapTheme: MindmapThemeId = 'dark';
   taskResearchAgentId = '';
   taskCodeAgentId = '';
+  taskCursorChatLink = '';
   chatDraft = '';
   taskTitle = '';
   taskInitialPrompt = '';
-  readonly taskPageTab = signal<'chat' | 'details' | 'graph'>('chat');
+  readonly taskPageTab = signal<'chat' | 'analyze' | 'details' | 'graph'>('chat');
+  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'>('chat');
+  readonly battleplanPromptDefinitions = BATTLEPLAN_PROMPT_DEFINITIONS;
+  battleplanPromptForm: Record<BattleplanPromptId, string> = battleplanPromptFormFromProject(null);
   taskBriefForm: TaskBrief = emptyTaskBrief();
   readonly taskBriefFields = TASK_BRIEF_FIELDS;
   readonly projectViewMode = signal<'mindmap' | 'kanban'>('mindmap');
   readonly kanbanScopeId = signal<KanbanScopeId>('main');
   private kanbanScopeProjectId = '';
   graphHierarchyChildId = '';
+  graphHierarchyParentId = '';
+  projectGraphAttachTaskId = '';
   graphOrderFromId = '';
   graphFlowFromId = '';
   graphFlowKind: TaskEdgeKind = 'fork';
@@ -245,7 +317,13 @@ export class AppComponent implements OnInit {
   readonly taskEdgeKinds = TASK_EDGE_KINDS;
   readonly graphRecoverySession = computed(() => this.store.project()?.graph_recovery_session);
   readonly graphRecoveryModalOpen = computed(() => Boolean(this.graphRecoverySession()?.pending));
+  readonly graphRecoveryStartModalOpen = signal(false);
+  readonly graphCycleWarning = signal<{
+    edges: TaskGraphEdge[];
+    cycleLines: string[];
+  } | null>(null);
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
+  readonly ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE = ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE;
   private taskLinkSyncKey = '';
 
   readonly kanbanScopeOptions = computed(() => listKanbanScopeOptions(this.store.tasks()));
@@ -255,6 +333,91 @@ export class AppComponent implements OnInit {
     if (!project) return [];
     return buildKanbanBoard(this.store.tasks(), project, this.store.agents(), this.kanbanScopeId());
   });
+
+  readonly agentInteractionPrompt = computed(() => {
+    const selection = this.store.selection();
+    const messages = this.store.messages();
+    const artifacts = this.store.artifacts();
+    if (selection.kind === 'subproject') {
+      const task = this.store.selectedTask();
+      if (!task?.subproject_id) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        projectId: task.subproject_id,
+        taskStatus: task.status,
+        latestAgentRun: this.store.chatLatestAgentRun(),
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
+      });
+    }
+    if (selection.kind === 'task') {
+      const task = this.store.selectedTask();
+      if (!task) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun: this.store.chatLatestAgentRun(),
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
+      });
+    }
+    if (selection.kind === 'project') {
+      const project = this.store.project();
+      if (!project) return null;
+      return resolveAgentInteractionPrompt({
+        messages,
+        artifacts,
+        latestAgentRun: this.store.chatLatestAgentRun(),
+        projectId: project.project_id,
+        taskStatus: project.status ?? 'REVIEW',
+        pendingCursorQuestions: this.store.chatPendingCursorDialog(),
+      });
+    }
+    return null;
+  });
+
+  readonly planBuildEligible = computed(() => {
+    const selection = this.store.selection();
+    const messages = this.store.messages();
+    const artifacts = this.store.artifacts();
+    const latestAgentRun = this.store.chatLatestAgentRun();
+    if (selection.kind === 'subproject') {
+      const task = this.store.selectedTask();
+      if (!task?.subproject_id) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        projectId: task.subproject_id,
+        taskStatus: task.status,
+        latestAgentRun,
+      });
+    }
+    if (selection.kind === 'task') {
+      const task = this.store.selectedTask();
+      if (!task) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun,
+      });
+    }
+    if (selection.kind === 'project') {
+      const project = this.store.project();
+      if (!project) return null;
+      return resolvePlanBuildEligibility({
+        messages,
+        artifacts,
+        projectId: project.project_id,
+        taskStatus: project.status ?? 'REVIEW',
+        latestAgentRun,
+      });
+    }
+    return null;
+  });
+
   subprojectInitialPrompt = '';
   outputType: OutputType = 'code';
   taskEditorKind: TaskEditorKind = 'code';
@@ -265,6 +428,10 @@ export class AppComponent implements OnInit {
   dependencies: string[] = [];
   siblingDependencies: string[] = [];
   readonly releaseChangesModalOpen = signal(false);
+  readonly graphOrchestrationTraceModalOpen = signal(false);
+  readonly graphOrchestrationTraceText = signal('');
+  readonly graphOrchestrationTraceCopyNotice = signal('');
+  readonly graphOrchestrationBlockersModalOpen = signal(false);
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -276,6 +443,7 @@ export class AppComponent implements OnInit {
   readonly selectedMindmapLink = signal<MindmapLinkRef | null>(null);
   readonly linkEndpointDrag = signal<{ link: MindmapLinkRef; end: 'from' | 'to'; x: number; y: number } | null>(null);
   readonly mindmapLinkKey = linkKey;
+  readonly mindmapEdgeSvgAttributes = mindmapEdgeSvgAttributes;
   readonly displayMindmapEdges = computed(() => {
     const edges = this.map().edges;
     const drag = this.linkEndpointDrag();
@@ -306,10 +474,12 @@ export class AppComponent implements OnInit {
   });
   codeRepo = '';
   codeBranch = '';
+  codeMergeBase = '';
   codeMessage = '';
   codeLink = '';
   researchRepo = '';
   researchBranch = '';
+  researchMergeBase = '';
   researchMessage = '';
   researchLink = '';
   researchPath = '';
@@ -364,17 +534,28 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const project = selection.kind === 'subproject' ? this.store.editorProject() : this.store.project();
       const signature = project
-        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
+        ? `${project.project_id}:${project.title}:${project.repo_url ?? ''}:${project.starting_ref ?? ''}:${project.github_pat ?? ''}:${project.dar ?? ''}:${project.mindmap_theme ?? 'dark'}:${project.release_post_merge_prompt ?? ''}:${project.initial_prompt}:${project.cursor_agent_id ?? ''}:${selection.kind}`
         : '';
       if (signature === this.titleSignature) return;
       this.titleSignature = signature;
       this.title = project?.title ?? '';
       this.projectRepo = project?.repo_url ?? '';
-      this.projectBranch = project?.starting_ref || 'main';
+      if (project) {
+        this.projectBranch = sourceBranch(project);
+        this.projectTargetBranch = targetBranch(project);
+        this.projectWorkingBranch = currentWorkingBranchProject(project);
+      }
       this.projectGithubPat = project?.github_pat ?? '';
       this.projectDar = project?.dar ?? '';
+      if (selection.kind === 'project' && project) {
+        this.releasePostMergePrompt = displayReleasePostMergePrompt(project);
+        this.battleplanPromptForm = battleplanPromptFormFromProject(project);
+      }
       this.defaultResearchAgentId = project?.default_research_agent_id ?? '';
       this.defaultCodeAgentId = project?.default_code_agent_id ?? '';
+      if (selection.kind === 'project' && project?.cursor_use_plan_mode !== undefined) {
+        this.store.cursorUsePlanMode.set(project.cursor_use_plan_mode);
+      }
       if (selection.kind === 'project') {
         this.mindmapTheme = normalizeMindmapTheme(this.store.project()?.mindmap_theme);
       }
@@ -390,15 +571,16 @@ export class AppComponent implements OnInit {
     });
 
     effect(() => {
-      const project = this.store.project();
-      const projectId = project?.project_id ?? '';
-      const repo = project?.repo_url?.trim() ?? '';
+      const projectId = this.store.projectId();
+      this.store.projectService.active();
+      const ctx = projectId ? this.store.projectService.context(projectId) : null;
+      const repo = ctx?.policy.repository_url?.trim() ?? '';
+      const source = ctx ? sourceBranch(ctx.project, ctx.docGit) : '';
+      const target = ctx ? targetBranch(ctx.project, ctx.docGit) : '';
+      const project = ctx?.project;
       const canList = Boolean(projectId && repo);
       if (project) {
-        this.pendingBranchOptions = this.ensureBranchInList(this.pendingBranchOptions, [
-          releaseSourceBranch(project),
-          releaseTargetBranch(project),
-        ]);
+        this.pendingBranchOptions = this.ensureBranchInList(this.pendingBranchOptions, [source, target]);
       }
       if (!canList) {
         this.pendingBranchesLoading = false;
@@ -406,30 +588,19 @@ export class AppComponent implements OnInit {
         if (!projectId) this.pendingBranchOptions = [];
         return;
       }
-      const loadSignature = `${projectId}:${repo}:${project?.release_source_ref ?? ''}:${project?.release_target_ref ?? ''}:${project?.github_pat ?? ''}`;
+      const loadSignature = `${projectId}:${repo}:${source}:${target}:${project?.github_pat ?? ''}`;
       if (loadSignature === this.pendingBranchesLoadSignature) return;
       this.pendingBranchesLoadSignature = loadSignature;
       this.pendingBranchOptions = [];
-      const loadId = projectId;
       this.pendingBranchesLoading = true;
-      void this.store.loadReleaseBranchOptions(loadId)
+      void this.store.loadReleaseBranchOptions(projectId!)
         .then((branches) => {
           if (this.pendingBranchesLoadSignature !== loadSignature) return;
-          const current = this.store.project();
-          if (!current) return;
-          this.pendingBranchOptions = this.ensureBranchInList(branches, [
-            releaseSourceBranch(current),
-            releaseTargetBranch(current),
-          ]);
+          this.pendingBranchOptions = this.ensureBranchInList(branches, [source, target]);
         })
         .catch(() => {
           if (this.pendingBranchesLoadSignature !== loadSignature) return;
-          const current = this.store.project();
-          if (!current) return;
-          this.pendingBranchOptions = this.ensureBranchInList([], [
-            releaseSourceBranch(current),
-            releaseTargetBranch(current),
-          ]);
+          this.pendingBranchOptions = this.ensureBranchInList([], [source, target]);
         })
         .finally(() => {
           if (this.pendingBranchesLoadSignature === loadSignature) this.pendingBranchesLoading = false;
@@ -469,39 +640,7 @@ export class AppComponent implements OnInit {
         this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
         return;
       }
-      this.boundTaskFormId = task.task_id;
-      this.taskLinkSyncKey = linkSyncKey;
-      this.taskPageTab.set('chat');
-      this.taskTitle = task.title;
-      this.taskInitialPrompt = taskInitialPrompt(task);
-      this.outputType = task.output_type;
-      this.taskEditorKind = taskEditorKindFromTask(task);
-      this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
-      this.taskExecuteMode = task.execute_config?.mode ?? 'script';
-      this.taskExecuteScript = task.execute_config?.script ?? '';
-      this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
-      this.dependencies = [...task.dependencies];
-      this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
-      this.taskResearchAgentId = task.research_agent_id ?? '';
-      this.taskCodeAgentId = task.code_agent_id ?? '';
-      const project = this.store.project();
-      const briefInput = {
-        title: task.title,
-        initialPrompt: taskInitialPrompt(task),
-        dar: taskDar(task),
-        outputType: task.output_type,
-        nodeKind: task.node_kind,
-        projectDar: project?.dar,
-        repoUrl: project?.repo_url,
-        lifecyclePhase: task.lifecycle_phase,
-      };
-      this.taskBriefForm = mergeTaskBriefWithDefaults(
-        task.brief,
-        applyTaskBriefDefaults(briefInput, {
-          lifecyclePhase: task.lifecycle_phase,
-          nodeKind: task.node_kind,
-        }),
-      );
+      this.bindTaskEditorFromTask(task, { resetPageTab: true });
     });
 
     effect(() => {
@@ -527,6 +666,7 @@ export class AppComponent implements OnInit {
       const selection = this.store.selection();
       const projectId = this.store.projectId();
       const exportEnabled = Boolean(this.store.project());
+      const orchestrationTraceEnabled = Boolean(this.store.project());
       const closeEnabled = Boolean(projectId) && this.store.openTabs().includes(projectId!);
       const saveEnabled = this.editorIsDirty()
         || ((selection.kind === 'project' && Boolean(this.title.trim()))
@@ -534,7 +674,12 @@ export class AppComponent implements OnInit {
         || selection.kind === 'task'
         || selection.kind === 'agent'
         || selection.kind === 'agent-create');
-      void electronBridge()?.invoke('menu:sync-state', { exportEnabled, saveEnabled, closeEnabled });
+      void electronBridge()?.invoke('menu:sync-state', {
+        exportEnabled,
+        saveEnabled,
+        closeEnabled,
+        orchestrationTraceEnabled,
+      });
     });
     effect(() => {
       if (!this.desktop) return;
@@ -603,16 +748,23 @@ export class AppComponent implements OnInit {
       const signature = `${selection.kind}:${task.task_id}:${output?.pr_link ?? ''}:${output?.branch ?? ''}:${output && 'path' in output ? output.path : ''}`;
       if (signature === this.outputSignature) return;
       this.outputSignature = signature;
+      const project = this.store.project();
       if (selection.kind === 'code') {
         this.codeRepo = output?.repo ?? '';
-        this.codeBranch = output?.branch ?? '';
+        this.codeBranch = task.brief?.git?.working_branch?.trim()
+          || output?.branch?.trim()
+          || (project ? currentWorkingBranchTask(task, project) : '');
+        this.codeMergeBase = output?.merge_base_ref?.trim() ?? '';
         this.codeMessage = output?.pr_message ?? '';
         this.codeLink = output?.pr_link ?? '';
         return;
       }
       const research = this.store.researchOutput(task.task_id);
       this.researchRepo = research?.repo ?? '';
-      this.researchBranch = research?.branch ?? '';
+      this.researchBranch = task.brief?.git?.working_branch?.trim()
+        || research?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
+      this.researchMergeBase = research?.merge_base_ref?.trim() ?? '';
       this.researchMessage = research?.pr_message ?? '';
       this.researchLink = research?.pr_link ?? '';
       this.researchPath = research?.path ?? `research/${task.project_id}/${task.task_id}/`;
@@ -655,6 +807,23 @@ export class AppComponent implements OnInit {
     electronBridge()?.on('update:status', (payload) => {
       const info = payload as { upToDate?: boolean; current?: string };
       if (info.upToDate) this.zone.run(() => this.store.notice.set(`Battleplan ${info.current ?? ''} is up to date.`));
+    });
+    electronBridge()?.on('update:progress', (payload) => {
+      const info = payload as {
+        phase?: 'preparing' | 'downloading' | 'saving' | 'launching' | 'quitting';
+        message?: string;
+        percent?: number;
+      };
+      this.zone.run(() => {
+        this.updateInstalling.set(true);
+        if (info.phase) this.updateInstallPhase.set(info.phase);
+        if (info.message?.trim()) this.updateInstallMessage.set(info.message.trim());
+        if (info.phase === 'downloading' && typeof info.percent === 'number') {
+          this.updateDownloadPercent.set(info.percent);
+        } else if (info.phase !== 'downloading') {
+          this.updateDownloadPercent.set(null);
+        }
+      });
     });
   }
 
@@ -715,13 +884,68 @@ export class AppComponent implements OnInit {
       case 'github-pat':
         this.openGithubPat();
         break;
+      case 'graph-orchestration-trace':
+        this.openGraphOrchestrationTraceModal();
+        break;
       default:
         break;
     }
   }
 
+  openGraphOrchestrationBlockersModal(): void {
+    if (!this.store.project()) {
+      this.store.notice.set('Open a project to view orchestration dispatch blockers.');
+      return;
+    }
+    this.graphOrchestrationBlockersModalOpen.set(true);
+  }
+
+  closeGraphOrchestrationBlockersModal(): void {
+    this.graphOrchestrationBlockersModalOpen.set(false);
+  }
+
+  async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {
+    await this.store.approveOrchestrationCrossGraphPrerequisite(fromTaskId);
+  }
+
+  openGraphOrchestrationTraceModal(): void {
+    if (!this.store.project()) {
+      this.store.notice.set('Open a project to view the task graph orchestration trace.');
+      return;
+    }
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('');
+    this.graphOrchestrationTraceModalOpen.set(true);
+  }
+
+  closeGraphOrchestrationTraceModal(): void {
+    this.graphOrchestrationTraceModalOpen.set(false);
+    this.graphOrchestrationTraceCopyNotice.set('');
+  }
+
+  refreshGraphOrchestrationTraceModal(): void {
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('');
+  }
+
+  clearGraphOrchestrationTraceModal(): void {
+    this.store.clearGraphOrchestrationTrace();
+    this.graphOrchestrationTraceText.set(this.store.loadGraphOrchestrationTraceText());
+    this.graphOrchestrationTraceCopyNotice.set('Trace cleared for this project session.');
+  }
+
+  async copyGraphOrchestrationTrace(): Promise<void> {
+    const text = this.graphOrchestrationTraceText();
+    try {
+      await navigator.clipboard.writeText(text);
+      this.graphOrchestrationTraceCopyNotice.set('Copied to clipboard.');
+    } catch {
+      this.graphOrchestrationTraceCopyNotice.set('Could not copy — select the text below and copy manually.');
+    }
+  }
+
   saveCurrent(): void {
-    void this.persistEditorChanges();
+    void this.persistEditorChangesWithFeedback();
   }
 
   editorIsDirty(): boolean {
@@ -733,10 +957,20 @@ export class AppComponent implements OnInit {
         title: this.title,
         repo_url: this.projectRepo,
         starting_ref: this.projectBranch,
+        release_target_ref: this.projectTargetBranch,
+        project_working_branch: this.projectWorkingBranch,
         github_pat: this.projectGithubPat,
-        dar: this.projectDar,
+        dar: selection.kind === 'project'
+          ? this.battleplanPromptForm.project_standing_context
+          : this.projectDar,
         mindmap_theme: this.mindmapTheme,
         initial_prompt: selection.kind === 'subproject' ? this.subprojectInitialPrompt : undefined,
+        release_post_merge_prompt: selection.kind === 'project'
+          ? this.battleplanPromptForm.release_post_merge
+          : undefined,
+        default_research_agent_id: this.defaultResearchAgentId,
+        default_code_agent_id: this.defaultCodeAgentId,
+        battleplan_prompts: selection.kind === 'project' ? this.battleplanPromptForm : undefined,
       },
       {
         title: this.taskTitle,
@@ -828,18 +1062,22 @@ export class AppComponent implements OnInit {
       await this.store.saveProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
+        release_target_ref: this.projectTargetBranch.trim() || 'main',
+        project_working_branch: this.projectWorkingBranch.trim() || undefined,
         github_pat: this.projectGithubPat.trim(),
-        dar: this.projectDar,
+        dar: this.battleplanPromptForm.project_standing_context,
         default_research_agent_id: this.defaultResearchAgentId,
         default_code_agent_id: this.defaultCodeAgentId,
         mindmap_theme: this.mindmapTheme,
+        release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.battleplanPromptForm.release_post_merge),
+        prompts: normalizePromptOverridesForSave(this.battleplanPromptForm),
       });
     } else if (selection.kind === 'subproject') {
       await this.store.saveEditorProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
         github_pat: this.projectGithubPat.trim(),
         dar: this.projectDar,
         initial_prompt: this.subprojectInitialPrompt,
@@ -858,9 +1096,14 @@ export class AppComponent implements OnInit {
         repo_path: this.taskRepoPath,
         brief: this.taskBriefForm,
         execute_config: this.taskExecuteConfigPatch(),
+        cursor_chat_link: this.taskCursorChatLink,
       }));
       if (!this.store.error()) {
         this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
+        const updated = this.store.selectedTask();
+        if (updated) {
+          this.bindTaskEditorFromTask(updated);
+        }
       }
     } else if (selection.kind === 'agent' || selection.kind === 'agent-create') {
       await this.store.saveAgentFromEditor(this.agentEditorForm());
@@ -876,17 +1119,109 @@ export class AppComponent implements OnInit {
     return !this.store.error();
   }
 
+  private async persistEditorChangesWithFeedback(): Promise<boolean> {
+    const selection = this.store.selection();
+    const ok = await this.persistEditorChanges();
+    if (ok) {
+      if (!this.store.notice()) {
+        if (selection.kind === 'task') this.store.notice.set('Task saved.');
+        else if (selection.kind === 'project' || selection.kind === 'subproject') {
+          this.store.notice.set('Project saved.');
+        } else if (selection.kind === 'agent' || selection.kind === 'agent-create') {
+          this.store.notice.set('Agent saved.');
+        } else {
+          this.store.notice.set('Saved.');
+        }
+      }
+      return true;
+    }
+    const reason = this.store.error() ?? 'Unknown error.';
+    this.store.notice.set(`Save failed: ${reason}`);
+    return false;
+  }
+
+  private bindTaskEditorFromTask(task: ProjectTask, options?: { resetPageTab?: boolean }): void {
+    const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+    this.boundTaskFormId = task.task_id;
+    this.taskLinkSyncKey = linkSyncKey;
+    if (options?.resetPageTab) {
+      this.taskPageTab.set('chat');
+    }
+    this.taskTitle = task.title;
+    this.taskInitialPrompt = taskInitialPrompt(task);
+    this.outputType = task.output_type;
+    this.taskEditorKind = taskEditorKindFromTask(task);
+    this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
+    this.taskExecuteMode = task.execute_config?.mode ?? 'script';
+    this.taskExecuteScript = task.execute_config?.script ?? '';
+    this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
+    this.dependencies = [...task.dependencies];
+    this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+    this.taskResearchAgentId = task.research_agent_id ?? '';
+    this.taskCodeAgentId = task.code_agent_id ?? '';
+    this.taskCursorChatLink = taskCursorChatLinkForTask(task);
+    if (task.cursor_use_plan_mode !== undefined) {
+      this.store.cursorUsePlanMode.set(task.cursor_use_plan_mode);
+    }
+    const project = this.store.project();
+    const briefInput = {
+      title: task.title,
+      initialPrompt: taskInitialPrompt(task),
+      dar: taskDar(task),
+      outputType: task.output_type,
+      nodeKind: task.node_kind,
+      projectDar: project?.dar,
+      repoUrl: project?.repo_url,
+      lifecyclePhase: task.lifecycle_phase,
+    };
+    if (options?.resetPageTab && this.store.canShowGraphGapAudit(task)) {
+      this.store.refreshGraphGapAuditSelection();
+    }
+    this.taskBriefForm = mergeTaskBriefWithDefaults(
+      task.brief,
+      applyTaskBriefDefaults(briefInput, {
+        lifecyclePhase: task.lifecycle_phase,
+        nodeKind: task.node_kind,
+      }),
+    );
+    const defaultRepo = project?.repo_url?.trim() ?? '';
+    if (task.output_type === 'code') {
+      const out = this.store.codeOutput(task.task_id);
+      this.codeRepo = out?.repo?.trim() || defaultRepo;
+      this.codeBranch = task.brief?.git?.working_branch?.trim()
+        || out?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
+      this.codeMergeBase = out?.merge_base_ref?.trim() ?? '';
+      this.codeMessage = out?.pr_message ?? '';
+      this.codeLink = out?.pr_link ?? '';
+    } else if (task.output_type === 'research') {
+      const out = this.store.researchOutput(task.task_id);
+      this.researchRepo = out?.repo?.trim() || defaultRepo;
+      this.researchBranch = task.brief?.git?.working_branch?.trim()
+        || out?.branch?.trim()
+        || (project ? currentWorkingBranchTask(task, project) : '');
+      this.researchMergeBase = out?.merge_base_ref?.trim() ?? '';
+      this.researchMessage = out?.pr_message ?? '';
+      this.researchLink = out?.pr_link ?? '';
+      this.researchPath = out?.path ?? `research/${task.project_id}/${task.task_id}/`;
+    }
+  }
+
   private async guardUnsavedChanges(navigate: () => Promise<void>): Promise<void> {
     if (!this.editorIsDirty()) {
       await navigate();
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChanges()) await navigate();
+      if (await this.persistEditorChangesWithFeedback()) await navigate();
       return;
     }
     this.pendingNavigation = navigate;
     this.unsavedPromptOpen.set(true);
+  }
+
+  confirmTaskGraphsFormatUpgrade(): void {
+    void this.store.confirmTaskGraphsFormatUpgrade();
   }
 
   unsavedChoice(choice: 'no' | 'yes' | 'yes-always'): void {
@@ -906,7 +1241,7 @@ export class AppComponent implements OnInit {
       this.autoSaveEnabled.set(true);
       await this.preferences.saveAutoSave(true);
     }
-    const saved = await this.persistEditorChanges();
+    const saved = await this.persistEditorChangesWithFeedback();
     if (!saved) {
       return;
     }
@@ -943,7 +1278,61 @@ export class AppComponent implements OnInit {
   }
 
   projectTabTitle(projectId: string): string {
-    return this.store.projects().find((project) => project.project_id === projectId)?.title ?? 'Project';
+    const project = this.store.projects().find((item) => item.project_id === projectId);
+    const title = project?.title ?? 'Project';
+    if (this.projectTabShowsDirty(projectId)) return `${title} *`;
+    return title;
+  }
+
+  projectTabShowsDirty(projectId: string): boolean {
+    if (this.store.projectId() !== projectId) return false;
+    if (this.store.selection().kind !== 'project') return false;
+    return this.editorIsDirty();
+  }
+
+  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'): void {
+    this.projectPageTab.set(tab);
+    if (tab === 'graph') {
+      this.logGraphUi('project_graph_tab_opened');
+    }
+  }
+
+  private logGraphUi(
+    step: string,
+    extra: Record<string, unknown> = {},
+    focusTaskId?: string,
+  ): void {
+    logGraphTabDisposition('ui', step, this.store.project() ?? null, this.store.tasks(), focusTaskId, {
+      busy: this.store.busy(),
+      error: this.store.error(),
+      notice: this.store.notice(),
+      selection_kind: this.store.selection().kind,
+      ...extra,
+    });
+  }
+
+  projectGitRepoFolder(project: import('./core/models').Project): string {
+    return battleplanProjectDir(project.project_id);
+  }
+
+  gapAuditDeltaCounts(): { tasksToAmend: number; newTasksToCreate: number } {
+    const reply = [...this.store.messages()].reverse().find((message) => message.role === 'assistant');
+    return graphDeltaOpCountsFromAssistant(reply?.content);
+  }
+
+  gapAuditStatusLabel(task: ProjectTask): string {
+    if (this.store.pendingReply()) return 'DOING';
+    return task.status;
+  }
+
+  battleplanPromptFieldName(id: BattleplanPromptId): string {
+    return `battleplanPrompt-${id}`;
+  }
+
+  onBattleplanPromptBlur(): void {
+    this.projectDar = this.battleplanPromptForm.project_standing_context;
+    this.releasePostMergePrompt = this.battleplanPromptForm.release_post_merge;
+    this.onEditorFieldBlur();
   }
 
   async activateProjectTab(projectId: string): Promise<void> {
@@ -1028,17 +1417,20 @@ export class AppComponent implements OnInit {
   }
 
   canConfigurePendingBranches(): boolean {
-    return Boolean(this.store.project()?.repo_url?.trim());
+    const projectId = this.store.projectId();
+    return projectId ? this.store.projectService.hasRepository(projectId) : false;
   }
 
   pendingSourceBranchName(): string {
-    const project = this.store.project();
-    return project ? releaseSourceBranch(project) : '';
+    return this.store.projectService.sourceBranch();
   }
 
   pendingTargetBranchName(): string {
-    const project = this.store.project();
-    return project ? releaseTargetBranch(project) : '';
+    return this.store.projectService.targetBranch();
+  }
+
+  refreshPendingChangesFromGit(): void {
+    void this.store.refreshPendingChanges();
   }
 
   pendingChangesEmptyLabel(): string {
@@ -1223,6 +1615,30 @@ export class AppComponent implements OnInit {
 
   planMarkdown(value: string | undefined): string {
     return prepareMarkdown(value ?? '');
+  }
+
+  chatMessageMarkdown(message: ChatMessage): string {
+    const eligibility = this.planBuildEligible();
+    const prompt = this.agentInteractionPrompt();
+    if (
+      message.role === 'assistant'
+      && eligibility
+      && message.message_id === eligibility.assistantMessageId
+    ) {
+      const content = message.content?.trim() ?? '';
+      const plan = eligibility.planMarkdown.trim();
+      if (plan && (!content || (plan.length > content.length + 40 && !content.includes(plan.slice(0, Math.min(80, plan.length)))))) {
+        return content ? `${content}\n\n---\n\n${plan}` : plan;
+      }
+    }
+    if (message.role === 'assistant' && prompt?.kind === 'build_spec' && message.message_id === prompt.messageId) {
+      const plan = prompt.buildSpecMarkdown?.trim();
+      const content = message.content?.trim() ?? '';
+      if (plan && plan !== content && !content.includes(plan.slice(0, Math.min(80, plan.length)))) {
+        return content ? `${content}\n\n---\n\n${plan}` : plan;
+      }
+    }
+    return message.content ?? '';
   }
 
   otherTasks(): ProjectTask[] {
@@ -1458,14 +1874,23 @@ export class AppComponent implements OnInit {
     }, 3000);
   }
 
-  timeline(): Array<
-    | { id: string; kind: 'message'; message: ChatMessage }
-    | { id: string; kind: 'artifact'; artifact: ChatArtifact }
-  > {
-    return [
-      ...this.store.messages().map((message) => ({ id: message.message_id, at: message.created_at, kind: 'message' as const, message })),
-      ...this.store.artifacts().map((artifact) => ({ id: artifact.path, at: artifact.updated_at, kind: 'artifact' as const, artifact })),
-    ].sort((left, right) => left.at.localeCompare(right.at));
+  timeline(): ChatTimelineItem[] {
+    return buildChatTimeline(this.store.messages(), this.store.artifacts());
+  }
+
+  planBuildForMessage(message: ChatMessage): PlanBuildEligibility | null {
+    if (message.role !== 'assistant') return null;
+    const eligible = this.planBuildEligible();
+    if (eligible?.assistantMessageId === message.message_id) return eligible;
+    return null;
+  }
+
+  planBuildForArtifact(artifact: ChatArtifact): PlanBuildEligibility | null {
+    const eligible = this.planBuildEligible();
+    if (!eligible) return null;
+    const path = artifact.path ?? artifact.name ?? '';
+    if (!PLAN_ARTIFACT_PATH_RE.test(path) || !artifact.text?.trim()) return null;
+    return eligible;
   }
 
   speaker(message: ChatMessage): string {
@@ -1481,16 +1906,23 @@ export class AppComponent implements OnInit {
     void this.store.saveMindmapTheme(this.mindmapTheme);
   }
 
+  onCursorUsePlanModeChange(usePlanMode: boolean): void {
+    void this.store.setCursorUsePlanMode(usePlanMode);
+  }
+
   saveProject(): void {
     void this.store.saveProject({
       title: this.title.trim(),
       repo_url: this.projectRepo.trim(),
-      starting_ref: this.projectBranch.trim() || 'main',
+      release_source_ref: this.projectBranch.trim() || 'develop',
+      release_target_ref: this.projectTargetBranch.trim() || 'main',
+      project_working_branch: this.projectWorkingBranch.trim() || undefined,
       github_pat: this.projectGithubPat.trim(),
       dar: this.projectDar,
       mindmap_theme: this.mindmapTheme,
       default_research_agent_id: this.defaultResearchAgentId,
       default_code_agent_id: this.defaultCodeAgentId,
+      release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.releasePostMergePrompt),
     });
   }
 
@@ -1498,7 +1930,7 @@ export class AppComponent implements OnInit {
     void this.store.saveEditorProject({
       title: this.title.trim(),
       repo_url: this.projectRepo.trim(),
-      starting_ref: this.projectBranch.trim() || 'main',
+      release_source_ref: this.projectBranch.trim() || 'develop',
       github_pat: this.projectGithubPat.trim(),
       dar: this.projectDar,
       initial_prompt: this.subprojectInitialPrompt,
@@ -1513,6 +1945,10 @@ export class AppComponent implements OnInit {
     return taskIsDiscoveryRoot(task);
   }
 
+  canShowGraphGapAudit(task: ProjectTask): boolean {
+    return this.store.canShowGraphGapAudit(task);
+  }
+
   /** Discovery interview: user may Send after the agent’s first reply. */
   taskDiscoveryInterviewActive(task: ProjectTask): boolean {
     if (!taskIsDiscoveryRoot(task)) return false;
@@ -1523,7 +1959,26 @@ export class AppComponent implements OnInit {
   showDiscoverySetup(task: ProjectTask): boolean {
     return taskIsDiscoveryRoot(task)
       && !this.store.hasActiveDiscoverySession(task.task_id)
+      && !isBrainstormingAbandoned(task)
       && !this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormAbandoned(task: ProjectTask): boolean {
+    return isBrainstormRootTask(task) && isBrainstormingAbandoned(task);
+  }
+
+  showAbandonBrainstorming(task: ProjectTask): boolean {
+    if (!isBrainstormRootTask(task) || isBrainstormingAbandoned(task) || task.status === 'ABANDONED') {
+      return false;
+    }
+    return this.store.hasActiveDiscoverySession(task.task_id) || this.taskDiscoveryInterviewActive(task);
+  }
+
+  brainstormChatComposerVisible(task: ProjectTask): boolean {
+    if (!taskIsDiscoveryRoot(task)) return true;
+    return this.taskDiscoveryInterviewActive(task)
+      || isBrainstormingAbandoned(task)
+      || (isBrainstormRootTask(task) && task.status === 'DONE');
   }
 
   /** Discovery root after Start Discovery was clicked (session active or chat underway). */
@@ -1535,7 +1990,7 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerEnabled(task: ProjectTask): boolean {
-    if (taskIsDiscoveryRoot(task)) return this.taskDiscoveryInterviewActive(task);
+    if (taskIsDiscoveryRoot(task)) return this.brainstormChatComposerVisible(task);
     if (task.status === 'ABANDONED') return false;
     return true;
   }
@@ -1549,6 +2004,9 @@ export class AppComponent implements OnInit {
   }
 
   taskChatComposerPlaceholder(task: ProjectTask): string {
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      return 'Start a new brainstorming session (restarts the grilling workflow).';
+    }
     if (!this.taskAgentStarted(task) && !taskIsDiscoveryRoot(task)) {
       return 'Message to start this task, or use Initial Prompt above.';
     }
@@ -1594,7 +2052,7 @@ export class AppComponent implements OnInit {
       await this.store.saveEditorProject({
         title: this.title.trim(),
         repo_url: this.projectRepo.trim(),
-        starting_ref: this.projectBranch.trim() || 'main',
+        release_source_ref: this.projectBranch.trim() || 'develop',
         github_pat: this.projectGithubPat.trim(),
         dar: this.projectDar,
         initial_prompt: this.subprojectInitialPrompt,
@@ -1605,12 +2063,94 @@ export class AppComponent implements OnInit {
     }
   }
 
+  onTaskMergeFieldBlur(): void {
+    if (!this.taskMergeOutputDirty()) return;
+    void this.saveTaskMergeOutput();
+  }
+
+  private taskMergeOutputDirty(): boolean {
+    const task = this.store.selectedTask();
+    if (!task) return false;
+    if (task.output_type === 'code') {
+      const out = this.store.codeOutput(task.task_id);
+      const configuredBranch = this.store.selectedTask()?.brief?.git?.working_branch?.trim() ?? '';
+      return this.codeRepo.trim() !== (out?.repo ?? '').trim()
+        || this.codeBranch.trim() !== (configuredBranch || out?.branch || '').trim();
+    }
+    if (task.output_type === 'research') {
+      const out = this.store.researchOutput(task.task_id);
+      const configuredBranch = this.store.selectedTask()?.brief?.git?.working_branch?.trim() ?? '';
+      return this.researchRepo.trim() !== (out?.repo ?? '').trim()
+        || this.researchBranch.trim() !== (configuredBranch || out?.branch || '').trim();
+    }
+    return false;
+  }
+
+  async saveTaskMergeOutput(): Promise<void> {
+    const task = this.store.selectedTask();
+    if (!task) return;
+    const branch = task.output_type === 'code' ? this.codeBranch.trim() : this.researchBranch.trim();
+    const briefWithGit: TaskBrief = {
+      ...this.taskBriefForm,
+      git: branch ? { working_branch: branch } : this.taskBriefForm.git,
+    };
+    await this.store.saveTask(buildTaskEditorSavePatch(task, {
+      title: this.taskTitle,
+      initial_prompt: this.taskInitialPrompt,
+      editor_kind: this.taskEditorKind,
+      dependencies: this.dependencies,
+      sibling_dependencies: this.siblingDependencies,
+      research_agent_id: this.taskResearchAgentId,
+      code_agent_id: this.taskCodeAgentId,
+      repo_path: this.taskRepoPath,
+      brief: briefWithGit,
+      execute_config: this.taskExecuteConfigPatch(),
+    }));
+    if (task.output_type === 'code') {
+      await this.store.saveCodeOutput({
+        repo: this.codeRepo.trim(),
+        branch,
+        pr_message: this.codeMessage,
+        pr_link: this.codeLink,
+      });
+      return;
+    }
+    if (task.output_type === 'research') {
+      await this.store.saveResearchOutput({
+        repo: this.researchRepo.trim(),
+        branch,
+        pr_message: this.researchMessage,
+        pr_link: this.researchLink,
+        path: this.researchPath.trim() || `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+  }
+
+  taskApproveMergeBaseLabel(): string {
+    const project = this.store.project();
+    return project ? sourceBranch(project) : 'develop';
+  }
+
   approveTask(): void {
-    void this.store.approve();
+    void (async () => {
+      await this.saveTaskMergeOutput();
+      if (this.store.error()) return;
+      void this.store.approve();
+    })();
   }
 
   approveProjectRelease(): void {
     void this.store.approveProjectRelease();
+  }
+
+  approveAgentBuild(): void {
+    void this.store.approveAgentBuildSpec();
+  }
+
+  acceptGrillingRecommendations(): void {
+    const prompt = this.agentInteractionPrompt();
+    if (!prompt || prompt.kind !== 'grilling') return;
+    void this.store.acceptAgentGrillingRecommendations(prompt.questions);
   }
 
   projectRootStatus(project: { status?: TaskStatus }): TaskStatus {
@@ -1628,6 +2168,10 @@ export class AppComponent implements OnInit {
 
   chatSendDisabled(): boolean {
     return this.chatActionsLocked() || this.store.chatAgentSyncing();
+  }
+
+  planBuildDisabled(): boolean {
+    return this.chatActionsLocked();
   }
 
   taskPanelEditorActive(): boolean {
@@ -1676,12 +2220,27 @@ export class AppComponent implements OnInit {
   }
 
   dismissUpdate(): void {
+    if (this.updateInstalling()) return;
     this.updatePrompt.set(null);
   }
 
+  updateInstallStepStatus(step: 'download' | 'launch' | 'quit'): 'pending' | 'active' | 'done' {
+    return resolveUpdateInstallStepStatus(step, this.updateInstallPhase());
+  }
+
   installUpdate(): void {
+    this.updateInstalling.set(true);
+    this.updateInstallPhase.set('preparing');
+    this.updateInstallMessage.set('Preparing download…');
+    this.updateDownloadPercent.set(null);
     void electronBridge()?.invoke<{ ok: boolean; message?: string }>('update:install').then((result) => {
-      if (!result.ok) this.store.error.set(result.message ?? 'Could not install the update.');
+      if (!result.ok) {
+        this.updateInstalling.set(false);
+        this.updateInstallPhase.set(null);
+        this.updateInstallMessage.set('');
+        this.updateDownloadPercent.set(null);
+        this.store.error.set(result.message ?? 'Could not install the update.');
+      }
     });
   }
 
@@ -1788,7 +2347,9 @@ export class AppComponent implements OnInit {
         void (async () => {
           for (const id of dragIds) {
             const pin = pins[id];
-            if (pin) await this.store.placeNode(id, pin.x, pin.y);
+            if (!pin) continue;
+            this.store.commitMindmapPosition(id, pin.x, pin.y);
+            await this.store.placeNode(id, pin.x, pin.y);
           }
         })();
       } else {
@@ -2514,6 +3075,7 @@ export class AppComponent implements OnInit {
       repo_path: this.taskRepoPath,
       brief: this.taskBriefForm,
       execute_config: this.taskExecuteConfigPatch(),
+      cursor_chat_link: this.taskCursorChatLink,
     }));
     if (!this.store.error()) {
       this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
@@ -2551,14 +3113,16 @@ export class AppComponent implements OnInit {
     void this.store.openTask(taskId);
   }
 
+  private taskGraphEdgesForEditor(): TaskGraphEdge[] {
+    return this.store.taskGraphEdges();
+  }
+
   incomingGraphEdges(taskId: string): TaskGraphEdge[] {
-    const edges = this.store.project()?.task_graph_edges ?? [];
-    return incomingEdges(taskId, edges);
+    return incomingEdges(taskId, this.taskGraphEdgesForEditor());
   }
 
   outgoingGraphEdges(taskId: string): TaskGraphEdge[] {
-    const edges = this.store.project()?.task_graph_edges ?? [];
-    return outgoingEdges(taskId, edges);
+    return outgoingEdges(taskId, this.taskGraphEdgesForEditor());
   }
 
   childGraphEdges(taskId: string): TaskGraphEdge[] {
@@ -2581,8 +3145,31 @@ export class AppComponent implements OnInit {
     ].filter((edge) => kinds.has(edge.kind));
   }
 
-  setTaskPageTab(tab: 'chat' | 'details' | 'graph'): void {
+  setTaskPageTab(tab: 'chat' | 'analyze' | 'details' | 'graph'): void {
     this.taskPageTab.set(tab);
+    if (tab === 'graph') {
+      const task = this.store.selectedTask();
+      if (task) {
+        this.graphHierarchyParentId = this.primaryTreeParentDraft(task.task_id);
+        this.logGraphUi('task_graph_tab_opened', {
+          draft_parent_id: this.graphHierarchyParentId,
+          parent_edges: this.parentGraphEdges(task.task_id).map((edge) => edge.edge_id),
+          child_edges: this.childGraphEdges(task.task_id).map((edge) => edge.edge_id),
+        }, task.task_id);
+      } else {
+        logGraphTabTrace('ui', 'task_graph_tab_opened:no_selected_task');
+      }
+    }
+  }
+
+  primaryTreeParentDraft(taskId: string): string {
+    const graphParents = this.parentGraphEdges(taskId);
+    if (graphParents.length > 0) return graphParents[0]!.from_task_id;
+    return pickPrimaryParentId(taskId, this.store.tasks()) ?? '';
+  }
+
+  hasRedundantProjectRootLink(taskId: string): boolean {
+    return this.isProjectRootTask(taskId) && this.parentGraphEdges(taskId).length > 0;
   }
 
   private async pushTaskGraphEdge(
@@ -2592,17 +3179,29 @@ export class AppComponent implements OnInit {
     kind: TaskEdgeKind,
     breakCondition?: string,
   ): Promise<void> {
-    if (!from || !to || from === to) return;
+    this.logGraphUi('push_edge:start', { task_id: taskId, from, to, kind, breakCondition }, taskId);
+    if (!from || !to || from === to) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'invalid_from_to', from, to, task_id: taskId, kind });
+      return;
+    }
     const project = this.store.project();
-    if (!project) return;
+    if (!project) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'no_project', task_id: taskId, kind });
+      return;
+    }
     const tasks = this.store.tasks();
-    const edges = [...(project.task_graph_edges ?? [])];
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = [...baseline];
     if (kind === 'cycle' && !breakCondition?.trim()) {
       this.store.error.set('Cycle edges require a break condition.');
+      logGraphTabTrace('ui', 'push_edge:validation_failed', { reason: 'missing_break_condition', task_id: taskId });
       return;
     }
     const key = edgeKey(from, to, kind);
-    if (edges.some((edge) => edge.edge_id === key)) return;
+    if (edges.some((edge) => edge.edge_id === key)) {
+      logGraphTabTrace('ui', 'push_edge:skipped', { reason: 'edge_already_exists', edge_id: key, task_id: taskId });
+      return;
+    }
     edges.push({
       edge_id: key,
       from_task_id: from,
@@ -2610,29 +3209,46 @@ export class AppComponent implements OnInit {
       kind,
       break_condition: breakCondition?.trim() || undefined,
     });
-    try {
-      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)));
-    } catch (error) {
-      this.store.error.set(error instanceof Error ? error.message : 'Invalid graph edge.');
-      return;
-    }
-    await this.store.updateProjectTaskGraph(edges);
+    this.logGraphUi('push_edge:proposed', {
+      edge_id: key,
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
+    const saved = await this.persistTaskGraphEdges(edges);
+    this.logGraphUi(saved ? 'push_edge:done' : 'push_edge:failed', { edge_id: key, saved }, taskId);
   }
 
   async addHierarchyChildLink(taskId: string): Promise<void> {
     const childId = this.graphHierarchyChildId.trim();
+    this.logGraphUi('add_child_link:click', { child_id: childId }, taskId);
+    if (!childId) {
+      this.store.error.set('Select a child task first.');
+      logGraphTabTrace('ui', 'add_child_link:missing_child', { task_id: taskId });
+      return;
+    }
+    const before = this.graphHierarchyChildId;
     await this.pushTaskGraphEdge(taskId, taskId, childId, 'tree');
-    this.graphHierarchyChildId = '';
+    if (!this.store.error()) {
+      this.graphHierarchyChildId = '';
+    } else {
+      this.graphHierarchyChildId = before;
+    }
   }
 
   async addOrderingPrerequisite(taskId: string): Promise<void> {
     const fromId = this.graphOrderFromId.trim();
+    this.logGraphUi('add_ordering_link:click', { from_id: fromId }, taskId);
     await this.pushTaskGraphEdge(taskId, fromId, taskId, 'ordering');
     this.graphOrderFromId = '';
   }
 
   async addFlowGraphLink(taskId: string): Promise<void> {
     const fromId = this.graphFlowFromId.trim();
+    this.logGraphUi('add_flow_link:click', {
+      from_id: fromId,
+      kind: this.graphFlowKind,
+      break_condition: this.graphFlowBreakCondition,
+    }, taskId);
     await this.pushTaskGraphEdge(
       taskId,
       fromId,
@@ -2695,17 +3311,187 @@ export class AppComponent implements OnInit {
   }
 
   forceGraphRecovery(): void {
-    void this.store.forceStartGraphRecovery();
+    this.graphRecoveryStartModalOpen.set(true);
+  }
+
+  closeGraphRecoveryStartModal(): void {
+    this.graphRecoveryStartModalOpen.set(false);
+  }
+
+  startGraphRecoveryFrom(source: GraphRecoveryStorageSource): void {
+    this.graphRecoveryStartModalOpen.set(false);
+    void this.store.forceStartGraphRecovery(source);
   }
 
   async removeTaskGraphEdge(edgeId: string): Promise<void> {
     const project = this.store.project();
-    if (!project) return;
-    const taskIds = new Set(this.store.tasks().map((task) => task.task_id));
-    const edges = (project.task_graph_edges ?? []).filter(
+    const task = this.store.selectedTask();
+    this.logGraphUi('remove_edge:click', { edge_id: edgeId }, task?.task_id);
+    if (!project) {
+      logGraphTabTrace('ui', 'remove_edge:skipped', { reason: 'no_project', edge_id: edgeId });
+      return;
+    }
+    const tasks = this.store.tasks();
+    const taskIds = new Set(tasks.map((row) => row.task_id));
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = baseline.filter(
       (edge) => edge.edge_id !== edgeId && taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
     );
-    await this.store.updateProjectTaskGraph(edges);
+    this.logGraphUi('remove_edge:proposed', {
+      edge_id: edgeId,
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, task?.task_id);
+    await this.persistTaskGraphEdges(edges);
+  }
+
+  isProjectRootTask(taskId: string): boolean {
+    return rootTaskIds(this.store.tasks()).includes(taskId);
+  }
+
+  projectRootTasks(): ProjectTask[] {
+    const roots = new Set(rootTaskIds(this.store.tasks()));
+    return this.store.tasks().filter((task) => roots.has(task.task_id));
+  }
+
+  private async persistTaskGraphEdges(
+    edges: TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<boolean> {
+    const tasks = this.store.tasks();
+    const focus = this.store.selectedTask()?.task_id;
+    const project = this.store.project();
+    const validateOptions = {
+      ...taskGraphValidationOptionsForProject(project),
+      ...options,
+      allowAccidentalDependencyCycles:
+        Boolean(options?.allowAccidentalDependencyCycles)
+        || Boolean(project?.task_graph_allow_accidental_cycles),
+    };
+    this.logGraphUi('persist:start', {
+      proposed: summarizeTaskGraphEdges(edges),
+      allowAccidentalDependencyCycles: validateOptions.allowAccidentalDependencyCycles ?? false,
+      project_allows_accidental_cycles: Boolean(project?.task_graph_allow_accidental_cycles),
+    }, focus);
+    try {
+      validateTaskGraphEdges(edges, new Set(tasks.map((task) => task.task_id)), validateOptions);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invalid graph edge.';
+      const cycles = accidentalDependencyCycles(edges);
+      if (!validateOptions.allowAccidentalDependencyCycles && cycles.length > 0 && message.includes('Accidental dependency cycle')) {
+        const cycleLines = accidentalDependencyCycleTitleLines(cycles, tasks);
+        this.graphCycleWarning.set({ edges, cycleLines });
+        logGraphTabTrace('ui', 'persist:cycle_warning', {
+          cycle_lines: cycleLines,
+          cycle_count: cycles.length,
+          proposed: summarizeTaskGraphEdges(edges),
+        });
+        return false;
+      }
+      this.store.error.set(message);
+      logGraphTabError('ui', 'persist:validate_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
+      return false;
+    }
+    try {
+      await this.store.updateProjectTaskGraph(edges, validateOptions);
+    } catch (error) {
+      logGraphTabError('ui', 'persist:store_failed', error, { proposed: summarizeTaskGraphEdges(edges) });
+      throw error;
+    }
+    this.graphCycleWarning.set(null);
+    this.logGraphUi('persist:done', {
+      store_task_graph_edges: summarizeTaskGraphEdges(this.store.project()?.task_graph_edges ?? []),
+      ui_task_graph_edges: summarizeTaskGraphEdges(this.store.taskGraphEdges()),
+    }, focus);
+    return true;
+  }
+
+  dismissGraphCycleWarning(): void {
+    this.graphCycleWarning.set(null);
+    logGraphTabTrace('ui', 'persist:cycle_warning_dismissed');
+  }
+
+  confirmGraphCycleWarningOverride(): void {
+    const pending = this.graphCycleWarning();
+    if (!pending) return;
+    this.graphCycleWarning.set(null);
+    logGraphTabTrace('ui', 'persist:cycle_warning_confirmed', {
+      cycle_lines: pending.cycleLines,
+      proposed: summarizeTaskGraphEdges(pending.edges),
+    });
+    void this.persistTaskGraphEdges(pending.edges, { allowAccidentalDependencyCycles: true });
+  }
+
+  async setHierarchyParent(taskId: string): Promise<void> {
+    const parentId = this.graphHierarchyParentId.trim();
+    this.logGraphUi('set_parent:click', { parent_id: parentId || null }, taskId);
+    const project = this.store.project();
+    if (!project) {
+      logGraphTabTrace('ui', 'set_parent:skipped', { reason: 'no_project', task_id: taskId });
+      return;
+    }
+    const tasks = this.store.tasks();
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    if (parentId) {
+      if (wouldTreeParentCreateCycle(baseline, parentId, taskId)) {
+        this.store.error.set('Cannot set that parent: it would create a cycle in the task tree.');
+        logGraphTabTrace('ui', 'set_parent:cycle_blocked', { task_id: taskId, parent_id: parentId });
+        return;
+      }
+    }
+    const edges = replaceTaskTreeParent(baseline, taskId, parentId || null);
+    this.logGraphUi('set_parent:proposed', {
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
+    const saved = await this.persistTaskGraphEdges(edges);
+    if (saved) {
+      this.graphHierarchyParentId = parentId;
+      this.logGraphUi('set_parent:done', { parent_id: parentId || null }, taskId);
+    }
+  }
+
+  async clearRedundantProjectRootLink(taskId: string): Promise<void> {
+    this.logGraphUi('clear_project_root:click', {}, taskId);
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    const parents = this.parentGraphEdges(taskId);
+    if (parents.length === 0) {
+      logGraphTabTrace('ui', 'clear_project_root:skipped', { reason: 'no_graph_parent', task_id: taskId });
+      return;
+    }
+    let edges = taskGraphEdgesBeforeMutation(project, tasks);
+    const primary = parents[0]!;
+    const key = edgeKey(primary.from_task_id, taskId, 'tree');
+    if (!edges.some((edge) => edge.edge_id === key)) {
+      edges = replaceTaskTreeParent(edges, taskId, primary.from_task_id);
+    }
+    await this.persistTaskGraphEdges(edges);
+  }
+
+  async attachSelectedTaskToProjectRoot(): Promise<void> {
+    const taskId = this.projectGraphAttachTaskId.trim();
+    this.logGraphUi('attach_project_root:click', { task_id: taskId });
+    if (!taskId) return;
+    await this.attachTaskToProjectRoot(taskId);
+    this.projectGraphAttachTaskId = '';
+  }
+
+  async attachTaskToProjectRoot(taskId: string): Promise<void> {
+    this.logGraphUi('detach_to_project_root:start', {}, taskId);
+    const project = this.store.project();
+    if (!project) return;
+    const tasks = this.store.tasks();
+    const baseline = taskGraphEdgesBeforeMutation(project, tasks);
+    const edges = baseline.filter(
+      (edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId),
+    );
+    this.logGraphUi('detach_to_project_root:proposed', {
+      baseline: summarizeTaskGraphEdges(baseline),
+      proposed: summarizeTaskGraphEdges(edges),
+    }, taskId);
+    await this.persistTaskGraphEdges(edges);
   }
 
   taskBriefLabel(field: (typeof TASK_BRIEF_FIELDS)[number]): string {
@@ -2771,6 +3557,14 @@ export class AppComponent implements OnInit {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
     return target.isContentEditable;
   }
+}
+
+function taskCursorChatLinkForTask(task: ProjectTask): string {
+  const link = task.cursor_chat_link?.trim();
+  if (link) return link;
+  const agentId = task.cursor_agent_id?.trim();
+  if (agentId) return `https://cursor.com/agents/${agentId}`;
+  return '';
 }
 
 function clampZoom(value: number): number {

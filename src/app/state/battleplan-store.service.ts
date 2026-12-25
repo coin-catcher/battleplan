@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
+import { ProjectService } from './project.service';
 import type {
   AgentKind,
   AgentOptionValue,
@@ -21,10 +22,31 @@ import type {
 import { defaultOptionValues, getAgentTypeDefinition } from '../core/agent-types';
 import { isAgentDraftId, newDraftAgentId } from '../core/agent-id';
 import type { AgentEditorSaveInput } from '../api/battleplan-api.service';
+import { sourceBranch as projectSourceBranch } from '../core/git-branch-policy';
 import { fieldsFromTaskEditorKind } from '../core/task-editor-kind';
 import {
+  canAutoResumeDiscoveryOnOpen,
+  isBrainstormRootTask,
+  isBrainstormingAbandoned,
+} from '../core/brainstorm-session';
+import { buildScopedTaskGraphGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
+import {
+  tryParseGraphDeltaFromAssistant,
+  tryParseTaskGraphsFromAssistant,
+} from '../core/graph-json-extract';
+import {
+  battleplanTaskGraphsGitRelativePath,
+  graphGapAuditPartitionLabel,
+  isGapAuditPartitionSelectable,
+  summarizeTaskGraphPartitions,
+} from '../core/task-graphs-document';
+import { computeMindmapPlacementPatch } from '../core/mindmap-drag-pipeline';
+import {
   layoutMindmap,
+  layoutMindmapOptionsForProject,
   MINDMAP_PLACEMENT_VERSION,
+  projectOrTasksNeedMindmapRelayout,
+  resolvePersistedMindmapPin,
   placeTaskOnMindmapForTask,
   positionConnectedNode,
   type CardinalDirection,
@@ -71,14 +93,21 @@ import {
   newDiscoveryGraphId,
   type GraphDiscoveryIndexEntry,
 } from '../core/graph-discovery';
-import { canRunGenerateTasks } from '../core/task-generate-eligibility';
+import {
+  canRunGenerateTasks,
+  canShowTaskGraphGapAudit,
+  isDiscoveryRootTask,
+} from '../core/task-generate-eligibility';
 import { parseGeneratedTasksFromSources } from '../core/parse-tasks';
 import {
   assertGeneratedTasksReady,
   validateAndRepairGeneratedTasks,
 } from '../core/validate-generated-tasks';
 import { buildTaskForest, reorderTaskIds, type TaskNode } from '../core/task-tree';
-import { MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL } from '../core/github-client';
+import {
+  BRANCH_SYNC_AGENT_SENTINEL,
+  MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
+} from '../core/github-client';
 import {
   cloneProjectTask,
   coalesceCachedTaskStatus,
@@ -88,14 +117,34 @@ import {
 import type { MindmapViewState, ProjectWorkspaceUiState } from '../core/project-ui-state';
 import type { MindmapLinkRef } from '../core/link-relocation';
 import { mindmapViewFromProjectUiState, projectWorkspaceUiFromMindmap } from '../core/project-ui-state';
-import { agentTurnMayCompleteWorkflow } from '../core/agent-run-completion';
+import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from '../core/agent-run-completion';
 import { isWorkflowTerminalAgentReply, type AgentRunTextSource } from '../core/agent-run-response';
 import { AgentCommunicationsService } from './agent-communications.service';
 import {
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
+  formatGrillingReplyAcceptRecommendations,
+  type GrillingQuestion,
+} from '../core/agent-interaction-prompt';
+import {
+  compareOrchestrationDispatchOrder,
   isOrchestrationRunActive,
+  orchestrationDispatchBlockReason,
   orchestrationRunLabel,
   orchestrationScopeForRun,
+  tasksInOrchestrationScope,
 } from '../core/graph-orchestration';
+import {
+  orchestrationTaskDispatchDiagnostics,
+  summarizeOrchestrationDispatchBlockers,
+  type OrchestrationTaskDispatchDiagnostics,
+} from '../core/orchestration-dispatch-diagnostics';
+import { canonicalTaskGraphEdges } from '../core/task-graph';
+import {
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphEdges,
+} from '../core/task-graph-tab-debug';
+import { graphEdgesForRun } from '../core/task-ready';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_ATTEMPTS = 300;
@@ -134,6 +183,7 @@ export class BattleplanStore {
   private readonly api = inject(BattleplanApi);
   private readonly preferences = inject(AppPreferences);
   private readonly agentComms = inject(AgentCommunicationsService);
+  readonly projectService = inject(ProjectService);
 
   constructor() {
     this.agentComms.attachBridge({
@@ -176,12 +226,19 @@ export class BattleplanStore {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly busy = signal(false);
-  readonly pendingReply = signal(false);
+  /** Cursor chat wait UI: idle | waiting on agent reply. */
+  readonly chatAgentWaitMode = signal<'idle' | 'waiting'>('idle');
+  readonly pendingReply = computed(() => this.chatAgentWaitMode() !== 'idle');
   readonly editorLoading = signal(false);
   readonly chatAgentSyncing = signal(false);
+  readonly chatLatestAgentRun = signal<import('../core/agent-run-response').AgentRunTextSource | undefined>(undefined);
+  readonly cursorUsePlanMode = signal(false);
+  readonly cursorPlanModeSaving = signal(false);
+  readonly chatPendingCursorDialog = signal<import('../core/agent-interaction-prompt').GrillingQuestion[]>([]);
   readonly chatActionPending = signal<'send' | 'execute' | 'merge' | null>(null);
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
+  readonly pendingChangesSyncing = signal(false);
   readonly pendingChanges = computed(() => {
     const projectId = this.projectId();
     if (!projectId) return [];
@@ -191,6 +248,9 @@ export class BattleplanStore {
   readonly openTabs = signal<string[]>([]);
   readonly taskPanelErrors = signal<Record<string, TaskPanelErrorState>>({});
   readonly generateTasksSession = signal<GenerateTasksSessionState | null>(null);
+  readonly graphGapAuditSearchIds = signal<string[]>([]);
+  readonly graphGapAuditAmendIds = signal<string[]>([]);
+  readonly taskGraphsFormatUpgradeProjectId = signal<string | null>(null);
   readonly discoveryCompleteSummary = signal<DiscoveryCompleteSummary | null>(null);
 
   dismissDiscoveryCompleteSummary(): void {
@@ -214,7 +274,7 @@ export class BattleplanStore {
   canResumeStuckDiscovery(taskId: string): boolean {
     if (this.hasActiveDiscoverySession(taskId)) return false;
     const task = this.tasks().find((item) => item.task_id === taskId);
-    if (!task) return false;
+    if (!task || isBrainstormingAbandoned(task)) return false;
     return canOfferLegacyDiscoveryResume(
       task,
       this.messagesForDiscoveryResume(taskId),
@@ -330,19 +390,248 @@ export class BattleplanStore {
   }
 
   private async recoverDiscoveryProgress(projectId: string, taskId: string): Promise<void> {
-    this.hydrateDiscoverySessionFromProject(taskId);
-    await this.reconcileDiscoverySessionForTask(projectId, taskId);
-    if (!this.generateTasksSessionFor(taskId)) {
-      if (!this.canResumeStuckDiscovery(taskId)) return;
-      const previousError = this.error();
-      await this.resumeStuckDiscoveryForTask(projectId, taskId);
-      if (this.error() && !previousError) {
-        this.error.set(null);
+    const task = this.tasks().find((item) => item.task_id === taskId);
+    if (!canAutoResumeDiscoveryOnOpen(task)) {
+      if (task && isBrainstormingAbandoned(task)) {
+        this.hydrateDiscoverySessionFromProject(taskId);
       }
       return;
     }
-    if (this.busy()) return;
-    await this.tryImportDiscoveryJson(projectId, taskId, undefined, { forcePartitionGraph: true });
+    this.hydrateDiscoverySessionFromProject(taskId);
+    await this.reconcileDiscoverySessionForTask(projectId, taskId);
+  }
+
+  /** Stop Start Discovery / grilling without abandoning the whole task. */
+  async abandonBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task)) return;
+    await this.abortDiscoverySession(task.task_id, task.project_id);
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: true,
+      };
+      if (task.status === 'DOING') {
+        patch.status = 'REVIEW';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming abandoned. Send a message or Continue Brainstorming to start fresh.');
+  }
+
+  async syncTaskGraphsToGit(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.syncTaskGraphsToGitMirror(projectId);
+      await this.reloadTasks();
+    });
+    const project = this.project();
+    const branch = project ? projectSourceBranch(project) : 'develop';
+    this.notice.set(`Task graphs synced locally and pushed to Source Branch "${branch}" when GitHub credentials are configured.`);
+  }
+
+  async pullTaskGraphsFromSourceBranch(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.pullTaskGraphsFromSourceBranch(projectId);
+      await this.reloadTasks();
+    });
+    if (!this.error()) {
+      const proj = this.project();
+      const branch = proj ? projectSourceBranch(proj) : 'develop';
+      this.notice.set(`Task graphs loaded from Source Branch "${branch}".`);
+    }
+  }
+
+  async importTaskGraphsFromGit(): Promise<void> {
+    await this.pullTaskGraphsFromSourceBranch();
+  }
+
+  async checkTaskGraphsFormatUpgrade(projectId: string): Promise<void> {
+    const needs = await this.api.projectNeedsTaskGraphsFormatUpgrade(projectId);
+    this.taskGraphsFormatUpgradeProjectId.set(needs ? projectId : null);
+  }
+
+  async confirmTaskGraphsFormatUpgrade(): Promise<void> {
+    const projectId = this.taskGraphsFormatUpgradeProjectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const updated = await this.api.confirmTaskGraphsFormatUpgrade(projectId);
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
+      await this.reloadTasks();
+    });
+    if (!this.error()) {
+      this.taskGraphsFormatUpgradeProjectId.set(null);
+      const proj = this.project();
+      const branch = proj ? projectSourceBranch(proj) : 'develop';
+      this.notice.set(`Project format upgraded. task_graphs.json was committed and pushed to Source Branch "${branch}".`);
+    }
+  }
+
+  private graphGapAuditPartitionsForTask(
+    host: ProjectTask | null | undefined,
+  ): ReturnType<typeof summarizeTaskGraphPartitions> {
+    const project = this.project();
+    if (!project) return [];
+    const brainstormRootTaskId = host && canShowTaskGraphGapAudit(host)
+      ? host.task_id
+      : undefined;
+    return summarizeTaskGraphPartitions(project, this.tasks(), { brainstormRootTaskId });
+  }
+
+  graphGapAuditPartitions(): ReturnType<typeof summarizeTaskGraphPartitions> {
+    return this.graphGapAuditPartitionsForTask(this.selectedTask());
+  }
+
+  /** Gap audit host task (discovery / brainstorm root, including mis-typed code roots). */
+  canShowGraphGapAudit(task: ProjectTask | null | undefined): boolean {
+    if (!task) return false;
+    if (canShowTaskGraphGapAudit(task)) return true;
+    if (this.graphGapAuditPartitionsForTask(task).length === 0) return false;
+    const brainstorm = this.tasks().find((item) => item.node_kind === 'brainstorm');
+    if (brainstorm) return brainstorm.task_id === task.task_id;
+    const hostedDiscovery = this.hasActiveDiscoverySession(task.task_id)
+      || this.messages().some((message) => message.scope === 'task' && message.task_id === task.task_id);
+    return hostedDiscovery && task.output_type !== 'subproject' && task.output_type !== 'execute';
+  }
+
+  /** Default selection: partitions that still have non-DONE tasks. */
+  refreshGraphGapAuditSelection(): void {
+    const rows = this.graphGapAuditPartitionsForTask(this.selectedTask())
+      .filter((row) => isGapAuditPartitionSelectable(row.graph_id));
+    this.graphGapAuditSearchIds.set(rows.map((row) => row.graph_id));
+    this.graphGapAuditAmendIds.set(
+      rows.filter((row) => row.done_count < row.task_count).map((row) => row.graph_id),
+    );
+  }
+
+  graphGapAuditPartitionLabel(row: ReturnType<typeof summarizeTaskGraphPartitions>[number]): string {
+    return graphGapAuditPartitionLabel(row);
+  }
+
+  isGraphGapAuditSearchSelected(graphId: string): boolean {
+    return this.graphGapAuditSearchIds().includes(graphId);
+  }
+
+  isGraphGapAuditAmendSelected(graphId: string): boolean {
+    return this.graphGapAuditAmendIds().includes(graphId);
+  }
+
+  setGraphGapAuditSearchSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) search.add(graphId);
+    else {
+      search.delete(graphId);
+      amend.delete(graphId);
+    }
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
+  }
+
+  setGraphGapAuditAmendSelected(graphId: string, selected: boolean): void {
+    const search = new Set(this.graphGapAuditSearchIds());
+    const amend = new Set(this.graphGapAuditAmendIds());
+    if (selected) {
+      amend.add(graphId);
+      search.add(graphId);
+    } else amend.delete(graphId);
+    this.graphGapAuditSearchIds.set([...search]);
+    this.graphGapAuditAmendIds.set([...amend]);
+  }
+
+  async runScopedGraphGapAudit(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    const project = this.project();
+    if (!task || !projectId || !project || !this.canShowGraphGapAudit(task)) return;
+    const searchGraphIds = this.graphGapAuditSearchIds().filter((id) => isGapAuditPartitionSelectable(id));
+    const amendGraphIds = this.graphGapAuditAmendIds().filter((id) => isGapAuditPartitionSelectable(id));
+    if (searchGraphIds.length === 0) {
+      this.error.set('Select at least one task graph to search for GAPs.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    if (amendGraphIds.length === 0) {
+      this.error.set('Select at least one task graph that may be amended.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    await this.syncTaskGraphsToGit();
+    if (this.error()) return;
+    const srcBranch = projectSourceBranch(project);
+    const prompt = buildScopedTaskGraphGapAuditMarkdown({
+      gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
+      sourceBranch: srcBranch,
+      searchGraphIds,
+      amendGraphIds,
+    });
+    const humanNote = [
+      'Human context: run a scoped gap audit. Search graphs for context; amend only the writable list.',
+      `Search graph_id: ${searchGraphIds.join(', ')}`,
+      `Amend graph_id: ${amendGraphIds.join(', ')}`,
+      `Source branch: ${srcBranch}`,
+    ].join(' ');
+    await this.sendTaskMessage(`${humanNote}\n\n${prompt}`);
+    if (!this.error()) {
+      this.notice.set('Gap audit sent to the agent. When approved, use Apply gap audit from last reply.');
+    }
+  }
+
+  async applyGapAuditFromLastAssistant(): Promise<void> {
+    const task = this.selectedTask();
+    const projectId = this.projectId();
+    if (!task || !projectId) return;
+    const reply = [...this.messages()].reverse().find((message) => message.role === 'assistant');
+    if (!reply?.content?.trim()) {
+      this.error.set('No assistant reply found in this task chat.');
+      this.adoptGlobalErrorAsTaskPanel(task.task_id);
+      return;
+    }
+    const delta = tryParseGraphDeltaFromAssistant(reply.content);
+    if (delta) {
+      await this.run(async () => {
+        await this.api.applyGraphDeltaProposal(projectId, delta);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('Graph delta from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    const graphsDoc = tryParseTaskGraphsFromAssistant(reply.content);
+    if (graphsDoc) {
+      await this.run(async () => {
+        await this.api.applyTaskGraphsDocument(projectId, graphsDoc);
+        await this.reloadTasks();
+      });
+      if (!this.error()) {
+        this.notice.set('task_graphs.json from the last assistant reply applied to this project.');
+      }
+      return;
+    }
+    this.error.set('Last assistant reply had no graph-delta or task_graphs.json JSON block.');
+    this.adoptGlobalErrorAsTaskPanel(task.task_id);
+  }
+
+  async continueBrainstorming(): Promise<void> {
+    const task = this.selectedTask();
+    if (!task || !isBrainstormRootTask(task) || !isBrainstormingAbandoned(task)) return;
+    await this.run(async () => {
+      const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+        brainstorming_abandoned: false,
+      };
+      if (task.status === 'DONE') {
+        patch.status = 'DOING';
+        patch.manual = true;
+      }
+      this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, patch));
+    });
+    this.notice.set('Brainstorming ready — add a message and Send, or use Start Discovery when you are ready.');
   }
 
   private async reconcileDiscoverySessionForTask(projectId: string, taskId: string): Promise<void> {
@@ -362,10 +651,44 @@ export class BattleplanStore {
   }
 
   readonly project = computed(() => this.projects().find((item) => item.project_id === this.projectId()) ?? null);
+
+  /** Unified task graph edges (stored fork/join/cycle + legacy tree/order on tasks). */
+  readonly taskGraphEdges = computed(() => {
+    const project = this.project();
+    if (!project) return [];
+    return graphEdgesForRun(project, this.tasks());
+  });
   readonly graphOrchestrationRun = computed(() => this.project()?.graph_orchestration ?? null);
   readonly graphOrchestrationActive = computed(() => {
     const run = this.graphOrchestrationRun();
     return run?.status === 'running' || run?.status === 'paused';
+  });
+
+  /** Scoped tasks blocked from orchestration dispatch, with dependency detail for the UI. */
+  readonly orchestrationDispatchBlockers = computed(() => {
+    const run = this.graphOrchestrationRun();
+    const project = this.project();
+    if (!run || !project || !this.graphOrchestrationActive()) return [];
+    const tasks = this.tasks();
+    const edges = graphEdgesForRun(project, tasks);
+    const scoped = tasksInOrchestrationScope(tasks, orchestrationScopeForRun(run, tasks));
+    const rows: Array<{
+      task_id: string;
+      title: string;
+      reason: string;
+      diagnostics: OrchestrationTaskDispatchDiagnostics;
+    }> = [];
+    for (const task of scoped.sort(compareOrchestrationDispatchOrder)) {
+      const reason = orchestrationDispatchBlockReason(task, tasks, edges, run);
+      if (!reason) continue;
+      rows.push({
+        task_id: task.task_id,
+        title: task.title,
+        reason,
+        diagnostics: orchestrationTaskDispatchDiagnostics(task, tasks, edges, run),
+      });
+    }
+    return rows;
   });
   readonly rootProjects = computed(() => this.projects().filter((item) => !item.parent_project_id));
   readonly editorProject = computed(() => {
@@ -397,11 +720,9 @@ export class BattleplanStore {
     return this.agents().find((agent) => agent.agent_id === selection.agentId) ?? null;
   });
 
-  private foregroundWatchGeneration = 0;
   private editorLoadGeneration = 0;
   private panelRefreshGeneration = 0;
   private orchestrationRefreshGeneration = 0;
-  private foregroundWatchTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly tabSnapshots = new Map<string, ProjectTabSnapshot>();
   private readonly taskChatCache = new Map<string, { messages: ChatMessage[]; artifacts: ChatArtifact[]; task: ProjectTask }>();
   async loadProjects(): Promise<ProjectTabRestore | null> {
@@ -482,6 +803,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.ensureActive(projectId);
       this.restoreWorkspace(projectId, cached);
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -565,6 +887,7 @@ export class BattleplanStore {
       this.stopWatch();
       this.projectId.set(projectId);
       await this.preferences.setCurrentProjectId(projectId);
+      await this.projectService.setActive(projectId);
       this.selection.set({ kind: 'project' });
       await this.run(async () => {
         await this.recoverGraphOrchestrationForProject(projectId);
@@ -573,6 +896,7 @@ export class BattleplanStore {
         this.applyConversation(await this.api.listProjectMessages(projectId));
         await this.refreshPendingChanges();
         this.syncDoingBackgroundWatches();
+        await this.checkTaskGraphsFormatUpgrade(projectId);
       });
       this.openTabs.update((tabs) => tabs.includes(projectId) ? tabs : [...tabs, projectId]);
       this.continueProjectWatch(projectId);
@@ -588,47 +912,48 @@ export class BattleplanStore {
   }
 
   private async ensureMindmapPlacementMigrated(projectId: string): Promise<boolean> {
-    const project = this.project();
+    const project = this.projects().find((item) => item.project_id === projectId) ?? this.project();
     if (!project || project.project_id !== projectId) return false;
-    if ((project.mindmap_placement_version ?? 0) >= MINDMAP_PLACEMENT_VERSION) return false;
     const tasks = this.tasks().filter((task) => task.project_id === projectId);
-    const layout = layoutMindmap(
-      project.title,
-      tasks,
-      Number.isFinite(project.map_x) && Number.isFinite(project.map_y)
-        ? { x: project.map_x as number, y: project.map_y as number }
-        : undefined,
-      project.status,
-      project.task_graph_edges,
-      { applyCanvasFrame: true },
-    );
-    const projectNode = layout.nodes.find((node) => node.id === 'project');
-    if (!projectNode) return false;
-    await this.run(async () => {
-      await this.api.updateProject(projectId, {
-        map_x: Math.round(projectNode.x),
-        map_y: Math.round(projectNode.y),
-        mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
+    const patch = computeMindmapPlacementPatch(project, tasks);
+    if (!patch) return false;
+    try {
+      const updatedProject = await this.api.updateProject(projectId, {
+        map_x: patch.project.map_x,
+        map_y: patch.project.map_y,
+        mindmap_placement_version: patch.project.mindmap_placement_version,
       });
-      for (const task of tasks) {
-        const node = layout.nodes.find((item) => item.id === task.task_id);
-        if (!node) continue;
-        const updated = await this.api.updateTask(projectId, task.task_id, {
-          map_x: Math.round(node.x),
-          map_y: Math.round(node.y),
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updatedProject.project_id ? updatedProject : item
+      )));
+      for (const row of patch.tasks) {
+        const task = tasks.find((item) => item.task_id === row.task_id);
+        if (!task) continue;
+        const updated = await this.api.updateTask(projectId, row.task_id, {
+          map_x: row.map_x,
+          map_y: row.map_y,
         });
         this.replaceTask(updated);
       }
       await this.reloadProjects();
-    });
-    return true;
+      await this.reloadTasks();
+      return true;
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Could not migrate mindmap placement.');
+      return false;
+    }
   }
 
   async refreshPendingChanges(): Promise<void> {
     const projectId = this.projectId();
-    const project = this.project();
-    if (!projectId || !project) return;
-    if (!project.repo_url?.trim()) {
+    if (!projectId) return;
+    try {
+      await this.projectService.ensureActive(projectId);
+    } catch {
+      this.setPendingChangesForProject(projectId, []);
+      return;
+    }
+    if (!this.projectService.hasRepository(projectId)) {
       this.setPendingChangesForProject(projectId, []);
       return;
     }
@@ -638,21 +963,20 @@ export class BattleplanStore {
     const tasksSnapshot = this.tasks();
     const codeOutputsSnapshot = { ...this.codeOutputs() };
     const researchOutputsSnapshot = { ...this.researchOutputs() };
+    this.pendingChangesSyncing.set(true);
     try {
-      const current = await this.api.listPendingChanges(projectId);
-      if (!isCurrentSync()) return;
-      const synced = await this.api.syncPendingChanges(projectId, {
+      const rows = await this.api.recomputePendingChanges(projectId, {
         tasks: tasksSnapshot.filter((task) => task.project_id === projectId),
         codeOutputs: codeOutputsSnapshot,
         researchOutputs: researchOutputsSnapshot,
-        current,
       });
       if (!isCurrentSync()) return;
-      await this.api.savePendingChanges(projectId, synced);
-      this.setPendingChangesForProject(projectId, synced);
+      this.setPendingChangesForProject(projectId, rows);
     } catch {
       if (!isCurrentSync()) return;
       this.setPendingChangesForProject(projectId, await this.api.listPendingChanges(projectId));
+    } finally {
+      if (isCurrentSync()) this.pendingChangesSyncing.set(false);
     }
   }
 
@@ -822,8 +1146,10 @@ export class BattleplanStore {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === updated.project_id ? updated : item
       )));
+      this.syncProjectContext(updated);
     });
     if (this.error()) return;
+    await this.projectService.reload(projectId);
     await this.refreshPendingChanges();
   }
 
@@ -889,12 +1215,28 @@ export class BattleplanStore {
     if (!project) return;
     const projectId = project.project_id;
     await this.run(async () => {
-      const updated = await this.api.approveProjectRelease(projectId);
-      this.projects.update((projects) => projects.map((item) => (
-        item.project_id === updated.project_id ? updated : item
-      )));
-      this.applyConversation(await this.api.listProjectMessages(projectId));
-      this.notice.set('Version branch merged into develop.');
+      try {
+        const updated = await this.api.approveProjectRelease(projectId);
+        this.projects.update((projects) => projects.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.applyConversation(await this.api.listProjectMessages(projectId));
+        this.notice.set('Version branch merged into develop.');
+        await this.refreshPendingChanges();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Merge failed.';
+        const { isBranchNotSyncedError } = await import('../core/github-client');
+        if (message.includes(BRANCH_SYNC_AGENT_SENTINEL) || isBranchNotSyncedError(error)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+          this.notice.set('Working branch is behind the source branch — the project agent is syncing. Retry Approve and merge after the push.');
+          this.agentComms.ensureProjectWatch(projectId);
+        } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+          this.applyConversation(await this.api.listProjectMessages(projectId));
+          this.notice.set('Merge conflict — the project agent is resolving it.');
+          this.agentComms.ensureProjectWatch(projectId);
+        }
+        throw error;
+      }
     });
   }
 
@@ -942,13 +1284,19 @@ export class BattleplanStore {
   async saveProject(patch: {
     title: string;
     repo_url: string;
-    starting_ref: string;
+    release_source_ref?: string;
+    release_target_ref?: string;
+    project_working_branch?: string;
+    /** @deprecated use release_source_ref */
+    starting_ref?: string;
     github_pat: string;
     dar: string;
     initial_prompt?: string;
     default_research_agent_id?: string;
     default_code_agent_id?: string;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
+    release_post_merge_prompt?: string;
+    prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
   }): Promise<void> {
     const project = this.project();
     if (!project) return;
@@ -963,7 +1311,9 @@ export class BattleplanStore {
   async saveEditorProject(patch: {
     title: string;
     repo_url: string;
-    starting_ref: string;
+    release_source_ref?: string;
+    /** @deprecated use release_source_ref */
+    starting_ref?: string;
     github_pat: string;
     dar: string;
     initial_prompt?: string;
@@ -1004,27 +1354,70 @@ export class BattleplanStore {
     if (projectId && this.selection().kind === 'project') await this.selectProject(projectId);
   }
 
+  /** Synchronous in-memory pin used before drag affordance clears (prevents layout snap-back). */
+  commitMindmapPosition(id: string, x: number, y: number): boolean {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    if (id === 'project') {
+      const project = this.project();
+      if (!project) return false;
+      const map_x = Math.round(x);
+      const map_y = Math.round(y);
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === project.project_id ? { ...item, map_x, map_y } : item
+      )));
+      return true;
+    }
+    const task = this.tasks().find((item) => item.task_id === id);
+    if (!task) return false;
+    const placed = placeTaskOnMindmapForTask(x, y, task);
+    this.replaceTask({ ...task, map_x: placed.x, map_y: placed.y });
+    return true;
+  }
+
+  /** Bump placement version only when pins are framed and no full relayout is required. */
+  private async maybeBumpMindmapPlacementVersionOnly(projectId: string): Promise<void> {
+    const project = this.projects().find((item) => item.project_id === projectId);
+    if (!project) return;
+    const tasks = this.tasks().filter((task) => task.project_id === projectId);
+    const patch = computeMindmapPlacementPatch(project, tasks);
+    if (!patch || patch.tasks.length > 0) return;
+    const updated = await this.api.updateProject(projectId, {
+      map_x: patch.project.map_x,
+      map_y: patch.project.map_y,
+      mindmap_placement_version: patch.project.mindmap_placement_version,
+    });
+    this.projects.update((projects) => projects.map((item) => (
+      item.project_id === updated.project_id ? updated : item
+    )));
+  }
+
   async placeNode(id: string, x: number, y: number): Promise<void> {
-    const map_x = Math.round(x);
-    const map_y = Math.round(y);
+    if (!this.commitMindmapPosition(id, x, y)) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        this.error.set('Could not save the node position (invalid coordinates).');
+      }
+      return;
+    }
     try {
       if (id === 'project') {
         const project = this.project();
         if (!project) return;
-        this.projects.update((projects) => projects.map((item) => item.project_id === project.project_id ? { ...item, map_x, map_y } : item));
-        const updated = await this.api.updateProject(project.project_id, { map_x, map_y });
+        const updated = await this.api.updateProject(project.project_id, {
+          map_x: project.map_x,
+          map_y: project.map_y,
+        });
         this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
+        await this.maybeBumpMindmapPlacementVersionOnly(project.project_id);
         return;
       }
       const task = this.tasks().find((item) => item.task_id === id);
       if (!task) return;
-      const placed = placeTaskOnMindmapForTask(x, y, task);
-      this.replaceTask({ ...task, map_x: placed.x, map_y: placed.y });
       const updated = await this.api.updateTask(task.project_id, task.task_id, {
-        map_x: placed.x,
-        map_y: placed.y,
+        map_x: task.map_x,
+        map_y: task.map_y,
       });
       this.replaceTask(updated);
+      await this.maybeBumpMindmapPlacementVersionOnly(task.project_id);
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Could not save the node position.');
     }
@@ -1047,19 +1440,21 @@ export class BattleplanStore {
     void this.syncProjectPanelAfterOpen(projectId, generation);
   }
 
-  async sendProjectMessage(message: string): Promise<void> {
+  async sendProjectMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     let runId: string | undefined;
+    this.chatAgentWaitMode.set('waiting');
     await this.run(async () => {
-      const sent = await this.api.sendProjectMessage(projectId, message);
+      const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
       runId = sent.run_id;
       this.rememberMessage(sent);
       await this.reloadProjects();
     });
     if (runId && !this.error()) {
-      await this.syncProjectUserRun(projectId, runId);
-      void this.watchProject(projectId, runId);
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
     }
   }
 
@@ -1106,11 +1501,12 @@ export class BattleplanStore {
         partitionIndex: 0,
       };
       this.generateTasksSession.set(session);
-      if (sourceTask.status !== 'DOING' && sourceTask.status !== 'DONE') {
-        await this.run(async () => {
-          this.replaceTask(await this.api.updateTask(projectId, taskId, { status: 'DOING', manual: true }));
-        });
-      }
+      await this.run(async () => {
+        this.replaceTask(await this.api.updateTask(projectId, taskId, {
+          brainstorming_abandoned: false,
+          ...(sourceTask.status !== 'DOING' ? { status: 'DOING' as const, manual: true } : {}),
+        }));
+      });
       await this.persistDiscoverySession(projectId, session);
     }
     let runId: string | undefined;
@@ -1457,8 +1853,17 @@ export class BattleplanStore {
   }
 
   private async abortDiscoverySession(taskId: string, projectId: string): Promise<void> {
-    const session = this.generateTasksSession();
-    if (!session || session.sourceTaskId !== taskId) return;
+    const session = this.generateTasksSessionFor(taskId)
+      ?? (this.project()?.discovery_session?.source_task_id === taskId
+        ? this.hydratedDiscoverySessionForTask(taskId)
+        : null);
+    if (!session) {
+      await this.run(async () => {
+        await this.api.updateProject(projectId, { discovery_session: undefined });
+      });
+      this.generateTasksSession.set(null);
+      return;
+    }
     this.generateTasksSession.set(null);
     await this.run(async () => {
       await this.api.updateProject(projectId, { discovery_session: undefined });
@@ -1601,6 +2006,8 @@ export class BattleplanStore {
   async openTask(taskId: string): Promise<void> {
     this.stopWatch();
     this.error.set(null);
+    const rootProjectId = this.projectId();
+    if (rootProjectId) void this.projectService.ensureActive(rootProjectId);
     const existing = this.tasks().find((item) => item.task_id === taskId);
     const kind = existing?.output_type === 'subproject' ? 'subproject' : 'task';
     this.selection.set({ kind, taskId });
@@ -1676,11 +2083,10 @@ export class BattleplanStore {
     const layout = layoutMindmap(
       project.title,
       this.tasks(),
-      Number.isFinite(project.map_x) && Number.isFinite(project.map_y)
-        ? { x: project.map_x as number, y: project.map_y as number }
-        : undefined,
+      resolvePersistedMindmapPin(project.map_x, project.map_y),
       project.status,
-      project.task_graph_edges,
+      this.taskGraphEdges(),
+      layoutMindmapOptionsForProject(project, this.tasks()),
     );
     const source = layout.nodes.find((node) => node.id === input.sourceId);
     if (!source) return null;
@@ -1755,14 +2161,58 @@ export class BattleplanStore {
     });
   }
 
-  async updateProjectTaskGraph(edges: import('../core/task-graph').TaskGraphEdge[]): Promise<void> {
+  async updateProjectTaskGraph(
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<void> {
     const projectId = this.projectId();
-    if (!projectId) return;
+    if (!projectId) {
+      logGraphTabTrace('store', 'update_project_task_graph:skipped', { reason: 'no_project_id' });
+      return;
+    }
+    logGraphTabTrace('store', 'update_project_task_graph:start', {
+      project_id: projectId,
+      proposed: summarizeTaskGraphEdges(edges),
+      busy: this.busy(),
+    });
     await this.run(async () => {
-      const tasks = await this.api.updateProjectTaskGraph(projectId, edges);
-      for (const task of tasks) this.replaceTask(task);
-      this.projects.set(await this.api.listProjects());
-      this.notice.set('Task graph updated.');
+      try {
+        const tasks = await this.api.updateProjectTaskGraph(projectId, edges, options);
+        logGraphTabTrace('store', 'update_project_task_graph:engine_returned', {
+          project_id: projectId,
+          task_count: tasks.length,
+          returned_dependencies_sample: tasks.slice(0, 5).map((task) => ({
+            task_id: task.task_id,
+            dependencies: task.dependencies,
+            sibling_dependencies: task.sibling_dependencies ?? [],
+          })),
+        });
+        for (const task of tasks) this.replaceTask(task);
+        const projects = await this.api.listProjects();
+        const canonical = canonicalTaskGraphEdges(
+          { task_graph_edges: edges },
+          tasks,
+        );
+        this.projects.set(projects.map((item) => (
+          item.project_id === projectId
+            ? { ...item, task_graph_edges: canonical }
+            : item
+        )));
+        logGraphTabTrace('store', 'update_project_task_graph:done', {
+          project_id: projectId,
+          canonical: summarizeTaskGraphEdges(canonical),
+          ui_edges: summarizeTaskGraphEdges(this.taskGraphEdges()),
+        });
+        this.notice.set('Task graph updated.');
+      } catch (error) {
+        logGraphTabError('store', 'update_project_task_graph', error, { project_id: projectId });
+        throw error;
+      }
+    });
+    logGraphTabTrace('store', 'update_project_task_graph:finished', {
+      project_id: projectId,
+      error: this.error(),
+      notice: this.notice(),
     });
   }
 
@@ -1786,14 +2236,20 @@ export class BattleplanStore {
     }, ms);
   }
 
-  async forceStartGraphRecovery(): Promise<void> {
+  async forceStartGraphRecovery(
+    source: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource,
+  ): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     await this.run(async () => {
-      const project = await this.api.forceStartGraphRecovery(projectId);
+      const project = await this.api.forceStartGraphRecovery(projectId, { source });
       this.applyProject(project);
       await this.reloadTasks();
-      this.notice.set('Graph recovery started from local storage.');
+      this.notice.set(
+        source === 'git'
+          ? 'Graph recovery started from task_graphs.json on the Source Branch (Git).'
+          : 'Graph recovery started from local task files and project config.',
+      );
       this.syncGraphRecoveryAutoAdvance();
     });
   }
@@ -1851,6 +2307,7 @@ export class BattleplanStore {
     sibling_dependencies: string[];
     research_agent_id?: string;
     code_agent_id?: string;
+    cursor_chat_link?: string;
     brief?: import('../core/task-brief').TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<void> {
@@ -1859,6 +2316,10 @@ export class BattleplanStore {
     await this.run(async () => {
       const updated = await this.api.updateTask(task.project_id, task.task_id, patch);
       this.replaceTask(updated);
+      await this.reloadTasks();
+      if (this.canShowGraphGapAudit(updated)) {
+        this.refreshGraphGapAuditSelection();
+      }
       this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
       this.notice.set('Task saved.');
     });
@@ -1902,9 +2363,9 @@ export class BattleplanStore {
       return;
     }
     if (runId) {
-      await this.syncTaskUserRun(taskId, runId);
-      void this.watchTask(taskId, runId).finally(() => this.syncDoingBackgroundWatches());
+      this.chatAgentWaitMode.set('waiting');
       this.agentComms.ensureTaskWatch(taskId);
+      this.syncDoingBackgroundWatches();
     }
   }
 
@@ -1967,7 +2428,28 @@ export class BattleplanStore {
       });
       this.applyProject(project);
       await this.reloadTasks();
-      this.notice.set(orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.');
+      const blockerSummary = summarizeOrchestrationDispatchBlockers(
+        this.orchestrationDispatchBlockers().map((row) => row.diagnostics),
+      );
+      if (blockerSummary) {
+        this.notice.set(
+          `${orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.'}\nWaiting: ${blockerSummary}`,
+        );
+      } else {
+        this.notice.set(orchestrationRunLabel(project.graph_orchestration) ?? 'Task graph orchestration started.');
+      }
+      this.ensureOrchestrationWatches(project);
+    });
+  }
+
+  async approveOrchestrationCrossGraphPrerequisite(fromTaskId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const project = await this.api.approveOrchestrationCrossGraphPrerequisite(projectId, fromTaskId);
+      this.applyProject(project);
+      await this.reloadTasks();
+      this.notice.set('Cross-graph prerequisite approved for this orchestration run.');
       this.ensureOrchestrationWatches(project);
     });
   }
@@ -1981,6 +2463,22 @@ export class BattleplanStore {
       this.applyProject(project);
       await this.reloadTasks();
       this.notice.set('Task graph orchestration stopped.');
+    });
+  }
+
+  async forceAdvanceOrchestrationTask(taskId?: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const project = await this.api.forceAdvanceOrchestrationTask(projectId, taskId);
+      this.applyProject(project);
+      await this.reloadTasks();
+      this.notice.set(
+        taskId
+          ? 'Forced orchestration advance for the selected in-flight task.'
+          : 'Forced orchestration advance for in-flight tasks.',
+      );
+      this.ensureOrchestrationWatches(project);
     });
   }
 
@@ -2014,6 +2512,18 @@ export class BattleplanStore {
     });
   }
 
+  loadGraphOrchestrationTraceText(projectId?: string): string {
+    const id = projectId ?? this.projectId();
+    if (!id) return '';
+    return this.api.getGraphOrchestrationTraceText(id);
+  }
+
+  clearGraphOrchestrationTrace(projectId?: string): void {
+    const id = projectId ?? this.projectId();
+    if (!id) return;
+    this.api.clearGraphOrchestrationTrace(id);
+  }
+
   async executeSubprojectChat(): Promise<void> {
     const editor = this.editorProject();
     if (!editor) return;
@@ -2030,17 +2540,78 @@ export class BattleplanStore {
       this.applyConversation(await this.api.listProjectMessages(editor.project_id));
     });
     if (runId && !this.error()) {
-      await this.syncProjectUserRun(projectId, runId);
-      void this.watchProject(projectId, runId);
+      this.chatAgentWaitMode.set('waiting');
+      this.agentComms.ensureProjectWatch(projectId);
       const task = this.selectedTask();
       if (task?.output_type === 'subproject') this.agentComms.ensureTaskWatch(task.task_id);
     }
   }
 
-  async sendTaskMessage(message: string): Promise<void> {
-    const task = this.selectedTask();
+  async approveAgentBuildSpec(): Promise<void> {
+    const selection = this.selection().kind;
+    const buildMessage = CURSOR_EXECUTE_PLAN_USER_MESSAGE;
+    const buildOptions = { mode: 'agent' as const };
+    if (selection === 'project') {
+      await this.sendProjectMessage(buildMessage, buildOptions);
+      return;
+    }
+    if (selection === 'subproject') {
+      await this.sendSubprojectMessage(buildMessage, buildOptions);
+      return;
+    }
+    await this.sendTaskMessage(buildMessage, buildOptions);
+  }
+
+  private async sendSubprojectMessage(
+    message: string,
+    sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<void> {
+    const editor = this.editorProject();
+    if (!editor) return;
+    const projectId = editor.project_id;
+    let runId: string | undefined;
+    this.chatAgentWaitMode.set('waiting');
+    await this.run(async () => {
+      const sent = await this.api.sendProjectMessage(projectId, message, sendOptions);
+      runId = sent.run_id;
+      this.rememberMessage(sent);
+      await this.reloadProjects();
+      this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+    });
+    if (runId && !this.error()) {
+      this.agentComms.ensureProjectWatch(projectId);
+    } else if (this.error()) {
+      this.chatAgentWaitMode.set('idle');
+    }
+  }
+
+  async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
+    const message = formatGrillingReplyAcceptRecommendations(questions);
+    if (this.selection().kind === 'project') {
+      await this.sendProjectMessage(message);
+      return;
+    }
+    await this.sendTaskMessage(message);
+  }
+
+  async sendTaskMessage(message: string, sendOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' }): Promise<void> {
+    let task = this.selectedTask();
     if (!task) return;
     const taskId = task.task_id;
+    if (isBrainstormRootTask(task) && (isBrainstormingAbandoned(task) || task.status === 'DONE')) {
+      await this.run(async () => {
+        const patch: { brainstorming_abandoned: boolean; status?: TaskStatus; manual?: boolean } = {
+          brainstorming_abandoned: false,
+        };
+        if (task!.status === 'DONE') {
+          patch.status = 'DOING';
+          patch.manual = true;
+        }
+        this.replaceTask(await this.api.updateTask(task!.project_id, taskId, patch));
+      });
+      if (this.error()) return;
+      task = this.tasks().find((item) => item.task_id === taskId) ?? task;
+    }
     const layeredSession = this.generateTasksSessionFor(taskId);
     if (layeredSession && isGenerateTasksEndCommand(message)) {
       await this.abortDiscoverySession(taskId, task.project_id);
@@ -2056,10 +2627,11 @@ export class BattleplanStore {
     this.clearTaskPanelError(taskId);
     this.patchTaskStatus(taskId, 'DOING');
     this.agentComms.registerPendingReply(taskId);
+    this.chatAgentWaitMode.set('waiting');
     let runId: string | undefined;
     let watchProjectId: string | undefined;
     await this.run(async () => {
-      const sent = await this.api.sendTaskMessage(taskId, message);
+      const sent = await this.api.sendTaskMessage(taskId, message, sendOptions);
       runId = sent.run_id;
       this.rememberMessage(sent);
       if (task.output_type === 'subproject' && task.subproject_id) {
@@ -2073,30 +2645,26 @@ export class BattleplanStore {
     if (this.error()) {
       this.adoptGlobalErrorAsTaskPanel(taskId);
       this.patchTaskStatus(taskId, 'REVIEW');
+      this.chatAgentWaitMode.set('idle');
       this.syncDoingBackgroundWatches();
       return;
     }
     if (runId) {
       if (watchProjectId) {
-        await this.syncProjectUserRun(watchProjectId, runId);
-        void this.watchProject(watchProjectId, runId);
+        this.agentComms.ensureProjectWatch(watchProjectId);
         this.agentComms.ensureTaskWatch(taskId);
       } else {
-        await this.syncTaskUserRun(taskId, runId);
         if (this.generateTasksSessionFor(taskId)) {
-          await this.watchTask(taskId, runId);
+          await this.waitForTaskAgentTurn(taskId, runId);
           await this.run(async () => {
             this.applyTaskConversation(await this.api.listTaskMessages(taskId));
           });
           await this.tryImportDiscoveryJson(task.project_id, taskId, runId);
-        } else {
-          void this.watchTask(taskId, runId).finally(() => this.syncDoingBackgroundWatches());
         }
         this.agentComms.ensureTaskWatch(taskId);
       }
     } else {
-      // Synchronous agent replies (e.g. library research) finish in the same request.
-      this.syncDoingBackgroundWatches();
+      this.chatAgentWaitMode.set('idle');
     }
     this.syncDoingBackgroundWatches();
   }
@@ -2203,57 +2771,21 @@ export class BattleplanStore {
   }
 
   private continueProjectWatch(projectId: string): void {
-    const runId = unansweredRun(this.messages());
-    if (runId) void this.watchProject(projectId, runId);
+    this.agentComms.ensureProjectWatch(projectId);
+    const agentId = this.projects().find((item) => item.project_id === projectId)?.cursor_agent_id;
+    if (agentId && this.api.agentHasQueuedCursorRuns(agentId)) {
+      this.chatAgentWaitMode.set('waiting');
+    } else if (unansweredRun(this.messages())) {
+      this.chatAgentWaitMode.set('waiting');
+    }
   }
 
   private continueTaskWatch(taskId: string): void {
-    const runId = unansweredRunForTask(this.messages(), taskId);
-    if (runId) void this.watchTask(taskId, runId);
-  }
-
-  private syncProjectUserRun(projectId: string, runId: string): Promise<void> {
-    return this.pollSync(async () => {
-      if (!this.watchingProjectChat(projectId)) return true;
-      const page = await this.api.listProjectMessages(projectId);
-      if (!this.watchingProjectChat(projectId)) return true;
-      this.applyConversation(page);
-      return hasUserRun(page.messages, runId);
-    });
-  }
-
-  private syncTaskUserRun(taskId: string, runId: string): Promise<void> {
-    return this.pollSync(async () => {
-      const selection = this.selection();
-      if (!this.watchingTaskChat(taskId, selection)) return true;
-      const result = await this.api.listTaskMessages(taskId);
-      const current = this.selection();
-      if (!this.watchingTaskChat(taskId, current)) return true;
-      this.applyTaskConversation(result);
-      return hasUserRun(result.messages, runId);
-    });
-  }
-
-  private pollSync(load: () => Promise<boolean>): Promise<void> {
-    return new Promise((resolve) => {
-      const tick = (attempt: number) => {
-        void (async () => {
-          let done = false;
-          try {
-            done = await load();
-          } catch {
-            resolve();
-            return;
-          }
-          if (done || attempt + 1 >= POLL_ATTEMPTS) {
-            resolve();
-            return;
-          }
-          setTimeout(() => tick(attempt + 1), POLL_INTERVAL_MS);
-        })();
-      };
-      tick(0);
-    });
+    this.agentComms.ensureTaskWatch(taskId);
+    const task = this.tasks().find((item) => item.task_id === taskId);
+    if (task) {
+      this.syncChatAgentWaitForTask(task, this.messages());
+    }
   }
 
   private subprojectCursorAgentId(subprojectId: string): string | undefined {
@@ -2293,6 +2825,9 @@ export class BattleplanStore {
         const projectId = this.projectId();
         if (projectId) {
           await this.recoverDiscoveryProgress(projectId, taskId);
+        }
+        if (canRunGenerateTasks(result.task)) {
+          this.refreshGraphGapAuditSelection();
         }
       }
       if (generation === this.panelRefreshGeneration) {
@@ -2345,7 +2880,13 @@ export class BattleplanStore {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Merge failed.';
-      if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        const refreshed = await this.api.listTaskMessages(taskId, { syncAgent: false });
+        this.applyTaskConversation(refreshed);
+        this.continueTaskWatch(taskId);
+        this.agentComms.ensureTaskWatch(taskId);
+        this.notice.set('Working branch is behind the source branch — the task agent is syncing. Retry Approve after the push.');
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         const refreshed = await this.api.listTaskMessages(taskId);
         this.applyTaskConversation(refreshed);
         this.continueTaskWatch(taskId);
@@ -2369,7 +2910,7 @@ export class BattleplanStore {
     try {
       const message = await this.api.executeReleaseProjectChanges(projectId);
       runId = message.run_id ?? undefined;
-      this.setPendingChangesForProject(projectId, []);
+      await this.refreshPendingChanges();
       const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project?.project_id && page.project ? page.project : item
@@ -2377,20 +2918,39 @@ export class BattleplanStore {
       if (this.watchingProjectChat(projectId)) this.applyConversation(page);
       this.notice.set('Release merge complete. Version bump agent started.');
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Release failed.');
-      try {
-        const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
-        this.applyConversation(page);
-      } catch {
-        // ignore secondary failure
+      const message = error instanceof Error ? error.message : 'Release failed.';
+      if (message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        try {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+        } catch {
+          // ignore secondary failure
+        }
+        this.notice.set('Release: source branch is behind Target — the project agent is syncing. Retry Release Changes after the push.');
+        this.agentComms.ensureProjectWatch(projectId);
+      } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
+        try {
+          this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
+        } catch {
+          // ignore secondary failure
+        }
+        this.notice.set('Release merge conflict — the project agent is resolving it. Retry Release Changes after the push.');
+        this.agentComms.ensureProjectWatch(projectId);
+      } else {
+        this.error.set(message);
+        try {
+          const page = await this.api.listProjectMessages(projectId, { syncAgent: false });
+          this.applyConversation(page);
+        } catch {
+          // ignore secondary failure
+        }
+        return;
       }
+      this.error.set(message);
       return;
     }
     if (runId) {
-      if (this.watchingProjectChat(projectId)) {
-        await this.syncProjectUserRun(projectId, runId);
-        void this.watchProject(projectId, runId);
-      }
+      this.chatAgentWaitMode.set('waiting');
+      this.agentComms.ensureProjectWatch(projectId);
     }
     this.syncDoingBackgroundWatches();
   }
@@ -2426,14 +2986,10 @@ export class BattleplanStore {
     });
   }
 
-  private watchProject(projectId: string, runId: string): Promise<void> {
-    return this.poll(async (generation) => {
-      if (!this.stillWatching(generation) || !this.watchingProjectChat(projectId)) return true;
-      const page = await this.api.listProjectMessages(projectId);
-      if (!this.stillWatching(generation) || !this.watchingProjectChat(projectId)) return true;
-      this.applyConversation(page);
-      return hasAssistant(page.messages, runId);
-    });
+  private watchProject(projectId: string, _runId: string): Promise<void> {
+    this.agentComms.ensureProjectWatch(projectId);
+    this.chatAgentWaitMode.set('waiting');
+    return Promise.resolve();
   }
 
   private watchingTaskChat(taskId: string, selection: Selection): boolean {
@@ -2451,82 +3007,34 @@ export class BattleplanStore {
     return false;
   }
 
-  private watchTask(taskId: string, runId: string): Promise<void> {
-    return this.poll(async (generation) => {
-      const selection = this.selection();
-      if (!this.stillWatching(generation) || !this.watchingTaskChat(taskId, selection)) return true;
-      const result = await this.api.listTaskMessages(taskId);
-      const current = this.selection();
-      if (!this.stillWatching(generation) || !this.watchingTaskChat(taskId, current)) return true;
-      this.applyTaskConversation(result);
-      await this.refreshOutput(result.task);
-      return hasAssistant(result.messages, runId, result.latestAgentRun);
-    });
-  }
-
-  private poll(load: (generation: number) => Promise<boolean>): Promise<void> {
-    this.stopWatch();
-    const generation = ++this.foregroundWatchGeneration;
-    this.pendingReply.set(true);
-    return new Promise((resolve) => {
-      const finish = (done: boolean, timedOut: boolean) => {
-        if (generation !== this.foregroundWatchGeneration) {
-          resolve();
-          return;
-        }
-        this.pendingReply.set(false);
-        if (timedOut && !done) this.notice.set('Still waiting for Cursor. Reopen the chat to check again.');
-        resolve();
-      };
-      const tick = (attempt: number) => {
-        void (async () => {
-          if (!this.stillWatching(generation)) {
-            resolve();
-            return;
-          }
-          let done = false;
-          try {
-            done = await load(generation);
-          } catch (error) {
-            if (!this.stillWatching(generation)) {
-              resolve();
-              return;
-            }
-            this.error.set(error instanceof Error ? error.message : 'Request failed.');
-          }
-          if (!this.stillWatching(generation)) {
-            resolve();
-            return;
-          }
-          if (done || attempt + 1 >= POLL_ATTEMPTS) {
-            finish(done, !done);
-            return;
-          }
-          this.foregroundWatchTimer = setTimeout(() => tick(attempt + 1), POLL_INTERVAL_MS);
-        })();
-      };
-      tick(0);
-    });
-  }
-
-  private stillWatching(generation: number): boolean {
-    return generation === this.foregroundWatchGeneration;
+  private watchTask(taskId: string, _runId: string): Promise<void> {
+    this.agentComms.ensureTaskWatch(taskId);
+    this.chatAgentWaitMode.set('waiting');
+    return Promise.resolve();
   }
 
   private stopWatch(): void {
-    this.foregroundWatchGeneration += 1;
-    if (this.foregroundWatchTimer) clearTimeout(this.foregroundWatchTimer);
-    this.foregroundWatchTimer = undefined;
-    this.pendingReply.set(false);
+    this.chatAgentWaitMode.set('idle');
   }
 
   private applyConversation(page: ConversationPage): void {
     this.messages.set(page.messages);
     this.artifacts.set(page.artifacts ?? []);
+    if (this.watchingProjectChat(this.projectId() ?? '')) {
+      this.chatLatestAgentRun.set(page.latestAgentRun);
+      this.chatPendingCursorDialog.set(page.pendingCursorDialog ?? []);
+      if (page.cursorUsePlanMode !== undefined) {
+        this.cursorUsePlanMode.set(page.cursorUsePlanMode);
+      }
+    }
     if (page.project) {
       this.projects.update((projects) => projects.map((item) => (
         item.project_id === page.project!.project_id ? page.project! : item
       )));
+      const rootId = this.projectId();
+      if (rootId && page.project.project_id === rootId) {
+        this.syncProjectContext(page.project);
+      }
     }
   }
 
@@ -2535,6 +3043,8 @@ export class BattleplanStore {
     task: ProjectTask;
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
+    pendingCursorDialog?: import('../core/agent-interaction-prompt').GrillingQuestion[];
+    cursorUsePlanMode?: boolean;
   }): void {
     const taskId = result.task.task_id;
     const live = this.tasks().find((item) => item.task_id === taskId);
@@ -2562,7 +3072,74 @@ export class BattleplanStore {
     if (this.watchingTaskChat(taskId, this.selection())) {
       this.messages.set(result.messages);
       this.artifacts.set(result.artifacts ?? []);
+      this.chatLatestAgentRun.set(result.latestAgentRun);
+      this.chatPendingCursorDialog.set(result.pendingCursorDialog ?? []);
+      if (result.cursorUsePlanMode !== undefined) {
+        this.cursorUsePlanMode.set(result.cursorUsePlanMode);
+      }
+      this.syncChatAgentWaitForTask(result.task, result.messages, result.latestAgentRun);
     }
+  }
+
+  async setCursorUsePlanMode(usePlanMode: boolean): Promise<void> {
+    const selection = this.selection();
+    this.cursorPlanModeSaving.set(true);
+    try {
+      if (selection.kind === 'project') {
+        const project = this.project();
+        if (!project) return;
+        this.cursorUsePlanMode.set(usePlanMode);
+        const updated = await this.api.setProjectCursorPlanMode(project.project_id, usePlanMode);
+        this.projects.update((items) => items.map((item) => (
+          item.project_id === updated.project_id ? updated : item
+        )));
+        this.syncProjectContext(updated);
+        return;
+      }
+      if (selection.kind === 'task' || selection.kind === 'code' || selection.kind === 'research') {
+        const task = this.selectedTask();
+        if (!task) return;
+        this.cursorUsePlanMode.set(usePlanMode);
+        const updated = await this.api.setTaskCursorPlanMode(task.task_id, usePlanMode);
+        this.replaceTask(updated);
+      }
+    } finally {
+      this.cursorPlanModeSaving.set(false);
+    }
+  }
+
+  private syncChatAgentWaitForTask(
+    task: ProjectTask,
+    messages: ChatMessage[],
+    latestAgentRun?: AgentRunTextSource,
+  ): void {
+    const agentId = task.cursor_agent_id;
+    if (agentId && this.api.agentHasQueuedCursorRuns(agentId)) {
+      this.chatAgentWaitMode.set('waiting');
+      return;
+    }
+    if (task.latest_run_id && taskTurnAwaitingCompletion(messages, task.task_id, task.latest_run_id, latestAgentRun)) {
+      this.chatAgentWaitMode.set('waiting');
+      return;
+    }
+    this.chatAgentWaitMode.set('idle');
+  }
+
+  private waitForTaskAgentTurn(taskId: string, runId: string): Promise<void> {
+    this.agentComms.ensureTaskWatch(taskId);
+    return new Promise((resolve) => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        unsub();
+        resolve();
+      };
+      const unsub = this.agentComms.observeTask(taskId, (update) => {
+        if (hasAssistant(update.messages, runId, update.latestAgentRun)) done();
+      });
+      setTimeout(done, POLL_ATTEMPTS * POLL_INTERVAL_MS);
+    });
   }
 
   private rememberMessage(message: ChatMessage): void {
@@ -2573,6 +3150,14 @@ export class BattleplanStore {
 
   private async reloadProjects(): Promise<void> {
     this.projects.set(await this.api.listProjects());
+    const projectId = this.projectId();
+    if (projectId) {
+      try {
+        await this.projectService.reload(projectId);
+      } catch {
+        // keep existing project context cache
+      }
+    }
   }
 
   /** When a project is loaded (cold open or restored tab), re-sync orchestration and agent watches. */
@@ -2597,15 +3182,21 @@ export class BattleplanStore {
     this.projects.update((items) => items.map((item) => (
       item.project_id === project.project_id ? project : item
     )));
+    this.syncProjectContext(project);
+  }
+
+  private syncProjectContext(project: Project): void {
+    this.projectService.patchProject(project);
   }
 
   private ensureOrchestrationWatches(project: Project): void {
     this.syncDoingBackgroundWatches();
-    for (const row of project.graph_orchestration?.last_agent_runs ?? []) {
-      this.agentComms.ensureTaskWatch(row.task_id);
-    }
+    const tasks = this.tasks();
     for (const taskId of project.graph_orchestration?.active_task_ids ?? []) {
-      this.agentComms.ensureTaskWatch(taskId);
+      const task = tasks.find((item) => item.task_id === taskId);
+      if (task && (task.status === 'DOING' || task.status === 'REVIEW')) {
+        this.agentComms.ensureTaskWatch(taskId);
+      }
     }
   }
 

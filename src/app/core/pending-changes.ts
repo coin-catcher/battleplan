@@ -1,3 +1,9 @@
+import {
+  repositoryUrl,
+  sourceBranch as resolveSourceBranch,
+  targetBranch as resolveTargetBranch,
+} from './git-branch-policy';
+import type { TaskGraphsProjectGit } from './task-graphs-document';
 import type { PendingChange, Project, ProjectTask, TaskCodeOutput, TaskResearchOutput } from './models';
 
 export const DEFAULT_MAIN_BRANCH = 'main';
@@ -27,16 +33,14 @@ export interface CompareCommit {
   html_url?: string;
 }
 
+/** @deprecated Use {@link resolveSourceBranch} from git-branch-policy. */
 export function releaseSourceBranch(project: Project): string {
-  const explicit = project.release_source_ref?.trim();
-  if (explicit) return explicit;
-  const starting = project.starting_ref?.trim();
-  if (starting && starting !== DEFAULT_MAIN_BRANCH) return starting;
-  return DEFAULT_DEVELOP_BRANCH;
+  return resolveSourceBranch(project);
 }
 
+/** @deprecated Use {@link resolveTargetBranch} from git-branch-policy. */
 export function releaseTargetBranch(project: Project): string {
-  return project.release_target_ref?.trim() || DEFAULT_MAIN_BRANCH;
+  return resolveTargetBranch(project);
 }
 
 export function pendingSummary(output: TaskCodeOutput | TaskResearchOutput, pull?: GithubPullRequest): string {
@@ -147,8 +151,47 @@ export async function buildPendingChangesFromCommits(input: {
   return next.sort((left, right) => right.merged_to_develop_at?.localeCompare(left.merged_to_develop_at ?? '') ?? 0);
 }
 
-export function projectRepoSlug(project: Project): { owner: string; repo: string } | null {
-  const url = project.repo_url?.trim();
+/** Full Source-vs-Target compare: commits on Source not reachable from Target. */
+export async function pendingChangesFromSourceTargetCompare(input: {
+  project: Project;
+  docGit?: TaskGraphsProjectGit | null;
+  tasks: ProjectTask[];
+  codeOutputs: Record<string, TaskCodeOutput | null>;
+  researchOutputs: Record<string, TaskResearchOutput | null>;
+  token?: string;
+  fetchCommits?: (
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+    token?: string,
+  ) => Promise<CompareCommit[]>;
+  loadPull: (owner: string, repo: string, number: number) => Promise<GithubPullRequest | null>;
+}): Promise<PendingChange[]> {
+  const slug = projectRepoSlug(input.project, input.docGit);
+  if (!slug) return [];
+  const source = resolveSourceBranch(input.project, input.docGit);
+  const target = resolveTargetBranch(input.project, input.docGit);
+  const { owner, repo } = slug;
+  const fetchCommits = input.fetchCommits;
+  if (!fetchCommits) return [];
+  const commits = await fetchCommits(owner, repo, target, source, input.token);
+  return buildPendingChangesFromCommits({
+    owner,
+    repo,
+    commits,
+    tasks: input.tasks,
+    codeOutputs: input.codeOutputs,
+    researchOutputs: input.researchOutputs,
+    loadPull: (number) => input.loadPull(owner, repo, number),
+  });
+}
+
+export function projectRepoSlug(
+  project: Project,
+  docGit?: import('./task-graphs-document').TaskGraphsProjectGit | null,
+): { owner: string; repo: string } | null {
+  const url = repositoryUrl(project, docGit).trim();
   if (!url) return null;
   const normalized = /^https?:\/\//i.test(url) ? url : `https://${url}`;
   const match = normalized.match(/github\.com\/([^/]+)\/([^/]+)/i);

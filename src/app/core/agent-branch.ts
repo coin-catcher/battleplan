@@ -1,5 +1,29 @@
 import type { CursorGitBranch, CursorRun } from '../data/cursor-browser';
-import { compareBranches } from './github-client';
+import { CODE_TASK_BUILD_COMMAND } from './code-task-dod';
+import {
+  coerceProjectWorkingBranch,
+  currentWorkingBranchProject,
+  defaultWorkingBranchName,
+  sourceBranch,
+  storedProjectWorkingBranchRaw,
+} from './git-branch-policy';
+import { measureBranchAhead } from './github-client';
+import { projectRepoSlug } from './pending-changes';
+import type { Project } from './models';
+import type { TaskGraphsProjectGit } from './task-graphs-document';
+import { parseReleaseVersionBranch } from './release-version';
+
+export const REPOSITORY_VERIFY_COMMAND = 'npm run verify';
+
+/** Run before any commit/push that changes the battleplan repository. */
+export function repositoryChangeVerificationPolicyLines(): string[] {
+  return [
+    'Repository verification (required before commit and push):',
+    `- After any change to application source or config, run \`${REPOSITORY_VERIFY_COMMAND}\` (or \`${CODE_TASK_BUILD_COMMAND}\`, \`npm run test:local\`, and \`npm run test:coverage\` separately).`,
+    '- Do not commit or push if build or tests fail; fix failures first.',
+    '- In your final reply, state whether verification passed (build, unit tests, coverage).',
+  ];
+}
 
 export function branchNamesFromRun(run: CursorRun | undefined): string[] {
   const names: string[] = [];
@@ -16,6 +40,8 @@ export async function pickTaskAgentBranch(input: {
   repo: string;
   base: string;
   token?: string;
+  /** GitHub compare head ref (e.g. fork `owner:branch`). Defaults to the branch name. */
+  compareHead?: (branch: string) => string;
 }): Promise<{ branch: string; aheadBy: number } | null> {
   const candidates = [...new Set(input.branchNames.map((name) => name.trim()).filter(Boolean))];
   if (candidates.length === 0) return null;
@@ -32,8 +58,9 @@ export async function pickTaskAgentBranch(input: {
   const scored: Array<{ branch: string; aheadBy: number }> = [];
   for (const branch of candidates) {
     try {
-      const compare = await compareBranches(input.owner, input.repo, input.base, branch, token);
-      scored.push({ branch, aheadBy: compare.ahead_by });
+      const headRef = input.compareHead?.(branch) ?? branch;
+      const measured = await measureBranchAhead(input.owner, input.repo, input.base, headRef, token);
+      scored.push({ branch, aheadBy: measured.aheadBy });
     } catch {
       scored.push({ branch, aheadBy: -1 });
     }
@@ -45,9 +72,10 @@ export async function pickTaskAgentBranch(input: {
     const match = scored.find((item) => item.branch === fallback);
     if (fallback && (match?.aheadBy ?? 0) <= 0 && input.token?.trim()) {
       try {
-        const compare = await compareBranches(input.owner, input.repo, input.base, fallback, input.token.trim());
-        if (compare.ahead_by > 0) {
-          return { branch: fallback, aheadBy: compare.ahead_by };
+        const headRef = input.compareHead?.(fallback) ?? fallback;
+        const measured = await measureBranchAhead(input.owner, input.repo, input.base, headRef, input.token.trim());
+        if (measured.aheadBy > 0) {
+          return { branch: fallback, aheadBy: measured.aheadBy };
         }
       } catch {
         // fall through to zero-ahead result below
@@ -70,6 +98,8 @@ export async function pickTaskAgentBranch(input: {
 /** Session-wide instructions prepended to every Cursor agent run launched from Battleplan. */
 export function globalAgentSessionPolicyLines(): string[] {
   return [
+  ...repositoryChangeVerificationPolicyLines(),
+    '',
     'Artifacts and images (required):',
     'When the user asks you to create or update images, diagrams, mockups, icons, or other visual assets, show the results in your chat reply for visual inspection (inline images or markdown image links). Do not only write files to disk or describe visuals in prose — the user must be able to see them in the response.',
   ];
@@ -131,4 +161,108 @@ export function pickBranchInfoFromRun(
     if (match) return match;
   }
   return list[list.length - 1];
+}
+
+/** After a post-release version bump run, pick a branch name safe to persist (never Source). */
+export async function resolveProjectWorkingBranchAfterVersionBump(input: {
+  project: Project;
+  docGit?: TaskGraphsProjectGit | null;
+  replyText: string;
+  run: CursorRun;
+}): Promise<string> {
+  const base = sourceBranch(input.project, input.docGit);
+  const configured = storedProjectWorkingBranchRaw(input.project, input.docGit);
+  if (configured) return configured;
+  const previous = currentWorkingBranchProject(input.project, input.docGit);
+  const parsed = parseReleaseVersionBranch(input.replyText);
+  const runBranches = branchNamesFromRun(input.run);
+  const names = new Set<string>();
+  if (previous.trim() && previous !== base) names.add(previous);
+  if (parsed?.trim() && parsed.trim() !== base) names.add(parsed.trim());
+  for (const branch of runBranches) {
+    const trimmed = branch.trim();
+    if (trimmed && trimmed !== base) names.add(trimmed);
+  }
+
+  const slug = projectRepoSlug(input.project);
+  const token = input.project.github_pat?.trim();
+  if (slug && token && names.size > 0) {
+    const preferred = parsed?.trim() && parsed.trim() !== base
+      ? parsed.trim()
+      : (previous !== base ? previous : undefined);
+    const picked = await pickTaskAgentBranch({
+      branchNames: [...names],
+      preferred,
+      owner: slug.owner,
+      repo: slug.repo,
+      base,
+      token,
+    });
+    if (picked?.branch && picked.branch !== base) return picked.branch;
+  }
+
+  if (previous.trim() && previous !== base) return previous;
+  const fallback = [...names][0]
+    ?? defaultWorkingBranchName({ kind: 'project', project: input.project });
+  return coerceProjectWorkingBranch(undefined, base, fallback);
+}
+
+/** Candidate heads for project Approve and merge (excludes Source branch). */
+export function projectMergeBranchCandidates(
+  project: Project,
+  docGit?: TaskGraphsProjectGit | null,
+  extra?: string[],
+): string[] {
+  const base = sourceBranch(project, docGit);
+  const candidates = new Set<string>();
+  const configured = currentWorkingBranchProject(project, docGit);
+  if (configured.trim() && configured !== base) candidates.add(configured);
+  const legacy = project.release_version_branch?.trim();
+  if (legacy && legacy !== base) candidates.add(legacy);
+  for (const branch of extra ?? []) {
+    const trimmed = branch.trim();
+    if (trimmed && trimmed !== base) candidates.add(trimmed);
+  }
+  return [...candidates];
+}
+
+export async function resolveProjectMergeBranch(input: {
+  project: Project;
+  docGit?: TaskGraphsProjectGit | null;
+  token: string;
+  extraBranches?: string[];
+}): Promise<string> {
+  const slug = projectRepoSlug(input.project);
+  if (!slug) {
+    throw new Error('Repository URL is required for Approve and merge.');
+  }
+  const base = sourceBranch(input.project, input.docGit);
+  const candidates = projectMergeBranchCandidates(input.project, input.docGit, input.extraBranches);
+  const preferred = currentWorkingBranchProject(input.project, input.docGit);
+  if (candidates.length === 0) {
+    throw new Error(
+      `Project working branch is set to Source branch \`${base}\`. `
+      + 'Set a dedicated project working branch (for example cursor/…) that contains the version bump commits.',
+    );
+  }
+  const picked = await pickTaskAgentBranch({
+    branchNames: candidates,
+    preferred: preferred !== base ? preferred : undefined,
+    owner: slug.owner,
+    repo: slug.repo,
+    base,
+    token: input.token,
+  });
+  if (picked?.branch && picked.branch !== base && picked.aheadBy > 0) {
+    return picked.branch;
+  }
+  if (preferred !== base) {
+    const measured = await measureBranchAhead(slug.owner, slug.repo, base, preferred, input.token);
+    if (measured.aheadBy > 0) return preferred;
+  }
+  if (picked?.branch && picked.branch !== base) return picked.branch;
+  throw new Error(
+    `No project working branch has commits to merge into \`${base}\`. `
+    + 'Confirm the version bump was pushed to the project working branch on GitHub.',
+  );
 }

@@ -14,39 +14,71 @@ import type {
   TaskStatus,
 } from '../core/models';
 import {
-  appendPendingChangeRows,
   DEFAULT_DEVELOP_BRANCH,
   DEFAULT_MAIN_BRANCH,
-  buildPendingChangesFromCommits,
+  pendingChangesFromSourceTargetCompare,
   projectRepoSlug,
   releaseSourceBranch,
   releaseTargetBranch,
 } from '../core/pending-changes';
-import { parseReleaseVersionBranch, VERSION_BUMP_AGENT_MESSAGE } from '../core/release-version';
+import {
+  parseReleaseVersionBranch,
+  resolveReleasePostMergeAgentPrompt,
+} from '../core/release-version';
 import type { GithubCompareCommit } from '../core/github-client';
+import {
+  mergePullRequestWithWorkingSync,
+  preflightWorkingBranchForApprove,
+} from '../core/merge-preflight';
 import {
   agentBranchPolicyLines,
   branchNamesFromRun,
-  mergeConflictRecoveryPrompt,
   pickBranchInfoFromRun,
   pickTaskAgentBranch,
-  wrapAgentRunPrompt,
+  resolveProjectMergeBranch,
+  resolveProjectWorkingBranchAfterVersionBump,
 } from '../core/agent-branch';
-import { placeTaskOnMindmapForTask } from '../core/mindmap';
+import type { BattleplanPromptValues } from '../core/battleplan-prompt-config';
 import {
-  compareBranches,
+  applyTaskGraphsPromptsToProject,
+  codeTaskFeedbackFollowUp,
+  genericTaskFeedbackFollowUp,
+  mergeConflictRecoveryForProject,
+  wrapAgentRunPromptForProject,
+} from '../core/battleplan-prompt-config';
+import { placeTaskOnMindmapForTask } from '../core/mindmap';
+import { taskStoredOutputActive } from '../core/task-stored-output';
+import {
+  BranchNotSyncedError,
+  BRANCH_SYNC_AGENT_SENTINEL,
   createAndMergePullRequest,
   createPullRequest,
+  ensureSourceSyncedWithTargetForRelease,
   fetchCommitsAheadOfBase,
   fetchGithubPullRequest,
+  formatBranchNotSyncedError,
+  isBranchNotSyncedError,
   isGithubMergeConflictError,
   listGithubBranches,
   listPullCommits,
   MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL,
-  mergePullRequest,
+  formatGithubMergeRefsForDiagnostics,
+  isGithubNotFoundError,
+  measureBranchAhead,
+  mergePullRequestWhenReady,
+  formatBranchAheadError,
+  formatPullRequestHeadRef,
+  refreshApproveMergeBranchTips,
+  refreshRemoteBranchesForMerge,
+  repoSlugFromRepoUrl,
   requireProjectGithubPat,
+  resolveApprovePullRequestRepo,
+  resolveMergeRepositories,
+  resolveTaskMergeBase,
   repoSlugFromProject,
+  type RepoSlug,
 } from '../core/github-client';
+import { buildProjectContextBundle, type ProjectContextBundle } from '../core/project-context';
 import { TASK_STATUSES } from '../core/models';
 import { battleplanTaskRepoPath } from '../core/battleplan-storage';
 import { expectedDiscoveryRepoPath } from '../core/discovery-task-schema';
@@ -66,6 +98,7 @@ import { buildInputDocumentsSection, collectUpstreamTaskIds } from '../core/inpu
 import type { N8nWorkflowDefinition } from '../core/n8n-workflow';
 import type { CursorClient, CursorRun } from './cursor-browser';
 import { normalizeRepoUrl } from './cursor-browser';
+import { CursorAgentBusyError, isCursorAgentBusyError } from './cursor-agent-busy';
 import type { BattleplanRepository } from './repository';
 import { collectProjectDarSections, collectTaskDarSections, joinDarSections } from '../core/dar';
 import {
@@ -87,11 +120,13 @@ import {
   generateTasksInstructionForProject,
 } from '../core/generate-tasks';
 import { buildGenerateTasksRepairUserMessage } from '../core/validate-generated-tasks';
-import { defaultDarForOutputType, taskDar, taskInitialPrompt } from '../core/task-fields';
+import { defaultDarForOutputType, effectiveTaskExecutePrompt, taskDar, taskInitialPrompt } from '../core/task-fields';
 import {
   assertTaskBriefReadyForRelease,
+  emptyTaskBrief,
   formatTaskBriefMarkdown,
   mergeTaskBriefWithDefaults,
+  taskBriefsEqual,
   type TaskBrief,
   type TaskBriefBuildInput,
 } from '../core/task-brief';
@@ -99,10 +134,20 @@ import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import { planTaskWorkflowReconcile } from '../core/agent-workflow-reconcile';
+import { orchestrationAutoApproveAssistant } from '../core/orchestration-task-advance';
+import {
+  CURSOR_EXECUTE_PLAN_USER_MESSAGE,
+  type GrillingQuestion,
+  orchestrationShouldAutoExecutePlanBuild,
+} from '../core/agent-interaction-prompt';
+import { taskHasUnansweredCursorRun } from '../core/task-status-coalesce';
 import {
   AGENT_RESPONSE_PLACEHOLDER,
   isSubstantiveAgentResponse,
   agentDeclaresNoHumanReviewNeeded,
+  looksLikeGrillingAwaitingHuman,
+  mergeAgentTurnText,
   buildOrchestrationReExecuteMessage,
   isTerminalAgentRunStatus,
   isWorkflowTerminalAgentReply,
@@ -114,7 +159,6 @@ import { defaultConnectorForTask } from '../core/connector-defaults';
 import {
   applyCodeTaskDefinitionOfDone,
   codeTaskAgentCompletionPolicy,
-  codeTaskFeedbackFollowUpPolicy,
 } from '../core/code-task-dod';
 import { applyTaskBriefDefaults } from '../core/task-lifecycle';
 import {
@@ -122,7 +166,46 @@ import {
   inferWorkflowKindFromTask,
   workflowExecutionPreamble,
   workflowFeedbackPreamble,
+  workflowUserMessagePreamble,
 } from '../core/task-workflow-lifecycle';
+import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
+import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
+import type { GraphDeltaProposal } from '../core/graph-delta';
+import {
+  agentSyncBaseBranch,
+  currentWorkingBranchProject,
+  currentWorkingBranchTask,
+  ensureProjectWorkingBranchField,
+  ensureTaskBriefWorkingBranch,
+  gitPolicyMarkdownBlock,
+  isProjectWorkingBranchConfigured,
+  isProjectWorkingBranchDistinct,
+  isTaskWorkingBranchConfigured,
+  preferConfiguredTaskWorkingBranch,
+  PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR,
+  sourceBranch,
+  storedProjectWorkingBranchRaw,
+  storedTaskWorkingBranchRaw,
+  targetBranch,
+} from '../core/git-branch-policy';
+import {
+  applyTaskGraphsDocument as mergeTaskGraphsIntoProject,
+  battleplanTaskGraphsGitRelativePath,
+  buildTaskGraphsDocument,
+  migrateTaskGraphsDocumentGitPolicy,
+  parseTaskGraphsDocument,
+  type TaskGraphsDocument,
+} from '../core/task-graphs-document';
+import {
+  projectNeedsTaskGraphsFormatUpgrade as needsTaskGraphsFormatUpgrade,
+  TASK_GRAPHS_FORMAT_VERSION,
+  TASK_GRAPHS_GIT_POLICY_FORMAT_VERSION,
+} from '../core/task-graphs-migrate';
+import {
+  pullTaskGraphsUtf8FromSourceBranch,
+  pushTaskGraphsDocumentToSourceBranch,
+  resolveProjectSourceBranch,
+} from '../core/task-graphs-github';
 import { graphEdgesForRun } from '../core/task-ready';
 import {
   appendOrchestrationTransition,
@@ -130,13 +213,29 @@ import {
   isOrchestrationRunActive,
   isOrchestrationRunComplete,
   newGraphOrchestrationRun,
+  compareOrchestrationDispatchOrder,
   orchestrationDispatchBatch,
+  orchestrationDispatchBlockReason,
+  orchestrationExecutableTasks,
   orchestrationRunAcceptsControl,
+  orchestrationScopeForRun,
   reconcileRunningTasks,
+  tasksInOrchestrationScope,
   type GraphOrchestrationRunState,
 } from '../core/graph-orchestration';
 import {
+  formatOrchestrationUnmetDependency,
+  orchestrationUnmetDependencies,
+} from '../core/orchestration-dispatch-diagnostics';
+import {
+  graphOrchestrationTraceLog,
+  summarizeTaskForOrchestrationTrace,
+  truncateTraceText,
+  type GraphOrchestrationTraceEntry,
+} from '../core/graph-orchestration-trace';
+import {
   applyGraphEdgesToLegacyFields,
+  canonicalTaskGraphEdges,
   ensureProjectTaskGraph,
   mergeLegacyTreeOrderingIntoGraph,
   rebuildGraphEdgesFromLegacy,
@@ -145,9 +244,16 @@ import {
   seedProjectGraphDefaults,
   stripOrphanTaskReferences,
   taskGraphValidationIssues,
+  taskGraphValidationOptionsForProject,
   validateTaskGraphEdges,
 } from '../core/task-graph';
 import { graphEdgesForDisplay } from '../core/task-graph-recovery';
+import {
+  logGraphTabError,
+  logGraphTabTrace,
+  summarizeTaskGraphDisposition,
+  summarizeTaskGraphEdges,
+} from '../core/task-graph-tab-debug';
 import {
   beginGraphRecoveryFromStorage,
   finalizeGraphRecoveryProject,
@@ -173,6 +279,14 @@ import {
   resolveResearchAgentId,
   usesResearchChatAdapter,
 } from '../core/agent-bindings';
+import {
+  cursorRunModeFromUsePlanFlag,
+  inferCursorRunModeFromRuns,
+  resolveCursorUsePlanModeForUi,
+  resolveProjectCursorRunMode,
+  resolveTaskCursorRunMode,
+  usePlanModeFromRunMode,
+} from '../core/cursor-agent-mode';
 import { migrateAgentLibrary } from '../core/agent-library-migrate';
 import { migrateTaskGraphTypeSchema } from '../core/task-graph-type-migrate';
 import { recordAgentUsageEntry } from '../core/agent-usage-ledger';
@@ -184,6 +298,8 @@ const TEXT_ARTIFACT = /\.(md|markdown|txt|json|csv|ya?ml|html|log|xml|tsv|rst)$/
 const IMAGE_ARTIFACT = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MAX_TEXT_BYTES = 200_000;
 const MAX_TEXT_CHARS = 100_000;
+const IMPORT_FINISHED_RUNS_MIN_MS = 30_000;
+const importFinishedRunsLastAt = new Map<string, number>();
 
 function rootProjectStatus(project: Project): TaskStatus {
   return project.status ?? 'TODO';
@@ -257,7 +373,60 @@ function completeBriefForTask(task: ProjectTask, project: Project, existing?: Ta
   return brief;
 }
 
+type QueuedCursorRun = {
+  scope: 'task' | 'project';
+  projectId: string;
+  taskId?: string;
+  userMessageId: string;
+  promptText: string;
+  mode: 'agent' | 'plan';
+  apiKey?: string;
+  delivery?: 'steer';
+};
+
 export class LocalEngine {
+  private readonly queuedCursorRuns = new Map<string, QueuedCursorRun[]>();
+  private readonly cursorPendingDialog = new Map<string, GrillingQuestion[]>();
+
+  private cursorDialogKey(scope: 'project' | 'task', ownerId: string): string {
+    return `${scope}:${ownerId}`;
+  }
+
+  listGraphOrchestrationTrace(projectId: string) {
+    return graphOrchestrationTraceLog.list(projectId);
+  }
+
+  getGraphOrchestrationTraceText(projectId: string): string {
+    return graphOrchestrationTraceLog.format(projectId);
+  }
+
+  clearGraphOrchestrationTrace(projectId: string): void {
+    graphOrchestrationTraceLog.clear(projectId);
+  }
+
+  private orchTrace(
+    projectId: string,
+    partial: Omit<GraphOrchestrationTraceEntry, 'at'>,
+  ): void {
+    graphOrchestrationTraceLog.append(projectId, partial, this.now);
+  }
+
+  private orchHandoff(
+    projectId: string,
+    fromFn: string,
+    toFn: string,
+    detail?: string,
+    partial?: Omit<GraphOrchestrationTraceEntry, 'at' | 'kind' | 'fn'>,
+  ): void {
+    this.orchTrace(projectId, {
+      kind: 'handoff',
+      fn: fromFn,
+      detail: `→ ${toFn}${detail ? ` (${detail})` : ''}`,
+      ...partial,
+    });
+    this.orchTrace(projectId, { kind: 'enter', fn: toFn, ...partial });
+  }
+
   constructor(
     private readonly repo: BattleplanRepository,
     private readonly cursor: CursorClient,
@@ -265,6 +434,40 @@ export class LocalEngine {
     private readonly newId: () => string = () => crypto.randomUUID(),
     private readonly cursorApiKey: () => string = () => '',
   ) {}
+
+  agentHasQueuedCursorRuns(agentId: string): boolean {
+    return (this.queuedCursorRuns.get(agentId)?.length ?? 0) > 0;
+  }
+
+  private async inferCursorUsePlanMode(
+    agentId: string,
+    apiKey?: string,
+  ): Promise<boolean | undefined> {
+    try {
+      const agent = await this.cursor.getAgent(agentId, apiKey);
+      const fromAgent = usePlanModeFromRunMode(agent.mode);
+      if (fromAgent !== undefined) return fromAgent;
+      if (agent.latestRunId) {
+        const run = await this.cursor.getRun(agentId, agent.latestRunId);
+        const fromRun = usePlanModeFromRunMode(run.mode);
+        if (fromRun !== undefined) return fromRun;
+      }
+      const runs = await this.cursor.listRuns(agentId);
+      const mode = inferCursorRunModeFromRuns(runs);
+      return usePlanModeFromRunMode(mode);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async pushCursorAgentPlanMode(
+    agentId: string,
+    usePlanMode: boolean,
+    apiKey?: string,
+  ): Promise<void> {
+    const mode = cursorRunModeFromUsePlanFlag(usePlanMode)!;
+    await this.cursor.updateAgent(agentId, { mode }, apiKey);
+  }
 
   listProjects(): Promise<Project[]> {
     return this.repo.listProjects();
@@ -277,7 +480,7 @@ export class LocalEngine {
       prompt: initialPrompt,
       mode: 'plan',
       repoUrl: input.repo_url?.trim() || undefined,
-      startingRef: input.starting_ref?.trim() || undefined,
+      startingRef: input.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH,
       autoCreatePr: false,
     });
     const timestamp = this.now();
@@ -289,7 +492,9 @@ export class LocalEngine {
       cursor_agent_id: created.agent.id,
       latest_run_id: created.run.id,
       repo_url: input.repo_url?.trim() || undefined,
-      starting_ref: input.starting_ref?.trim() || undefined,
+      starting_ref: input.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH,
+      release_source_ref: input.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH,
+      cursor_use_plan_mode: true,
       status: 'TODO',
       created_at: timestamp,
       updated_at: timestamp,
@@ -330,16 +535,20 @@ export class LocalEngine {
     if (!initial) throw new Error('Initial prompt is required.');
     const dar = joinDarSections(await collectProjectDarSections(project, this.darLookup()));
     const payload = joinDarSections([dar, initial]);
+    const runMode = resolveProjectCursorRunMode(project);
     const created = await this.cursor.createAgent({
       prompt: payload,
       name: project.title,
-      mode: 'plan',
+      mode: runMode,
       repoUrl: project.repo_url?.trim() || undefined,
-      startingRef: project.starting_ref?.trim() || undefined,
+      startingRef: agentSyncBaseBranch(project),
       autoCreatePr: false,
     });
     const timestamp = this.now();
     project.cursor_agent_id = created.agent.id;
+    if (project.cursor_use_plan_mode === undefined) {
+      project.cursor_use_plan_mode = runMode === 'plan';
+    }
     project.cursor_chat_link = created.agent.url;
     project.latest_run_id = created.run.id;
     project.updated_at = timestamp;
@@ -383,10 +592,15 @@ export class LocalEngine {
     battleplan_storage_version?: number;
     release_source_ref?: string;
     release_target_ref?: string;
+    /** Root project working branch (mirrors task_graphs.json git.project_working_branch). */
+    project_working_branch?: string;
+    release_post_merge_prompt?: string;
+    prompts?: BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
-    const project = await this.requireProject(projectId);
+    let project = await this.requireProject(projectId);
     const changes: string[] = [];
     if (patch.title !== undefined) {
       const next = patch.title.trim();
@@ -400,15 +614,26 @@ export class LocalEngine {
       if (next !== (project.repo_url ?? '')) changes.push(`Repository: ${next || 'cleared'}`);
       project.repo_url = next || undefined;
     }
+    const previousStartingRef = project.starting_ref?.trim();
     if (patch.starting_ref !== undefined) {
       const next = patch.starting_ref.trim();
-      if (next !== (project.starting_ref ?? '')) changes.push(`Base branch: ${next || 'main'}`);
+      if (next !== (project.starting_ref ?? '')) changes.push(`Source branch: ${next || 'develop'}`);
       project.starting_ref = next || undefined;
+      project.release_source_ref = next || undefined;
     }
     if (patch.dar !== undefined) {
       const next = patch.dar.trim();
       if (next !== (project.dar ?? '')) changes.push('Data and Rules updated.');
       project.dar = next || undefined;
+      project.prompts = {
+        ...project.prompts,
+        project_standing_context: next || undefined,
+      };
+    }
+    if (patch.prompts !== undefined) {
+      project = applyTaskGraphsPromptsToProject(project, patch.prompts);
+      project.prompts = { ...project.prompts, ...patch.prompts };
+      changes.push('Battleplan prompts updated.');
     }
     if (patch.initial_prompt !== undefined) {
       if (project.cursor_agent_id) throw new Error('Initial prompt cannot be changed after the Cursor agent has started.');
@@ -421,15 +646,37 @@ export class LocalEngine {
       if (next !== (project.github_pat ?? '')) changes.push('GitHub token updated.');
       project.github_pat = next || undefined;
     }
+    if (patch.release_post_merge_prompt !== undefined) {
+      const next = patch.release_post_merge_prompt === ''
+        ? ''
+        : (patch.release_post_merge_prompt.trim() || undefined);
+      const prev = project.release_post_merge_prompt;
+      if (next !== prev) {
+        if (next === '') changes.push('Post–Release Changes agent prompt: disabled');
+        else changes.push('Post–Release Changes agent prompt updated.');
+      }
+      project.release_post_merge_prompt = next;
+    }
     if (patch.release_source_ref !== undefined) {
       const next = patch.release_source_ref.trim();
-      if (next !== (project.release_source_ref ?? '')) changes.push(`Release source branch: ${next || 'default'}`);
+      if (next !== (project.release_source_ref ?? '')) changes.push(`Source branch: ${next || 'develop'}`);
       project.release_source_ref = next || undefined;
+      project.starting_ref = next || undefined;
     }
     if (patch.release_target_ref !== undefined) {
       const next = patch.release_target_ref.trim();
-      if (next !== (project.release_target_ref ?? '')) changes.push(`Release target branch: ${next || 'default'}`);
+      if (next !== (project.release_target_ref ?? '')) changes.push(`Target branch: ${next || 'main'}`);
       project.release_target_ref = next || undefined;
+    }
+    if (patch.project_working_branch !== undefined) {
+      const next = patch.project_working_branch.trim();
+      const source = sourceBranch(project);
+      if (next && !isProjectWorkingBranchDistinct(next, source)) {
+        throw new Error(PROJECT_WORKING_BRANCH_SAME_AS_SOURCE_ERROR);
+      }
+      const prev = project.release_version_branch ?? '';
+      if (next !== prev) changes.push(`Project working branch: ${next || 'cleared'}`);
+      project.release_version_branch = next || undefined;
     }
     if (patch.map_x !== undefined) project.map_x = patch.map_x;
     if (patch.map_y !== undefined) project.map_y = patch.map_y;
@@ -450,6 +697,15 @@ export class LocalEngine {
       const next = patch.default_code_agent_id.trim();
       if (next !== (project.default_code_agent_id ?? '')) changes.push('Default code agent updated.');
       project.default_code_agent_id = next || undefined;
+    }
+    if (patch.cursor_use_plan_mode !== undefined) {
+      if (patch.cursor_use_plan_mode !== project.cursor_use_plan_mode) {
+        changes.push(patch.cursor_use_plan_mode ? 'Use Plan Mode enabled.' : 'Use Plan Mode disabled.');
+      }
+      project.cursor_use_plan_mode = patch.cursor_use_plan_mode;
+      if (project.cursor_agent_id) {
+        await this.pushCursorAgentPlanMode(project.cursor_agent_id, patch.cursor_use_plan_mode);
+      }
     }
     if (patch.status !== undefined) {
       if (!TASK_STATUSES.includes(patch.status)) throw new Error('Unknown project status.');
@@ -484,6 +740,40 @@ export class LocalEngine {
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const gitFieldsTouched = patch.repo_url !== undefined
+      || patch.starting_ref !== undefined
+      || patch.release_source_ref !== undefined
+      || patch.release_target_ref !== undefined
+      || patch.project_working_branch !== undefined;
+    const promptsTouched = patch.dar !== undefined
+      || patch.release_post_merge_prompt !== undefined
+      || patch.prompts !== undefined;
+    if ((gitFieldsTouched || promptsTouched) && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+      try {
+        await this.syncTaskGraphsToGitMirror(projectId, {
+          gitUserConfiguredTouched: {
+            repository_url: patch.repo_url !== undefined,
+            project_working_branch: patch.project_working_branch !== undefined,
+          },
+        });
+      } catch {
+        // Keep project settings save successful when git push is unavailable.
+      }
+    }
+    const startingRefChanged = patch.starting_ref !== undefined
+      && (project.starting_ref?.trim() || '') !== (previousStartingRef || '');
+    if (
+      startingRefChanged
+      && (project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION
+      && project.github_pat?.trim()
+      && project.repo_url?.trim()
+    ) {
+      try {
+        await this.pullTaskGraphsFromSourceBranch(projectId);
+      } catch {
+        // Source branch may not have task_graphs.json yet; do not fail project settings save.
+      }
+    }
     if (changes.length > 0) {
       await this.repo.saveMessage({
         message_id: this.newId(),
@@ -536,6 +826,9 @@ export class LocalEngine {
       project = graphTypeMigrate.project;
       workingTasks = graphTypeMigrate.tasks;
     }
+    const gitPolicy = await this.maybeUpgradeGitPolicy(project, workingTasks);
+    project = gitPolicy.project;
+    workingTasks = gitPolicy.tasks;
     await this.repo.ensureLocalWorkspaceLayout();
     if (project.graph_recovery_session?.active) {
       const strippedActive = stripOrphanTaskReferences(
@@ -561,22 +854,32 @@ export class LocalEngine {
     project = graphResult.project;
     const repairedGraphTasks = graphResult.tasks;
     const taskIds = new Set(repairedGraphTasks.map((task) => task.task_id));
+    const graphValidateOptions = taskGraphValidationOptionsForProject(project);
     const displayIssues = taskGraphValidationIssues(
       graphEdgesForDisplay(project, repairedGraphTasks),
       taskIds,
+      graphValidateOptions,
     );
     const validationIssues = displayIssues.length > 0
       ? displayIssues
-      : taskGraphValidationIssues(project.task_graph_edges ?? [], taskIds);
+      : taskGraphValidationIssues(project.task_graph_edges ?? [], taskIds, graphValidateOptions);
     if (validationIssues.length > 0) {
-      const interactive = beginGraphRecoveryFromStorage(project, repairedGraphTasks, { mode: 'staged' });
-      graphResult = {
-        project: interactive.project,
-        tasks: interactive.tasks,
-        changed: true,
-      };
-      project = graphResult.project;
-      workingTasks = patchTasksById(workingTasks, graphResult.tasks);
+      if (project.graph_recovery_completed_at || project.task_graph_allow_accidental_cycles) {
+        project = {
+          ...project,
+          task_graph_validation_issue: validationIssues[0],
+        };
+        graphResult = { project, tasks: workingTasks, changed: true };
+      } else {
+        const interactive = beginGraphRecoveryFromStorage(project, repairedGraphTasks, { mode: 'staged' });
+        graphResult = {
+          project: interactive.project,
+          tasks: interactive.tasks,
+          changed: true,
+        };
+        project = graphResult.project;
+        workingTasks = patchTasksById(workingTasks, graphResult.tasks);
+      }
     } else if (project.graph_recovery_session?.active) {
       const projectNext = { ...project };
       delete projectNext.graph_recovery_session;
@@ -596,11 +899,22 @@ export class LocalEngine {
     return workingTasks;
   }
 
-  async forceStartGraphRecovery(projectId: string): Promise<Project> {
+  async forceStartGraphRecovery(
+    projectId: string,
+    options?: { source?: import('../core/task-graph-interactive-recovery').GraphRecoveryStorageSource },
+  ): Promise<Project> {
+    const source = options?.source ?? 'local';
     let project = await this.requireProject(projectId);
-    const tasks = await this.repo.listTasks(projectId);
+    let tasks: ProjectTask[];
+    if (source === 'git') {
+      tasks = await this.importTaskGraphsFromGitMirror(projectId);
+      project = await this.requireProject(projectId);
+    } else {
+      tasks = await this.repo.listTasks(projectId);
+    }
     const interactive = beginGraphRecoveryFromStorage(project, tasks, { mode: 'staged', force: true });
     project = interactive.project;
+    delete project.graph_recovery_completed_at;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
     for (const task of interactive.tasks) {
@@ -622,13 +936,20 @@ export class LocalEngine {
     project = finalized.project;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    const priorById = new Map(tasks.map((task) => [task.task_id, task]));
-    for (const task of finalized.tasks) {
-      const prior = priorById.get(task.task_id);
-      if (!prior) continue;
-      if (prior.map_x === task.map_x && prior.map_y === task.map_y) continue;
-      task.updated_at = this.now();
-      await this.repo.saveTask(task);
+    const complete = !nextSession.active && !nextSession.pending;
+    if (complete) {
+      for (const task of finalized.tasks) {
+        task.updated_at = this.now();
+        await this.repo.saveTask(task);
+      }
+    } else {
+      const priorById = new Map(tasks.map((task) => [task.task_id, task]));
+      for (const task of finalized.tasks) {
+        const prior = priorById.get(task.task_id);
+        if (!prior || (prior.map_x === task.map_x && prior.map_y === task.map_y)) continue;
+        task.updated_at = this.now();
+        await this.repo.saveTask(task);
+      }
     }
     return project;
   }
@@ -651,22 +972,204 @@ export class LocalEngine {
     return project;
   }
 
-  async updateProjectTaskGraph(projectId: string, edges: import('../core/task-graph').TaskGraphEdge[]): Promise<ProjectTask[]> {
+  async updateProjectTaskGraph(
+    projectId: string,
+    edges: import('../core/task-graph').TaskGraphEdge[],
+    options?: { allowAccidentalDependencyCycles?: boolean },
+  ): Promise<ProjectTask[]> {
+    logGraphTabTrace('engine', 'update_project_task_graph:start', {
+      project_id: projectId,
+      proposed: summarizeTaskGraphEdges(edges),
+    });
+    try {
+      const project = await this.requireProject(projectId);
+      const tasks = await this.repo.listTasks(projectId);
+      logGraphTabTrace('engine', 'update_project_task_graph:loaded', {
+        project_id: projectId,
+        disposition_before: summarizeTaskGraphDisposition(project, tasks),
+      });
+      const taskIds = new Set(tasks.map((task) => task.task_id));
+      const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
+      validateTaskGraphEdges(filtered, taskIds, options);
+      const synced = applyGraphEdgesToLegacyFields(tasks, filtered);
+      project.task_graph_edges = canonicalTaskGraphEdges(project, synced);
+      validateTaskGraphEdges(project.task_graph_edges, taskIds, options);
+      logGraphTabTrace('engine', 'update_project_task_graph:normalized', {
+        project_id: projectId,
+        filtered: summarizeTaskGraphEdges(filtered),
+        canonical: summarizeTaskGraphEdges(project.task_graph_edges),
+        cleared_recovery: Boolean(project.graph_recovery_session?.active),
+      });
+      if (project.graph_recovery_session?.active) {
+        const projectNext = { ...project };
+        delete projectNext.graph_recovery_session;
+        delete projectNext.task_graph_validation_issue;
+        Object.assign(project, projectNext);
+      }
+      if (options?.allowAccidentalDependencyCycles) {
+        project.task_graph_allow_accidental_cycles = true;
+        if (!project.graph_recovery_completed_at) {
+          project.graph_recovery_completed_at = this.now();
+        }
+        delete project.task_graph_validation_issue;
+      }
+      const timestamp = this.now();
+      for (const task of synced) {
+        task.updated_at = timestamp;
+      }
+      await this.repo.saveTasks(synced);
+      project.updated_at = timestamp;
+      const existingGraph = await this.repo.readTaskGraphsDocument(projectId);
+      const doc = buildTaskGraphsDocument(project, synced, { existingGit: existingGraph?.git });
+      await this.repo.writeTaskGraphsDocument(projectId, doc);
+      logGraphTabTrace('engine', 'update_project_task_graph:document_written', {
+        project_id: projectId,
+        doc_edge_summary: summarizeTaskGraphEdges(doc.task_graph_edges),
+        doc_node_count: doc.nodes.length,
+      });
+      await this.repo.saveProject(project);
+      if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+        try {
+          await this.syncTaskGraphsToGitMirror(projectId);
+          logGraphTabTrace('engine', 'update_project_task_graph:git_sync_ok', { project_id: projectId });
+        } catch (error) {
+          logGraphTabError('engine', 'update_project_task_graph:git_sync_failed', error, { project_id: projectId });
+        }
+      }
+      const reloaded = await this.repo.listTasks(projectId);
+      logGraphTabTrace('engine', 'update_project_task_graph:done', {
+        project_id: projectId,
+        disposition_after: summarizeTaskGraphDisposition(project, reloaded),
+      });
+      return synced;
+    } catch (error) {
+      logGraphTabError('engine', 'update_project_task_graph', error, { project_id: projectId });
+      throw error;
+    }
+  }
+
+  async projectNeedsTaskGraphsFormatUpgrade(projectId: string): Promise<boolean> {
     const project = await this.requireProject(projectId);
-    const tasks = await this.repo.listTasks(projectId);
-    const taskIds = new Set(tasks.map((task) => task.task_id));
-    const filtered = filterGraphEdgesToTaskIds(edges, taskIds);
-    validateTaskGraphEdges(filtered, taskIds);
-    edges = filtered;
-    project.task_graph_edges = edges;
+    const fileExists = await this.repo.taskGraphsFileExists(projectId);
+    return needsTaskGraphsFormatUpgrade(project, { taskGraphsFileExists: fileExists });
+  }
+
+  /** Split legacy project_config, write task_graphs.json, commit and push to Source Branch. */
+  async confirmTaskGraphsFormatUpgrade(projectId: string): Promise<Project> {
+    const project = await this.requireProject(projectId);
+    if (!project.github_pat?.trim() || !project.repo_url?.trim()) {
+      throw new Error('Add a repository URL and GitHub token on the project before upgrading the format.');
+    }
+    const tasks = await this.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    const codeBranches: Record<string, string | undefined> = {};
+    for (const row of tasks) {
+      const code = await this.repo.getCodeOutput(row.task_id);
+      if (code?.branch?.trim()) codeBranches[row.task_id] = code.branch.trim();
+    }
+    const baseDoc = existing ?? buildTaskGraphsDocument(project, tasks);
+    const doc = migrateTaskGraphsDocumentGitPolicy(project, tasks, baseDoc, {
+      codeOutputBranchByTaskId: codeBranches,
+    });
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    project.task_graphs_format_version = TASK_GRAPHS_GIT_POLICY_FORMAT_VERSION;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
-    for (const task of synced) {
+    await pushTaskGraphsDocumentToSourceBranch(project, json);
+    return project;
+  }
+
+  /** Pull task_graphs.json from GitHub Source Branch and merge into this project. */
+  async pullTaskGraphsFromSourceBranch(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const raw = await pullTaskGraphsUtf8FromSourceBranch(project);
+    const branch = resolveProjectSourceBranch(project);
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    if (!raw?.trim()) {
+      throw new Error(`No task_graphs.json on Source Branch "${branch}" at ${gitPath}.`);
+    }
+    await this.repo.writeGitMirrorFile(projectId, gitPath, raw);
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
+  }
+
+  /** Merge task_graphs.json from Source Branch (GitHub) or local mirror fallback. */
+  async importTaskGraphsFromGitMirror(projectId: string): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      return this.pullTaskGraphsFromSourceBranch(projectId);
+    }
+    const gitPath = battleplanTaskGraphsGitRelativePath(projectId);
+    const raw = await this.repo.readGitMirrorFile(projectId, gitPath);
+    if (!raw?.trim()) {
+      throw new Error(`No task graphs file at ${gitPath}. Sync task graphs first.`);
+    }
+    const doc = parseTaskGraphsDocument(JSON.parse(raw) as unknown);
+    return this.applyTaskGraphsDocument(projectId, doc);
+  }
+
+  async syncTaskGraphsToGitMirror(
+    projectId: string,
+    options?: { gitUserConfiguredTouched?: import('../core/task-graphs-document').TaskGraphsGitUserConfigured },
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    const doc = buildTaskGraphsDocument(project, tasks, {
+      existingGit: existing?.git,
+      gitUserConfiguredTouched: options?.gitUserConfiguredTouched,
+    });
+    const json = JSON.stringify(doc, null, 2);
+    await this.repo.writeTaskGraphsDocument(projectId, doc);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      await pushTaskGraphsDocumentToSourceBranch(project, json);
+    }
+  }
+
+  async applyTaskGraphsDocument(projectId: string, doc: TaskGraphsDocument): Promise<ProjectTask[]> {
+    if (doc.project_id !== projectId) {
+      throw new Error(`task_graphs.json project_id (${doc.project_id}) does not match this project.`);
+    }
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc, { localGit: existing?.git });
+    applied.project.updated_at = this.now();
+    await this.repo.saveProject(applied.project);
+    for (const task of applied.tasks) {
       task.updated_at = this.now();
       await this.repo.saveTask(task);
     }
-    return synced;
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(applied.project, applied.tasks, { existingGit: existing?.git }),
+    );
+    return applied.tasks;
+  }
+
+  async applyGraphDeltaProposal(projectId: string, proposal: GraphDeltaProposal): Promise<ProjectTask[]> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.listTasks(projectId);
+    const result = applyGraphDeltaToProject(project, tasks, proposal, {
+      newTaskId: () => this.newId(),
+      now: () => this.now(),
+    });
+    if (result.issues.length > 0) {
+      throw new Error(result.issues.join('\n'));
+    }
+    result.project.updated_at = this.now();
+    await this.repo.saveProject(result.project);
+    for (const task of result.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    const existingGraph = await this.repo.readTaskGraphsDocument(projectId);
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(result.project, result.tasks, { existingGit: existingGraph?.git }),
+    );
+    return result.tasks;
   }
 
   async createTask(projectId: string, input: {
@@ -752,6 +1255,8 @@ export class LocalEngine {
       if (parent) await this.repo.saveTask(parent);
     }
     task.brief = completeBriefForTask(task, project);
+    const withBranch = ensureTaskBriefWorkingBranch(task, project);
+    task.brief = withBranch.brief;
     task.connector_kind = task.connector_kind ?? defaultConnectorForTask(task, project);
     await this.repo.saveTask(task);
     await this.persistGraphAfterTaskChange(projectId);
@@ -979,10 +1484,13 @@ export class LocalEngine {
     cross_graph_edit_rationale?: string;
     status?: TaskStatus;
     manual?: boolean;
+    brainstorming_abandoned?: boolean;
     map_x?: number;
     map_y?: number;
     research_agent_id?: string;
     code_agent_id?: string;
+    cursor_chat_link?: string;
+    cursor_use_plan_mode?: boolean;
     brief?: TaskBrief;
     regenerate_brief?: boolean;
   }): Promise<ProjectTask> {
@@ -1016,10 +1524,29 @@ export class LocalEngine {
       }
       if (patch.output_type !== task.output_type) {
         if (patch.output_type !== 'subproject' && task.output_type !== 'subproject') {
-          const other = task.output_type === 'code'
-            ? await this.repo.getResearchOutput(taskId)
-            : await this.repo.getCodeOutput(taskId);
-          if (other) throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+          const codeOutput = await this.repo.getCodeOutput(taskId);
+          const researchOutput = await this.repo.getResearchOutput(taskId);
+          const codeActive = taskStoredOutputActive(codeOutput);
+          const researchActive = taskStoredOutputActive(researchOutput);
+          const nodeKindChanging = patch.node_kind !== undefined && patch.node_kind !== task.node_kind;
+          const nextOutput = patch.output_type;
+          if (codeOutput && researchOutput) {
+            if (nodeKindChanging && (nextOutput === 'research' || nextOutput === 'code')) {
+              if (nextOutput === 'research') {
+                await this.repo.clearCodeOutput(taskId);
+                if (codeActive) changes.push('Cleared code output metadata after kind change.');
+              } else {
+                await this.repo.clearResearchOutput(taskId);
+                if (researchActive) changes.push('Cleared research output metadata after kind change.');
+              }
+            } else if (codeActive && researchActive) {
+              throw new Error('Split mixed outputs into two tasks instead of changing output_type.');
+            } else if (nextOutput === 'research') {
+              await this.repo.clearCodeOutput(taskId);
+            } else if (nextOutput === 'code') {
+              await this.repo.clearResearchOutput(taskId);
+            }
+          }
         }
         if (patch.output_type === 'subproject' && !task.subproject_id) {
           const nested = await this.createNestedProject(projectId, {
@@ -1086,13 +1613,40 @@ export class LocalEngine {
       task.brief = completeBriefForTask(task, project);
       changes.push('Task brief regenerated.');
     } else if (patch.brief !== undefined) {
-      task.brief = completeBriefForTask(task, project, patch.brief);
-      changes.push('Task brief updated.');
+      const previousCanonical = completeBriefForTask(task, project, task.brief);
+      const nextBrief = completeBriefForTask(task, project, patch.brief);
+      task.brief = nextBrief;
+      if (!taskBriefsEqual(previousCanonical, nextBrief)) {
+        changes.push('Task brief updated.');
+      }
     }
     if (patch.code_agent_id !== undefined) {
       const next = patch.code_agent_id.trim();
       if (next !== (task.code_agent_id ?? '')) changes.push('Code agent updated.');
       task.code_agent_id = next || undefined;
+    }
+    if (patch.cursor_chat_link !== undefined) {
+      const next = patch.cursor_chat_link.trim();
+      if (next !== (task.cursor_chat_link ?? '')) changes.push('Cursor agent URL updated.');
+      task.cursor_chat_link = next || undefined;
+    }
+    if (patch.cursor_use_plan_mode !== undefined) {
+      if (patch.cursor_use_plan_mode !== task.cursor_use_plan_mode) {
+        changes.push(patch.cursor_use_plan_mode ? 'Use Plan Mode enabled.' : 'Use Plan Mode disabled.');
+      }
+      task.cursor_use_plan_mode = patch.cursor_use_plan_mode;
+      if (task.cursor_agent_id) {
+        const codeAgent = findProjectAgent(
+          await this.repo.listProjectAgents(projectId),
+          resolveCodeAgentId(task, project),
+        );
+        const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+        await this.pushCursorAgentPlanMode(
+          task.cursor_agent_id,
+          patch.cursor_use_plan_mode,
+          launch.apiKey,
+        );
+      }
     }
     if (patch.node_kind !== undefined && patch.node_kind !== task.node_kind) {
       changes.push(`Node kind: ${patch.node_kind ?? 'default'}`);
@@ -1115,6 +1669,10 @@ export class LocalEngine {
     if (patch.output_manifest !== undefined) task.output_manifest = patch.output_manifest;
     if (patch.cross_graph_edit_rationale !== undefined) {
       task.cross_graph_edit_rationale = patch.cross_graph_edit_rationale || undefined;
+    }
+    if (patch.brainstorming_abandoned !== undefined && patch.brainstorming_abandoned !== task.brainstorming_abandoned) {
+      changes.push(patch.brainstorming_abandoned ? 'Brainstorming abandoned.' : 'Brainstorming resumed.');
+      task.brainstorming_abandoned = patch.brainstorming_abandoned;
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
@@ -1180,16 +1738,60 @@ export class LocalEngine {
   }
 
   async listProjectMessages(projectId: string, options?: { syncAgent?: boolean }): Promise<ConversationPage> {
-    const project = await this.requireProject(projectId);
+    let project = await this.requireProject(projectId);
     if (options?.syncAgent !== false && project.cursor_agent_id) {
+      await this.flushQueuedCursorRuns(project.cursor_agent_id);
+      if (project.latest_run_id) {
+        await this.importActiveRunTranscript(
+          project.cursor_agent_id,
+          project.latest_run_id,
+          { scope: 'project', projectId },
+        );
+      }
       await this.importFinishedRuns(project.cursor_agent_id, { scope: 'project', projectId });
       await this.syncArtifacts(project.cursor_agent_id, { scope: 'project', projectId });
     }
+    const messages = await this.repo.listProjectMessages(projectId);
+    project = await this.requireProject(projectId);
+    let latestAgentRun: AgentRunTextSource | undefined;
+    if (project.cursor_agent_id && project.latest_run_id) {
+      try {
+        const live = await this.cursor.getRun(project.cursor_agent_id, project.latest_run_id);
+        const userForRun = messages.find((message) => (
+          message.role === 'user' && message.run_id === project.latest_run_id
+        ));
+        latestAgentRun = {
+          status: normalizeAgentRunStatus(live.status),
+          result: live.result,
+          git: live.git,
+          mode: live.mode ?? userForRun?.cursor_run_mode,
+        };
+      } catch {
+        // Cursor temporarily unavailable.
+      }
+    }
+    let inferredPlan: boolean | undefined;
+    if (project.cursor_agent_id) {
+      inferredPlan = await this.inferCursorUsePlanMode(project.cursor_agent_id);
+      if (inferredPlan !== undefined && project.cursor_use_plan_mode === undefined) {
+        project.cursor_use_plan_mode = inferredPlan;
+        project.updated_at = this.now();
+        await this.repo.saveProject(project);
+      }
+    }
+    const cursorUsePlanMode = resolveCursorUsePlanModeForUi(project.cursor_use_plan_mode, inferredPlan);
     return {
-      messages: await this.repo.listProjectMessages(projectId),
+      messages,
       artifacts: await this.repo.listArtifacts('project', projectId),
-      project: await this.requireProject(projectId),
+      project,
+      latestAgentRun,
+      cursorUsePlanMode,
+      pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('project', projectId)) ?? [],
     };
+  }
+
+  setProjectCursorPlanMode(projectId: string, usePlanMode: boolean): Promise<Project> {
+    return this.updateProject(projectId, { cursor_use_plan_mode: usePlanMode });
   }
 
   transitionProject(projectId: string, status: TaskStatus, manual: boolean): Promise<Project> {
@@ -1198,6 +1800,12 @@ export class LocalEngine {
 
   listPendingChanges(projectId: string): Promise<PendingChange[]> {
     return this.repo.listPendingChanges(projectId);
+  }
+
+  async getProjectContext(projectId: string): Promise<ProjectContextBundle> {
+    const project = await this.requireProject(projectId);
+    const doc = await this.repo.readTaskGraphsDocument(projectId);
+    return buildProjectContextBundle(project, doc);
   }
 
   listProjectAgents(projectId: string): Promise<ProjectAgent[]> {
@@ -1212,33 +1820,68 @@ export class LocalEngine {
     return this.repo.savePendingChanges(projectId, changes);
   }
 
+  async recomputePendingChanges(projectId: string, context?: {
+    tasks: ProjectTask[];
+    codeOutputs: Record<string, TaskCodeOutput | null>;
+    researchOutputs: Record<string, TaskResearchOutput | null>;
+  }): Promise<PendingChange[]> {
+    const project = await this.requireProject(projectId);
+    const doc = await this.repo.readTaskGraphsDocument(projectId);
+    const docGit = doc?.git ?? null;
+    const slug = projectRepoSlug(project, docGit);
+    if (!slug) {
+      await this.repo.savePendingChanges(projectId, []);
+      return [];
+    }
+    let tasks = context?.tasks;
+    let codeOutputs = context?.codeOutputs;
+    let researchOutputs = context?.researchOutputs;
+    if (!tasks) {
+      tasks = await this.repo.listTasks(projectId);
+      codeOutputs = {};
+      researchOutputs = {};
+      await Promise.all(tasks.map(async (task) => {
+        if (task.output_type === 'code') {
+          codeOutputs![task.task_id] = await this.repo.getCodeOutput(task.task_id);
+        } else if (task.output_type === 'research') {
+          researchOutputs![task.task_id] = await this.repo.getResearchOutput(task.task_id);
+        }
+      }));
+    }
+    const token = project.github_pat?.trim();
+    const rows = await pendingChangesFromSourceTargetCompare({
+      project,
+      docGit,
+      tasks,
+      codeOutputs: codeOutputs ?? {},
+      researchOutputs: researchOutputs ?? {},
+      token,
+      fetchCommits: fetchCommitsAheadOfBase,
+      loadPull: (owner, repo, number) => fetchGithubPullRequest(owner, repo, number, token),
+    });
+    await this.repo.savePendingChanges(projectId, rows);
+    return rows;
+  }
+
+  /** @deprecated Prefer {@link recomputePendingChanges}; persists and ignores `current`. */
   async syncPendingChanges(projectId: string, input: {
     tasks: ProjectTask[];
     codeOutputs: Record<string, TaskCodeOutput | null>;
     researchOutputs: Record<string, TaskResearchOutput | null>;
     current: PendingChange[];
   }): Promise<PendingChange[]> {
-    const project = await this.requireProject(projectId);
-    const slug = projectRepoSlug(project);
-    if (!slug) return [];
-    const token = project.github_pat?.trim();
-    const source = releaseSourceBranch(project);
-    const target = releaseTargetBranch(project);
-    const commits = await fetchCommitsAheadOfBase(slug.owner, slug.repo, target, source, token);
-    if (commits.length === 0) return [];
-    const { owner, repo } = slug;
-    return buildPendingChangesFromCommits({
-      owner,
-      repo,
-      commits,
+    return this.recomputePendingChanges(projectId, {
       tasks: input.tasks,
       codeOutputs: input.codeOutputs,
       researchOutputs: input.researchOutputs,
-      loadPull: (number) => fetchGithubPullRequest(owner, repo, number, token),
     });
   }
 
-  async sendProjectMessage(projectId: string, message: string): Promise<ChatMessage> {
+  async sendProjectMessage(
+    projectId: string,
+    message: string,
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<ChatMessage> {
     const project = await this.requireProject(projectId);
     const content = message.trim();
     if (!content) throw new Error('message is required.');
@@ -1246,7 +1889,7 @@ export class LocalEngine {
       throw new Error('Execute the subproject with its Initial Prompt before sending chat messages.');
     }
     await this.markProjectDoingOnAgentChat(project);
-    return this.dispatchProject(projectId, content, 'chat');
+    return this.dispatchProject(projectId, content, 'chat', content, options);
   }
 
   generateTasks(projectId: string): Promise<ChatMessage> {
@@ -1265,10 +1908,16 @@ export class LocalEngine {
     const output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const run = await this.cursor.createRun(agentId, {
-      text: wrapAgentRunPrompt(text, { baseBranch: base, agentBranch: output?.branch }),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+    const base = agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(task, project);
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
+    const run = await this.createCursorRunWithBusySteer(agentId, {
+      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     return this.record({
       scope: 'task',
@@ -1279,6 +1928,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1302,16 +1952,22 @@ export class LocalEngine {
     const output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const base = agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(task, project);
     if (!task.cursor_agent_id && agentId) {
       task.cursor_agent_id = agentId;
       if (!task.cursor_chat_link && project.cursor_chat_link) {
         task.cursor_chat_link = project.cursor_chat_link;
       }
     }
-    const run = await this.cursor.createRun(agentId, {
-      text: wrapAgentRunPrompt(text, { baseBranch: base, agentBranch: output?.branch }),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
+    const run = await this.createCursorRunWithBusySteer(agentId, {
+      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -1326,6 +1982,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1338,10 +1995,16 @@ export class LocalEngine {
     const output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const run = await this.cursor.createRun(agentId, {
-      text: wrapAgentRunPrompt(text, { baseBranch: base, agentBranch: output?.branch }),
-      mode: task.cursor_agent_id ? 'agent' : 'plan',
+    const base = agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(task, project);
+    const agents = await this.repo.listProjectAgents(task.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
+    const run = await this.createCursorRunWithBusySteer(agentId, {
+      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+      mode: runMode,
+      apiKey: launch.apiKey,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -1356,6 +2019,7 @@ export class LocalEngine {
       run_id: run.id,
       intent: 'generate_tasks',
       cursor_agent_id: agentId,
+      cursor_run_mode: runMode,
     });
   }
 
@@ -1394,10 +2058,24 @@ export class LocalEngine {
     task: ProjectTask;
     artifacts: ChatArtifact[];
     latestAgentRun?: AgentRunTextSource;
+    pendingCursorDialog?: GrillingQuestion[];
+    cursorUsePlanMode?: boolean;
   }> {
     const task = await this.requireTaskById(taskId);
-    if (options?.syncAgent !== false) {
+    const messagesBeforeSync = await this.repo.listTaskMessages(taskId);
+    const needsLiveAgentSync = task.status === 'DOING'
+      || task.status === 'REVIEW'
+      || (Boolean(task.cursor_agent_id) && taskHasUnansweredCursorRun(messagesBeforeSync, task));
+    if (options?.syncAgent !== false && needsLiveAgentSync) {
       if (task.cursor_agent_id) {
+        await this.flushQueuedCursorRuns(task.cursor_agent_id);
+        if (task.latest_run_id) {
+          await this.importActiveRunTranscript(
+            task.cursor_agent_id,
+            task.latest_run_id,
+            { scope: 'task', projectId: task.project_id, taskId },
+          );
+        }
         await this.importFinishedRuns(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
         await this.syncArtifacts(task.cursor_agent_id, { scope: 'task', projectId: task.project_id, taskId });
       }
@@ -1410,25 +2088,55 @@ export class LocalEngine {
       updated = await this.reconcileTaskStatusWithLatestAgentRun(updated, messages);
       messages = await this.repo.listTaskMessages(taskId);
     }
+    const needsLatestRunFetch = needsLiveAgentSync
+      || (Boolean(updated.cursor_agent_id) && taskHasUnansweredCursorRun(messages, updated));
     let latestAgentRun: AgentRunTextSource | undefined;
-    if (updated.cursor_agent_id && updated.latest_run_id) {
+    if (needsLatestRunFetch && updated.cursor_agent_id && updated.latest_run_id) {
       try {
         const live = await this.cursor.getRun(updated.cursor_agent_id, updated.latest_run_id);
+        const userForRun = messages.find((message) => (
+          message.role === 'user' && message.run_id === updated.latest_run_id
+        ));
         latestAgentRun = {
           status: normalizeAgentRunStatus(live.status),
           result: live.result,
           git: live.git,
+          mode: live.mode ?? userForRun?.cursor_run_mode,
         };
       } catch {
         // Cursor temporarily unavailable; UI falls back to transcript-only heuristics.
       }
     }
+    const project = await this.requireProject(updated.project_id);
+    const agents = await this.repo.listProjectAgents(updated.project_id);
+    const codeAgent = findProjectAgent(agents, resolveCodeAgentId(updated, project));
+    const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+    let inferredPlan: boolean | undefined;
+    if (updated.cursor_agent_id) {
+      inferredPlan = await this.inferCursorUsePlanMode(updated.cursor_agent_id, launch.apiKey);
+      if (inferredPlan !== undefined && updated.cursor_use_plan_mode === undefined) {
+        updated.cursor_use_plan_mode = inferredPlan;
+        updated.updated_at = this.now();
+        await this.repo.saveTask(updated);
+      }
+    } else if (project.cursor_use_plan_mode !== undefined) {
+      inferredPlan = project.cursor_use_plan_mode;
+    }
+    const cursorUsePlanMode = resolveCursorUsePlanModeForUi(updated.cursor_use_plan_mode, inferredPlan);
     return {
       messages,
       task: updated,
       artifacts: await this.repo.listArtifacts('task', taskId),
       latestAgentRun,
+      cursorUsePlanMode,
+      pendingCursorDialog: this.cursorPendingDialog.get(this.cursorDialogKey('task', taskId)) ?? [],
     };
+  }
+
+  setTaskCursorPlanMode(taskId: string, usePlanMode: boolean): Promise<ProjectTask> {
+    return this.requireTaskById(taskId).then((task) => (
+      this.updateTask(task.project_id, taskId, { cursor_use_plan_mode: usePlanMode })
+    ));
   }
 
   async convertTask(projectId: string, taskId: string, to: 'code' | 'subproject'): Promise<ProjectTask> {
@@ -1477,7 +2185,25 @@ export class LocalEngine {
     project.graph_orchestration = run;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'startGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      detail: 'run started',
+      meta: {
+        root_task_id: rootTaskId,
+        descendants_only: Boolean(options?.descendantsOnly),
+      },
+    });
+    this.orchHandoff(projectId, 'startGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: run.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'startGraphOrchestration',
+      orchestration_run_id: run.run_id,
+    });
     return this.requireProject(projectId);
   }
 
@@ -1488,6 +2214,12 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'stopGraphOrchestration',
+      orchestration_run_id: next.run_id,
+      detail: 'run stopped',
+    });
     return project;
   }
 
@@ -1499,6 +2231,11 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'pauseGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
     return project;
   }
 
@@ -1511,6 +2248,14 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'resumeGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
+    this.orchHandoff(projectId, 'resumeGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: next.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
     return this.requireProject(projectId);
   }
@@ -1548,6 +2293,31 @@ export class LocalEngine {
     return this.requireProject(projectId);
   }
 
+  /** Approve an upstream cross-graph prerequisite so dispatch can proceed without that task DONE. */
+  async approveOrchestrationCrossGraphPrerequisite(
+    projectId: string,
+    fromTaskId: string,
+  ): Promise<Project> {
+    await this.requireTask(projectId, fromTaskId);
+    const { project, run } = await this.resolveOrchestrationRunForControl(projectId);
+    const approved = new Set(run.approved_external_prereq_ids ?? []);
+    approved.add(fromTaskId);
+    let next: typeof run = {
+      ...run,
+      approved_external_prereq_ids: [...approved],
+      updated_at: this.now(),
+    };
+    next = appendOrchestrationTransition(next, 'recover', {
+      from_task_id: fromTaskId,
+      detail: `approved cross-graph prerequisite ${fromTaskId}`,
+    });
+    project.graph_orchestration = next;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    if (next.status === 'running') await this.advanceGraphOrchestration(projectId);
+    return this.requireProject(projectId);
+  }
+
   private async resolveOrchestrationRunForControl(
     projectId: string,
   ): Promise<{ project: Project; run: GraphOrchestrationRunState }> {
@@ -1574,6 +2344,11 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const run = project.graph_orchestration;
     if (!isOrchestrationRunActive(run)) return project;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: run!.run_id,
+    });
     const tasks = await this.listTasks(projectId);
     let next = reconcileRunningTasks(tasks, run!);
     next = appendOrchestrationTransition(next, 'recover', {
@@ -1584,64 +2359,289 @@ export class LocalEngine {
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
-    if (next.status === 'running') await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: next.run_id,
+      detail: next.active_task_ids.length
+        ? `in flight: ${next.active_task_ids.join(', ')}`
+        : 'no in-flight agents',
+      meta: { active_task_ids: next.active_task_ids },
+    });
+    if (next.status === 'running') {
+      await this.nudgeActiveOrchestrationTasks(projectId, next.active_task_ids);
+      this.orchHandoff(projectId, 'reconcileGraphOrchestration', 'advanceGraphOrchestration', undefined, {
+        orchestration_run_id: next.run_id,
+      });
+      await this.advanceGraphOrchestration(projectId);
+    }
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'reconcileGraphOrchestration',
+      orchestration_run_id: next.run_id,
+    });
     return this.requireProject(projectId);
+  }
+
+  /**
+   * User-initiated recovery: sync agent state, clear stuck merge, retry auto-approve / merge,
+   * then record completions and advance the graph.
+   */
+  async forceAdvanceOrchestrationTask(projectId: string, taskId?: string): Promise<Project> {
+    const { project, run } = await this.resolveOrchestrationRunForControl(projectId);
+    const ids = taskId ? [taskId] : [...run.active_task_ids];
+    if (ids.length === 0) {
+      throw new Error('No in-flight orchestration tasks to advance.');
+    }
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'forceAdvanceOrchestrationTask',
+      orchestration_run_id: run.run_id,
+      detail: taskId ? `task ${taskId}` : `active: ${ids.join(', ')}`,
+    });
+    for (const id of ids) {
+      if (!orchestrationScopeForRun(run, await this.listTasks(projectId)).has(id)) {
+        throw new Error('Task is outside the active orchestration run.');
+      }
+      await this.unstickOrchestrationTask(projectId, id, {
+        userInitiated: true,
+        strict: Boolean(taskId),
+      });
+    }
+    await this.autoDispatchReadyTasks(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'forceAdvanceOrchestrationTask',
+      orchestration_run_id: run.run_id,
+    });
+    return this.requireProject(projectId);
+  }
+
+  private async nudgeActiveOrchestrationTasks(projectId: string, activeTaskIds: string[]): Promise<void> {
+    for (const taskId of activeTaskIds) {
+      try {
+        await this.unstickOrchestrationTask(projectId, taskId, { userInitiated: false });
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'nudgeActiveOrchestrationTasks',
+          task_id: taskId,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  private async unstickOrchestrationTask(
+    projectId: string,
+    taskId: string,
+    options?: { userInitiated?: boolean; strict?: boolean },
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    if (project.graph_orchestration?.status !== 'running') return;
+    await this.restoreTaskReviewAfterMergeFailure(taskId);
+    const bundle = await this.listTaskMessages(taskId);
+    let task = bundle.task;
+    if (task.status === 'DONE') return;
+
+    const assistant = orchestrationAutoApproveAssistant(
+      bundle.messages,
+      taskId,
+      task.latest_run_id,
+    ) ?? bundle.messages.find(
+      (message) => message.scope === 'task'
+        && message.task_id === taskId
+        && message.role === 'assistant'
+        && message.run_id === task.latest_run_id,
+    );
+
+    let runSource: AgentRunTextSource | undefined;
+    let cursorRun: CursorRun | undefined;
+    if (task.cursor_agent_id && task.latest_run_id) {
+      try {
+        cursorRun = await this.cursor.getRun(task.cursor_agent_id, task.latest_run_id);
+        runSource = { ...cursorRun, status: normalizeAgentRunStatus(cursorRun.status) };
+      } catch {
+        // Cursor unavailable.
+      }
+    }
+
+    if (
+      task.status === 'DOING'
+      && cursorRun
+      && normalizeAgentRunStatus(cursorRun.status) === 'FINISHED'
+      && assistant
+      && agentTurnMayCompleteWorkflow(assistant.content, runSource)
+    ) {
+      await this.applyTaskRun(taskId, cursorRun);
+      task = await this.requireTaskById(taskId);
+    }
+
+    if (assistant && task.status === 'REVIEW') {
+      await this.tryOrchestrationAutoApproveFromReview(task, assistant.content, runSource);
+      task = await this.requireTaskById(taskId);
+    } else if (
+      options?.userInitiated
+      && task.status === 'REVIEW'
+      && (task.output_type === 'code' || task.output_type === 'research')
+    ) {
+      try {
+        await this.executeApproveMerge(taskId);
+        task = await this.requireTaskById(taskId);
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'unstickOrchestrationTask',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+        if (options.userInitiated) throw error;
+      }
+    }
+
+    if (task.status !== 'DONE' && options?.userInitiated && options?.strict) {
+      throw new Error(
+        'Task is still not done after force advance. Check orchestration trace, GitHub branches, and Source branch settings.',
+      );
+    }
+
+    if (task.status !== 'DONE') {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'unstickOrchestrationTask',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: `still ${task.status}${task.pending_action ? ` (pending ${task.pending_action})` : ''}`,
+      });
+    } else {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'unstickOrchestrationTask',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: 'task DONE',
+      });
+    }
   }
 
   async executeTask(taskId: string): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
-    if (task.status === 'ABANDONED') {
-      throw new Error('An abandoned task cannot be executed.');
+    const projectEarly = await this.requireProject(task.project_id);
+    const orchRunId = projectEarly.graph_orchestration?.run_id;
+    const orchActive = projectEarly.graph_orchestration?.status === 'running';
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'enter',
+        fn: 'executeTask',
+        task_id: taskId,
+        orchestration_run_id: orchRunId,
+        meta: {
+          task: summarizeTaskForOrchestrationTrace(task),
+          prompt_preview: truncateTraceText(effectiveTaskExecutePrompt(task) || taskInitialPrompt(task) || ''),
+        },
+      });
     }
-    if (task.output_type === 'subproject') {
-      throw new Error('Open the subproject and use Execute there.');
-    }
-    if (task.output_type === 'execute') {
-      return this.runExecuteTask(task);
-    }
-    if (task.output_type === 'add_workflow') {
-      const initial = taskInitialPrompt(task);
-      if (!initial) throw new Error('Initial prompt is required.');
-      return this.launchWithFirstMessage(task, initial);
-    }
-    if (!isDispatchableNodeKind(task.node_kind)) {
-      throw new Error('Decision and fog nodes are completed in Battleplan, not dispatched to agents.');
-    }
-    await this.ensureTaskBrief(task);
-    const project = await this.requireProject(task.project_id);
-    if (task.cursor_agent_id) {
-      if (project.graph_orchestration?.status !== 'running') {
-        throw new Error('This task already has a Cursor agent.');
+    try {
+      if (task.status === 'ABANDONED') {
+        throw new Error('An abandoned task cannot be executed.');
       }
-      return this.reExecuteOrchestrationTask(task, project);
+      if (task.output_type === 'subproject') {
+        throw new Error('Open the subproject and use Execute there.');
+      }
+      if (task.output_type === 'execute') {
+        return await this.runExecuteTask(task);
+      }
+      if (task.output_type === 'add_workflow') {
+        const initial = taskInitialPrompt(task);
+        if (!initial) throw new Error('Initial prompt is required.');
+        return await this.launchWithFirstMessage(task, initial);
+      }
+      if (!isDispatchableNodeKind(task.node_kind)) {
+        throw new Error('Decision and fog nodes are completed in Battleplan, not dispatched to agents.');
+      }
+      await this.ensureTaskBrief(task);
+      const project = await this.requireProject(task.project_id);
+      if (task.cursor_agent_id) {
+        if (project.graph_orchestration?.status !== 'running') {
+          throw new Error('This task already has a Cursor agent.');
+        }
+        this.orchHandoff(task.project_id, 'executeTask', 'reExecuteOrchestrationTask', undefined, {
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+        });
+        return await this.reExecuteOrchestrationTask(task, project);
+      }
+      const initial = effectiveTaskExecutePrompt(task);
+      if (!initial) throw new Error('Initial prompt is required.');
+      await this.assertDependenciesDone(task);
+      const projectTasks = await this.listTasks(task.project_id);
+      const graphEdges = graphEdgesForRun(project, projectTasks);
+      const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges, {
+        excludeCycle: orchActive,
+      });
+      if (upstreamIds.length) {
+        await this.repo.stageUpstreamInputsForTask(
+          task.project_id,
+          task.task_id,
+          upstreamIds.map((upstreamId) => {
+            const upstream = projectTasks.find((item) => item.task_id === upstreamId)!;
+            return {
+              task_id: upstream.task_id,
+              title: upstream.title,
+              repo_path: upstream.repo_path,
+            };
+          }),
+        );
+        if (orchActive) {
+          this.orchTrace(task.project_id, {
+            kind: 'event',
+            fn: 'executeTask',
+            task_id: taskId,
+            orchestration_run_id: orchRunId,
+            detail: 'staged upstream inputs',
+            meta: { upstream_ids: upstreamIds },
+          });
+        }
+      }
+      await this.seedAgentLibraryForProject(task.project_id);
+      const agents = await this.repo.listProjectAgents(task.project_id);
+      const researchAgent = findProjectAgent(agents, resolveResearchAgentId(task, project));
+      if (task.output_type === 'research' && usesResearchChatAdapter(researchAgent)) {
+        this.orchHandoff(task.project_id, 'executeTask', 'launchResearchLibraryFirstMessage', undefined, {
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+        });
+        return await this.launchResearchLibraryFirstMessage(task, project, researchAgent!, initial);
+      }
+      this.orchHandoff(task.project_id, 'executeTask', 'launchWithFirstMessage', undefined, {
+        task_id: taskId,
+        orchestration_run_id: orchRunId,
+      });
+      return await this.launchWithFirstMessage(task, initial);
+    } catch (error) {
+      if (orchActive) {
+        this.orchTrace(task.project_id, {
+          kind: 'error',
+          fn: 'executeTask',
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+      throw error;
+    } finally {
+      if (orchActive) {
+        const fresh = await this.repo.getTask(taskId);
+        this.orchTrace(task.project_id, {
+          kind: 'exit',
+          fn: 'executeTask',
+          task_id: taskId,
+          orchestration_run_id: orchRunId,
+          meta: fresh ? { task: summarizeTaskForOrchestrationTrace(fresh) } : undefined,
+        });
+      }
     }
-    const initial = taskInitialPrompt(task);
-    if (!initial) throw new Error('Initial prompt is required.');
-    await this.assertDependenciesDone(task);
-    const projectTasks = await this.listTasks(task.project_id);
-    const graphEdges = graphEdgesForRun(project, projectTasks);
-    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
-    if (upstreamIds.length) {
-      await this.repo.stageUpstreamInputsForTask(
-        task.project_id,
-        task.task_id,
-        upstreamIds.map((upstreamId) => {
-          const upstream = projectTasks.find((item) => item.task_id === upstreamId)!;
-          return {
-            task_id: upstream.task_id,
-            title: upstream.title,
-            repo_path: upstream.repo_path,
-          };
-        }),
-      );
-    }
-    await this.seedAgentLibraryForProject(task.project_id);
-    const agents = await this.repo.listProjectAgents(task.project_id);
-    const researchAgent = findProjectAgent(agents, resolveResearchAgentId(task, project));
-    if (task.output_type === 'research' && usesResearchChatAdapter(researchAgent)) {
-      return this.launchResearchLibraryFirstMessage(task, project, researchAgent!, initial);
-    }
-    return this.launchWithFirstMessage(task, initial);
   }
 
   private async reExecuteOrchestrationTask(task: ProjectTask, project: Project): Promise<ChatMessage> {
@@ -1649,7 +2649,10 @@ export class LocalEngine {
     await this.assertDependenciesDone(task);
     const projectTasks = await this.listTasks(task.project_id);
     const graphEdges = graphEdgesForRun(project, projectTasks);
-    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges);
+    const orchestrationRunning = project.graph_orchestration?.status === 'running';
+    const upstreamIds = collectUpstreamTaskIds(task, projectTasks, graphEdges, {
+      excludeCycle: orchestrationRunning,
+    });
     if (upstreamIds.length) {
       await this.repo.stageUpstreamInputsForTask(
         task.project_id,
@@ -1671,7 +2674,8 @@ export class LocalEngine {
     const output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(task.task_id)
       : await this.repo.getResearchOutput(task.task_id);
-    const base = launch.startingRef?.trim() || project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const base = launch.startingRef?.trim() || agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(task, project);
     const tasks = projectTasks;
     const inputDocs = buildInputDocumentsSection(task, tasks, graphEdges);
     const upstream = this.upstreamHandoffMarkdown(task, tasks);
@@ -1686,9 +2690,16 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
-    const run = await this.cursor.createRun(task.cursor_agent_id, {
-      text: wrapAgentRunPrompt(body, { baseBranch: base, agentBranch: output?.branch }),
+    const orchRunId = project.graph_orchestration?.run_id;
+    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
+      text: wrapAgentRunPromptForProject(body, { baseBranch: base, agentBranch }, project),
       mode: 'agent',
+      orchTrace: {
+        projectId: task.project_id,
+        taskId: task.task_id,
+        orchestrationRunId: orchRunId,
+        label: 'reExecuteOrchestrationTask',
+      },
     });
     task.latest_run_id = run.id;
     task.updated_at = this.now();
@@ -1704,7 +2715,11 @@ export class LocalEngine {
     });
   }
 
-  async sendTaskMessage(taskId: string, text: string): Promise<ChatMessage> {
+  async sendTaskMessage(
+    taskId: string,
+    text: string,
+    options?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
+  ): Promise<ChatMessage> {
     const task = await this.requireTaskById(taskId);
     const feedback = text.trim();
     if (!feedback) throw new Error('message is required.');
@@ -1744,15 +2759,23 @@ export class LocalEngine {
       : await this.repo.getResearchOutput(taskId);
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(active, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
-    const base = launch.startingRef?.trim() || project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const base = launch.startingRef?.trim() || agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(active, project);
+    const agentId = active.cursor_agent_id!;
+    const promptText = wrapAgentRunPromptForProject(feedbackPrompt(active, feedback, project), {
+      baseBranch: base,
+      agentBranch,
+    }, project);
     try {
-      const run = await this.cursor.createRun(active.cursor_agent_id!, {
-        text: wrapAgentRunPrompt(feedbackPrompt(active, feedback), {
-          baseBranch: base,
-          agentBranch: output?.branch,
-        }),
-        mode: 'agent',
+      const runMode = options?.mode ?? resolveTaskCursorRunMode(active, project, launch.mode);
+      const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
+      const delivery = options?.delivery ?? (hasActiveRun ? 'steer' as const : undefined);
+      this.cursorPendingDialog.delete(this.cursorDialogKey('task', taskId));
+      const run = await this.createCursorRunWithBusySteer(agentId, {
+        text: promptText,
+        mode: runMode,
         apiKey: launch.apiKey,
+        delivery,
       });
       if (codeAgent) await this.bumpAgentUsage(active.project_id, codeAgent.agent_id);
       active.latest_run_id = run.id;
@@ -1766,6 +2789,8 @@ export class LocalEngine {
         content: feedback,
         run_id: run.id,
         intent: 'feedback',
+        cursor_agent_id: agentId,
+        cursor_run_mode: runMode,
       });
     } catch (error) {
       if (active.status === 'DOING') {
@@ -1777,8 +2802,23 @@ export class LocalEngine {
     }
   }
 
+  private static readonly APPROVE_MERGE_USER_MESSAGE = 'Approved. Merging pull request into the base branch.';
+
+  private async findLatestApproveMergeMessage(taskId: string): Promise<ChatMessage | undefined> {
+    const messages = await this.repo.listTaskMessages(taskId);
+    return [...messages].reverse().find((message) => (
+      message.role === 'user'
+      && message.intent === 'approve'
+      && message.content === LocalEngine.APPROVE_MERGE_USER_MESSAGE
+    ));
+  }
+
   async prepareApprove(taskId: string): Promise<{ task: ProjectTask; message: ChatMessage }> {
     const task = await this.requireTaskById(taskId);
+    if (task.status === 'DOING' && task.pending_action === 'merge') {
+      const existing = await this.findLatestApproveMergeMessage(taskId);
+      if (existing) return { task, message: existing };
+    }
     if (task.status !== 'REVIEW') throw new Error('Only a task in REVIEW can be approved.');
     applyTaskStatusTransition(task, 'DOING', 'approve_start');
     task.updated_at = this.now();
@@ -1796,7 +2836,7 @@ export class LocalEngine {
       project_id: task.project_id,
       task_id: taskId,
       role: 'user',
-      content: 'Approved. Merging pull request into the base branch.',
+      content: LocalEngine.APPROVE_MERGE_USER_MESSAGE,
       intent: 'approve',
     });
     return { task: await this.requireTaskById(taskId), message };
@@ -1811,28 +2851,92 @@ export class LocalEngine {
     if (task.status !== 'DOING' || task.pending_action !== 'merge') {
       throw new Error('Task is not waiting to merge.');
     }
-    const output = task.output_type === 'code'
+    try {
+      return await this.executeApproveMergeWhilePending(taskId);
+    } catch (error) {
+      await this.restoreTaskReviewAfterMergeFailure(taskId);
+      throw error;
+    }
+  }
+
+  private async restoreTaskReviewAfterMergeFailure(taskId: string): Promise<void> {
+    const task = await this.repo.getTask(taskId);
+    if (!task) return;
+    if (task.status === 'DOING' && task.pending_action === 'merge') {
+      applyTaskStatusTransition(task, 'REVIEW', 'manual');
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+  }
+
+  private async executeApproveMergeWhilePending(taskId: string): Promise<ProjectTask> {
+    let task = await this.requireTaskById(taskId);
+    let output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
     if (!output) throw new Error('This task has no saved output to merge.');
     const project = await this.requireProject(task.project_id);
     const token = requireProjectGithubPat(project);
-    const { owner, repo } = repoSlugFromProject(project);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    const head = await this.resolveTaskMergeBranch(task, output?.branch, base, token, owner, repo);
-    const pull = await createPullRequest({
-      owner,
-      repo,
-      head,
+    const preferredBranch = preferConfiguredTaskWorkingBranch(task, project, output.branch)
+      ?? (await this.taskWorkingBranch(task, project));
+    output = { ...output, branch: preferredBranch };
+    if (!isTaskWorkingBranchConfigured(task, project)) {
+      output = await this.refreshTaskMergeOutputFromAgent(task, project, output);
+    } else if (!output.branch?.trim()) {
+      throw new Error('This task has no configured working branch to merge.');
+    }
+    const { prRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
+    const runBranches = await this.collectTaskRunGitBranches(task);
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, prRepo, headRepo, runBranches);
+    const base = sourceBranch(project);
+    const head = await this.resolveTaskMergeBranch(
+      task, project, output, base, token, prRepo, compareHead, runBranches,
+    );
+    const prHead = compareHead(head);
+    await refreshApproveMergeBranchTips({
+      prRepo,
+      headRepo,
+      base,
+      pullRequestHead: prHead,
+      token,
+    });
+    if (output.branch !== head) {
+      output = { ...output, branch: head };
+      if (task.output_type === 'code') await this.repo.saveCodeOutput(output as TaskCodeOutput);
+      else await this.repo.saveResearchOutput(output as TaskResearchOutput);
+    }
+    await this.guardWorkingBranchSyncedForMerge({
+      owner: prRepo.owner,
+      repo: prRepo.repo,
+      base,
+      head: head,
+      headLabel: prHead,
+      token,
+      onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
+    });
+    const pull = await this.createPullRequestForApprove({
+      owner: prRepo.owner,
+      repo: prRepo.repo,
+      head: prHead,
       base,
       title: task.title,
       body: output.pr_message || task.title,
       token,
+      headLabel: prHead,
+      onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
     });
     let commits: GithubCompareCommit[];
     try {
-      await mergePullRequest(owner, repo, pull.number, token);
-      commits = await listPullCommits(owner, repo, pull.number, token);
+      await mergePullRequestWithWorkingSync({
+        owner: prRepo.owner,
+        repo: prRepo.repo,
+        pullNumber: pull.number,
+        token,
+        source: base,
+        working: head,
+        onBehind: () => this.dispatchMergeConflictRecovery(task, head, base),
+      });
+      commits = await listPullCommits(prRepo.owner, prRepo.repo, pull.number, token);
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
         await this.dispatchMergeConflictRecovery(task, head, base);
@@ -1853,7 +2957,7 @@ export class LocalEngine {
     };
     if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
     else await this.repo.saveResearchOutput(mergedOutput as import('../core/models').TaskResearchOutput);
-    await this.appendPendingChangesFromCommits(task.project_id, task, commits, pull.html_url);
+    await this.recomputePendingChanges(task.project_id);
     applyTaskStatusTransition(task, 'DONE', 'approve_merge');
     const researchPath = task.output_type === 'research'
       ? (mergedOutput as TaskResearchOutput).path
@@ -1928,23 +3032,97 @@ export class LocalEngine {
     const { owner, repo } = repoSlugFromProject(project);
     const source = releaseSourceBranch(project);
     const target = releaseTargetBranch(project);
-    await createAndMergePullRequest({
-      owner,
-      repo,
-      head: source,
-      base: target,
-      title: `Release: ${project.title}`,
-      body: `Merge accumulated \`${source}\` changes into \`${target}\`.`,
-      token,
-    });
-    await this.repo.savePendingChanges(projectId, []);
-    const agentPrompt = wrapAgentRunPrompt(VERSION_BUMP_AGENT_MESSAGE, { baseBranch: source });
-    if (rootProjectStatus(project) !== 'DOING') {
-      applyProjectStatusTransition(project, 'DOING', 'manual');
+    try {
+      const preSync = await ensureSourceSyncedWithTargetForRelease({
+        owner,
+        repo,
+        source,
+        target,
+        token,
+      });
+      if (preSync === 'synced') {
+        await this.record({
+          scope: 'project',
+          project_id: projectId,
+          role: 'change',
+          content: `Synced \`${target}\` into \`${source}\` on GitHub before Release Changes.`,
+          intent: 'chat',
+        });
+      }
+      await createAndMergePullRequest({
+        owner,
+        repo,
+        head: source,
+        base: target,
+        title: `Release: ${project.title}`,
+        body: `Merge accumulated \`${source}\` changes into \`${target}\`.`,
+        token,
+        readiness: 'releasePromotion',
+      });
+    } catch (error) {
+      if (isGithubMergeConflictError(error)) {
+        const fresh = await this.requireProject(projectId);
+        await this.dispatchProjectReleaseSourceSync(fresh, source, target);
+        throw new Error(
+          `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
+          + 'Try Release Changes again after the agent finishes.',
+        );
+      }
+      if (isBranchNotSyncedError(error)) {
+        const measured = await measureBranchAhead(owner, repo, target, source, token);
+        const fresh = await this.requireProject(projectId);
+        await this.dispatchProjectReleaseSourceSync(fresh, source, target);
+        throw new BranchNotSyncedError(formatBranchNotSyncedError({
+          headLabel: source,
+          base: target,
+          owner,
+          repo,
+          behindBy: measured.behindBy,
+          context: 'release',
+          agentDispatched: true,
+        }));
+      }
+      throw error;
     }
-    project.updated_at = this.now();
-    await this.repo.saveProject(project);
-    return this.dispatchProject(projectId, agentPrompt, 'release_version_bump', VERSION_BUMP_AGENT_MESSAGE);
+    await this.repo.savePendingChanges(projectId, []);
+    const postMerge = resolveReleasePostMergeAgentPrompt(project);
+    if (!postMerge.dispatch) {
+      applyProjectStatusTransition(project, 'DONE', 'manual');
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+      return this.record({
+        scope: 'project',
+        project_id: projectId,
+        role: 'change',
+        content: `Released pending changes from \`${source}\` into \`${target}\`. `
+          + 'No post-release agent prompt is configured for this project.',
+        intent: 'chat',
+      });
+    }
+    const releaseDocGit = (await this.repo.readTaskGraphsDocument(projectId))?.git ?? null;
+    let withWorking = project;
+    if (!isProjectWorkingBranchConfigured(project, releaseDocGit)) {
+      withWorking = ensureProjectWorkingBranchField(project, releaseDocGit);
+      const workingBranch = currentWorkingBranchProject(withWorking, releaseDocGit);
+      withWorking = { ...withWorking, release_version_branch: workingBranch };
+    }
+    const workingBranch = storedProjectWorkingBranchRaw(withWorking, releaseDocGit)
+      ?? currentWorkingBranchProject(withWorking, releaseDocGit);
+    const agentPrompt = wrapAgentRunPromptForProject(postMerge.transcript, {
+      baseBranch: source,
+      agentBranch: workingBranch,
+    }, withWorking);
+    if (rootProjectStatus(withWorking) !== 'DOING') {
+      applyProjectStatusTransition(withWorking, 'DOING', 'manual');
+    }
+    withWorking.updated_at = this.now();
+    await this.repo.saveProject(withWorking);
+    return this.dispatchProject(
+      projectId,
+      agentPrompt,
+      'release_version_bump',
+      postMerge.transcript,
+    );
   }
 
   async releaseProjectChanges(projectId: string): Promise<ChatMessage> {
@@ -1953,55 +3131,73 @@ export class LocalEngine {
   }
 
   async approveProjectRelease(projectId: string): Promise<Project> {
-    const project = await this.requireProject(projectId);
+    const context = await this.getProjectContext(projectId);
+    const project = context.project;
     if (project.parent_task_id || project.parent_project_id) {
       throw new Error('Approve and merge is only available on the root project.');
     }
     if (rootProjectStatus(project) !== 'REVIEW') {
-      throw new Error('Project must be in REVIEW before merging the version branch.');
+      throw new Error('Project must be in REVIEW before merging the project working branch.');
     }
     const token = requireProjectGithubPat(project);
     const { owner, repo } = repoSlugFromProject(project);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-    let head = project.release_version_branch?.trim();
-    if (!head && project.cursor_agent_id) {
-      const runs = await this.cursor.listRuns(project.cursor_agent_id);
-      for (const summary of runs) {
-        if (!TERMINAL_RUN.has(summary.status)) continue;
-        const run = await this.resolveTerminalRun(project.cursor_agent_id, summary);
-        const picked = await pickTaskAgentBranch({
-          branchNames: branchNamesFromRun(run),
-          preferred: head,
-          owner,
-          repo,
-          base,
-          token,
-        });
-        if (picked?.branch && picked.aheadBy > 0) {
-          head = picked.branch;
-          break;
-        }
+    const base = sourceBranch(project, context.docGit);
+    let bumpRunBranches: string[] = [];
+    if (project.cursor_agent_id && project.latest_run_id) {
+      try {
+        const latest = await this.cursor.getRun(project.cursor_agent_id, project.latest_run_id);
+        bumpRunBranches = branchNamesFromRun(latest);
+      } catch {
+        // ignore missing run metadata
       }
     }
-    if (!head) throw new Error('No version branch is recorded for this project. Wait for the agent response.');
-    const pull = await createPullRequest({
+    const head = await resolveProjectMergeBranch({
+      project,
+      docGit: context.docGit,
+      token,
+      extraBranches: bumpRunBranches,
+    });
+    await refreshRemoteBranchesForMerge(owner, repo, [base, head], token);
+    await this.guardWorkingBranchSyncedForMerge({
+      owner,
+      repo,
+      base,
+      head,
+      headLabel: head,
+      token,
+      onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
+    });
+    const pull = await this.createPullRequestForApprove({
       owner,
       repo,
       head,
       base,
       title: `Release version bump: ${project.title}`,
-      body: 'Merge semver bump branch into develop after Release Changes.',
+      body: `Merge project working branch into \`${base}\` after Release Changes.`,
       token,
+      headLabel: head,
+      onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
     });
     try {
-      await mergePullRequest(owner, repo, pull.number, token);
+      await mergePullRequestWithWorkingSync({
+        owner,
+        repo,
+        pullNumber: pull.number,
+        token,
+        source: base,
+        working: head,
+        onBehind: () => this.dispatchProjectWorkingBranchSync(project, head, base),
+      });
     } catch (error) {
       if (isGithubMergeConflictError(error)) {
-        throw new Error('Pull request has merge conflicts. Resolve them on GitHub or ask the agent to update the branch.');
+        await this.dispatchProjectWorkingBranchSync(project, head, base);
+        throw new Error(
+          `Pull request has merge conflicts. Battleplan ${MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL} and resolve conflicts. `
+          + 'Try Approve and merge again after the agent finishes.',
+        );
       }
       throw error;
     }
-    project.release_version_branch = undefined;
     applyProjectStatusTransition(project, 'DONE', 'approve_merge');
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -2009,7 +3205,7 @@ export class LocalEngine {
       scope: 'project',
       project_id: projectId,
       role: 'user',
-      content: `Approved. Merged version branch \`${head}\` into \`${base}\`.`,
+      content: `Approved. Merged project working branch \`${head}\` into \`${base}\`.`,
       intent: 'approve',
     });
     return project;
@@ -2020,14 +3216,29 @@ export class LocalEngine {
     text: string,
     intent: ChatMessage['intent'],
     transcriptContent = text.trim(),
+    runOptions?: { delivery?: 'steer'; mode?: 'agent' | 'plan' },
   ): Promise<ChatMessage> {
-    const project = await this.requireProject(projectId);
+    const projectIdResolved = projectId;
+    const projectBase = await this.requireProject(projectIdResolved);
+    const dispatchDocGit = (await this.repo.readTaskGraphsDocument(projectIdResolved))?.git ?? null;
+    let project = ensureProjectWorkingBranchField(projectBase, dispatchDocGit);
     const content = text.trim();
     if (!content) throw new Error('message is required.');
     if (!project.cursor_agent_id) throw new Error('This project is not linked to a Cursor agent.');
     await this.markProjectDoingOnAgentChat(project);
     await this.repo.saveProject(project);
-    const run = await this.cursor.createRun(project.cursor_agent_id, { text: content, mode: 'plan' });
+    const base = agentSyncBaseBranch(project, dispatchDocGit);
+    const working = currentWorkingBranchProject(project, dispatchDocGit);
+    const runText = content.includes('Git workflow (required):')
+      ? content
+      : wrapAgentRunPromptForProject(content, { baseBranch: base, agentBranch: working }, project);
+    const agentId = project.cursor_agent_id;
+    const runMode = runOptions?.mode ?? resolveProjectCursorRunMode(project);
+    const run = await this.createCursorRunWithBusySteer(agentId, {
+      text: runText,
+      mode: runMode,
+      delivery: runOptions?.delivery,
+    });
     project.latest_run_id = run.id;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -2038,9 +3249,195 @@ export class LocalEngine {
       content: transcriptContent,
       run_id: run.id,
       intent,
+      cursor_run_mode: runMode,
     });
     await this.markSubprojectTaskDoing(project, run.id);
     return message;
+  }
+
+  /**
+   * Cursor 409 agent_busy: retry once with delivery steer (injects into the active run).
+   * Steer requests omit mode per Cursor API rules.
+   */
+  private async createCursorRunWithBusySteer(
+    agentId: string,
+    input: {
+      text: string;
+      mode?: 'agent' | 'plan';
+      apiKey?: string;
+      delivery?: 'steer';
+      orchTrace?: {
+        projectId: string;
+        taskId?: string;
+        orchestrationRunId?: string;
+        label: string;
+      };
+    },
+  ): Promise<CursorRun> {
+    const trace = input.orchTrace;
+    const logCursor = (
+      kind: GraphOrchestrationTraceEntry['kind'],
+      detail: string,
+      extra?: { cursor_run_id?: string },
+    ) => {
+      if (!trace) return;
+      this.orchTrace(trace.projectId, {
+        kind,
+        fn: trace.label,
+        detail,
+        task_id: trace.taskId,
+        orchestration_run_id: trace.orchestrationRunId,
+        cursor_agent_id: agentId,
+        cursor_run_id: extra?.cursor_run_id,
+        meta: {
+          mode: input.mode,
+          delivery: input.delivery,
+          prompt_preview: truncateTraceText(input.text),
+        },
+      });
+    };
+    logCursor('cursor', 'cursor.createRun');
+    try {
+      const run = await this.cursor.createRun(agentId, input);
+      logCursor('cursor', `cursor.createRun ok status=${run.status}`, { cursor_run_id: run.id });
+      return run;
+    } catch (error) {
+      if (!isCursorAgentBusyError(error) || input.delivery === 'steer') {
+        logCursor('error', error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+      logCursor('event', 'agent_busy → retry delivery=steer');
+      const run = await this.cursor.createRun(agentId, {
+        text: input.text,
+        apiKey: input.apiKey,
+        delivery: 'steer',
+      });
+      logCursor('cursor', `cursor.createRun steer ok status=${run.status}`, { cursor_run_id: run.id });
+      return run;
+    }
+  }
+
+  private enqueueCursorRun(agentId: string, item: QueuedCursorRun): void {
+    const queue = this.queuedCursorRuns.get(agentId) ?? [];
+    queue.push(item);
+    this.queuedCursorRuns.set(agentId, queue);
+  }
+
+  async flushQueuedCursorRuns(agentId: string): Promise<void> {
+    const queue = this.queuedCursorRuns.get(agentId);
+    if (!queue?.length) return;
+    while (queue.length > 0) {
+      if (await this.cursorAgentHasActiveRun(agentId)) return;
+      const item = queue[0];
+      try {
+        const run = await this.createCursorRunWithBusySteer(agentId, {
+          text: item.promptText,
+          mode: item.mode,
+          apiKey: item.apiKey,
+          delivery: item.delivery ?? 'steer',
+        });
+        queue.shift();
+        await this.applyQueuedRunDelivery(item, run);
+      } catch (error) {
+        if (isCursorAgentBusyError(error)) return;
+        throw error;
+      }
+    }
+    if (queue.length === 0) this.queuedCursorRuns.delete(agentId);
+  }
+
+  private async cursorAgentHasActiveRun(agentId: string): Promise<boolean> {
+    const runs = await this.cursor.listRuns(agentId);
+    return runs.some((run) => !TERMINAL_RUN.has(run.status) && !isTerminalAgentRunStatus(run.status));
+  }
+
+  private async applyQueuedRunDelivery(item: QueuedCursorRun, run: CursorRun): Promise<void> {
+    const messages = item.scope === 'project'
+      ? await this.repo.listProjectMessages(item.projectId)
+      : await this.repo.listTaskMessages(item.taskId!);
+    const user = messages.find((message) => message.message_id === item.userMessageId);
+    if (user) {
+      await this.repo.saveMessage({
+        ...user,
+        run_id: run.id,
+        cursor_run_mode: item.mode,
+      });
+    }
+    if (item.scope === 'task' && item.taskId) {
+      const task = await this.repo.getTask(item.taskId);
+      if (task) {
+        task.latest_run_id = run.id;
+        task.updated_at = this.now();
+        await this.repo.saveTask(task);
+      }
+    } else {
+      const project = await this.repo.getProject(item.projectId);
+      if (project) {
+        project.latest_run_id = run.id;
+        project.updated_at = this.now();
+        await this.repo.saveProject(project);
+        await this.markSubprojectTaskDoing(project, run.id);
+      }
+    }
+  }
+
+  /** Import partial assistant text for RUNNING / WAITING runs via getRun + stream (Cursor v1 API). */
+  private async importActiveRunTranscript(
+    agentId: string,
+    runId: string,
+    target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
+  ): Promise<void> {
+    let run: CursorRun;
+    try {
+      run = await this.cursor.getRun(agentId, runId);
+    } catch {
+      return;
+    }
+    if (TERMINAL_RUN.has(run.status)) return;
+    const existing = target.scope === 'project'
+      ? await this.repo.listProjectMessages(target.projectId)
+      : await this.repo.listTaskMessages(target.taskId);
+    const user = existing.find((message) => message.run_id === runId && message.role === 'user');
+    const assistant = existing.find((message) => message.run_id === runId && message.role === 'assistant');
+    let content = run.result?.trim() ?? '';
+    const stream = await this.cursor.streamRunSnapshot(agentId, runId);
+    if (!content) {
+      content = stream?.text?.trim() ?? '';
+    }
+    const dialogKey = target.scope === 'task'
+      ? this.cursorDialogKey('task', target.taskId)
+      : this.cursorDialogKey('project', target.projectId);
+    if (stream?.pendingQuestions.length) {
+      this.cursorPendingDialog.set(dialogKey, stream.pendingQuestions);
+    } else if (!TERMINAL_RUN.has(run.status)) {
+      this.cursorPendingDialog.delete(dialogKey);
+    }
+    if (!content || !isSubstantiveAgentResponse(content, run)) return;
+    if (!assistant) {
+      const saved = await this.record({
+        scope: target.scope,
+        project_id: target.projectId,
+        task_id: target.scope === 'task' ? target.taskId : undefined,
+        role: 'assistant',
+        content,
+        run_id: runId,
+        intent: user?.intent ?? 'chat',
+      });
+      existing.push(saved);
+      return;
+    }
+    if (assistant.content !== content && shouldReplaceAssistantText(assistant.content, content)) {
+      const saved = { ...assistant, content };
+      await this.repo.saveMessage(saved);
+    }
+  }
+
+  private importFinishedRunsThrottleKey(
+    agentId: string,
+    target: { scope: 'project'; projectId: string } | { scope: 'task'; projectId: string; taskId: string },
+  ): string {
+    if (target.scope === 'task') return `${agentId}:task:${target.taskId}`;
+    return `${agentId}:project:${target.projectId}`;
   }
 
   private async importFinishedRuns(
@@ -2050,6 +3447,13 @@ export class LocalEngine {
     const existing = target.scope === 'project'
       ? await this.repo.listProjectMessages(target.projectId)
       : await this.repo.listTaskMessages(target.taskId);
+    const pendingRun = existing.some((message) => message.role === 'user'
+      && message.run_id
+      && !existing.some((item) => item.role === 'assistant' && item.run_id === message.run_id));
+    const throttleKey = this.importFinishedRunsThrottleKey(agentId, target);
+    const lastImport = importFinishedRunsLastAt.get(throttleKey) ?? 0;
+    if (!pendingRun && Date.now() - lastImport < IMPORT_FINISHED_RUNS_MIN_MS) return;
+    importFinishedRunsLastAt.set(throttleKey, Date.now());
     const runs = await this.cursor.listRuns(agentId);
     for (const summary of [...runs].reverse()) {
       const run = await this.resolveTerminalRun(agentId, summary);
@@ -2077,11 +3481,14 @@ export class LocalEngine {
       }
       const assistantAfter = existing.find((message) => message.run_id === run.id && message.role === 'assistant');
       const replyText = assistantAfter?.content ?? content;
-      if (!agentTurnMayCompleteWorkflow(replyText, { ...run, status: normalizeAgentRunStatus(run.status) })) continue;
+      const runSource = { ...run, status: normalizeAgentRunStatus(run.status) };
       if (target.scope === 'task') {
-        await this.applyTaskRun(target.taskId, run);
-      }
-      else {
+        const taskRow = await this.repo.getTask(target.taskId);
+        if (!taskRow || taskRow.latest_run_id !== run.id) continue;
+        const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
+          || agentTurnMayCompleteWorkflow(replyText, runSource);
+        if (mayApply) await this.applyTaskRun(target.taskId, run);
+      } else if (agentTurnMayCompleteWorkflow(replyText, runSource)) {
         await this.applySubprojectParentRun(target.projectId, run);
         await this.applyRootProjectRun(target.projectId, run);
       }
@@ -2099,25 +3506,25 @@ export class LocalEngine {
     if (!isWorkflowTerminalAgentReply(assistantText, run)) return;
     const user = messages.find((message) => message.run_id === run.id && message.role === 'user');
     if (user?.intent === 'release_version_bump') {
-      const token = project.github_pat?.trim();
-      const slug = projectRepoSlug(project);
-      const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
-      const branchNames = branchNamesFromRun(run);
-      let branch = parseReleaseVersionBranch(await this.assistantText(project.cursor_agent_id!, run));
-      if (token && slug) {
-        const picked = await pickTaskAgentBranch({
-          branchNames: branch ? [branch, ...branchNames] : branchNames,
-          preferred: branch ?? project.release_version_branch,
-          owner: slug.owner,
-          repo: slug.repo,
-          base,
-          token,
+      const doc = await this.repo.readTaskGraphsDocument(projectId);
+      const docGit = doc?.git ?? null;
+      if (!isProjectWorkingBranchConfigured(project, docGit)) {
+        const reply = await this.assistantText(project.cursor_agent_id!, run);
+        const branch = await resolveProjectWorkingBranchAfterVersionBump({
+          project,
+          docGit,
+          replyText: reply,
+          run,
         });
-        if (picked?.branch) branch = picked.branch;
-      } else if (!branch && branchNames.length > 0) {
-        branch = branchNames[branchNames.length - 1];
+        project.release_version_branch = branch;
+        if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_FORMAT_VERSION) {
+          try {
+            await this.syncTaskGraphsToGitMirror(projectId);
+          } catch {
+            // Non-fatal when git sync is unavailable.
+          }
+        }
       }
-      if (branch) project.release_version_branch = branch;
     }
     applyProjectStatusTransition(project, 'REVIEW', 'agent_finished');
     project.updated_at = this.now();
@@ -2164,7 +3571,10 @@ export class LocalEngine {
         if (index >= 0) existing[index] = saved;
       }
       const replyText = assistant?.content ?? content;
-      if (!isWorkflowTerminalAgentReply(replyText, resolved)) continue;
+      const runSource = { ...resolved, status: normalizeAgentRunStatus(resolved.status) };
+      const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
+        || isWorkflowTerminalAgentReply(replyText, runSource);
+      if (!mayApply) continue;
       await this.applyTaskRun(target.taskId, resolved);
     }
   }
@@ -2218,13 +3628,20 @@ export class LocalEngine {
 
   private async applyTaskRun(taskId: string, run: CursorRun): Promise<void> {
     const runStatus = normalizeAgentRunStatus(run.status);
-    const task = await this.repo.getTask(taskId);
+    let task = await this.repo.getTask(taskId);
     if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED') return;
     if (task.output_type === 'subproject') return;
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const transcript = await this.repo.listTaskMessages(taskId);
     let assistant = transcript.find((message) => message.role === 'assistant' && message.run_id === run.id);
     const replyText = assistant?.content ?? await this.assistantText(task.cursor_agent_id!, run);
+    if (task.status === 'REVIEW' && !task.pending_action) {
+      if (assistant && agentTurnMayCompleteWorkflow(assistant.content, runSource)) {
+        await this.tryOrchestrationAutoApproveFromReview(task, assistant.content, runSource);
+      }
+      return;
+    }
+    if (task.status !== 'DOING' || task.pending_action) return;
     if (!assistant && isSubstantiveAgentResponse(replyText, runSource)) {
       const user = transcript.find((message) => message.role === 'user' && message.run_id === run.id);
       assistant = await this.record({
@@ -2237,17 +3654,57 @@ export class LocalEngine {
         intent: user?.intent ?? 'chat',
       });
     }
-    if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
     const project = await this.requireProject(task.project_id);
-    const base = project.starting_ref?.trim() || DEFAULT_DEVELOP_BRANCH;
+    const artifacts = await this.repo.listArtifacts('task', taskId);
+    const shouldAutoBuild = assistant && orchestrationShouldAutoExecutePlanBuild({
+      orchestrationRunning: project.graph_orchestration?.status === 'running',
+      messages: transcript,
+      taskId,
+      taskStatus: task.status,
+      latestAgentRun: runSource,
+      artifacts,
+    });
+    if (shouldAutoBuild) {
+      this.orchTrace(task.project_id, {
+        kind: 'event',
+        fn: 'applyTaskRun',
+        task_id: taskId,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        cursor_agent_id: task.cursor_agent_id,
+        cursor_run_id: run.id,
+        detail: 'orchestration auto-build (CURSOR_EXECUTE_PLAN_USER_MESSAGE)',
+        meta: { mode: 'agent' },
+      });
+      try {
+        this.orchHandoff(task.project_id, 'applyTaskRun', 'sendTaskMessage', 'auto-build', {
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+        });
+        await this.sendTaskMessage(taskId, CURSOR_EXECUTE_PLAN_USER_MESSAGE, { mode: 'agent' });
+        return;
+      } catch (error) {
+        this.orchTrace(task.project_id, {
+          kind: 'error',
+          fn: 'applyTaskRun',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: `auto-build failed: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
+    if (!assistant || !agentTurnMayCompleteWorkflow(assistant.content, runSource)) return;
+    const mergedTurn = mergeAgentTurnText(assistant.content, runSource);
+    if (looksLikeGrillingAwaitingHuman(mergedTurn)) return;
+    const base = sourceBranch(project);
     const existingOutput = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
       : await this.repo.getResearchOutput(taskId);
     const token = project.github_pat?.trim();
     const slug = projectRepoSlug(project);
     const branchNames = branchNamesFromRun(run);
-    let branch = existingOutput?.branch;
-    if (token && slug && branchNames.length > 0) {
+    const configuredTaskBranch = storedTaskWorkingBranchRaw(task, project);
+    let branch = preferConfiguredTaskWorkingBranch(task, project, existingOutput?.branch);
+    if (!configuredTaskBranch && token && slug && branchNames.length > 0) {
       const picked = await pickTaskAgentBranch({
         branchNames,
         preferred: existingOutput?.branch,
@@ -2256,9 +3713,12 @@ export class LocalEngine {
         base,
         token,
       });
-      if (picked?.branch) branch = picked.branch;
-    } else if (branchNames.length > 0) {
-      branch = branchNames[branchNames.length - 1];
+      if (picked?.branch && isProjectWorkingBranchDistinct(picked.branch, base)) {
+        branch = picked.branch;
+      }
+    } else if (branchNames.length > 0 && !configuredTaskBranch) {
+      const last = branchNames[branchNames.length - 1];
+      if (isProjectWorkingBranchDistinct(last, base)) branch = last;
     }
     const branchInfo = pickBranchInfoFromRun(run.git?.branches, branch);
     const resolvedBranch = branch ?? branchInfo?.branch;
@@ -2273,8 +3733,8 @@ export class LocalEngine {
       let hasChanges = false;
       if (token && slug) {
         try {
-          const compare = await compareBranches(slug.owner, slug.repo, base, resolvedBranch, token);
-          hasChanges = compare.ahead_by > 0;
+          const measured = await measureBranchAhead(slug.owner, slug.repo, base, resolvedBranch, token);
+          hasChanges = measured.aheadBy > 0;
         } catch {
           hasChanges = true;
         }
@@ -2289,32 +3749,207 @@ export class LocalEngine {
             path: `research/${task.project_id}/${task.task_id}/`,
           });
         }
+        if (!isTaskWorkingBranchConfigured(task, project)) {
+          await this.syncTaskBriefWorkingBranch(task, resolvedBranch);
+        }
       }
     }
+    const taskBeforeReview = await this.repo.getTask(taskId);
+    if (!taskBeforeReview || taskBeforeReview.status !== 'DOING' || taskBeforeReview.pending_action) return;
+    task = taskBeforeReview;
+
+    let transitionedToReview = false;
     if (task.status === 'DOING') {
       applyTaskStatusTransition(task, 'REVIEW', 'agent_finished');
+      transitionedToReview = true;
+      if (project.graph_orchestration?.status === 'running') {
+        this.orchTrace(task.project_id, {
+          kind: 'status',
+          fn: 'applyTaskRun',
+          task_id: taskId,
+          orchestration_run_id: project.graph_orchestration.run_id,
+          cursor_run_id: run.id,
+          detail: 'DOING → REVIEW',
+        });
+      }
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
-    await this.tryAutoApproveAfterAgentRun(task, assistant.content);
+    if (transitionedToReview) {
+      const saved = await this.repo.getTask(task.task_id);
+      if (saved) {
+        await this.tryAutoApproveAfterAgentRun(saved, assistant.content, runSource);
+      }
+    }
   }
 
-  private async tryAutoApproveAfterAgentRun(task: ProjectTask, assistantContent: string): Promise<void> {
-    if (!agentDeclaresNoHumanReviewNeeded(assistantContent)) return;
+  private async tryAutoApproveAfterAgentRun(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
     if (task.output_type !== 'code' && task.output_type !== 'research') return;
     const fresh = await this.repo.getTask(task.task_id);
-    if (!fresh || fresh.status !== 'REVIEW') return;
-    const output = fresh.output_type === 'code'
+    if (!fresh || fresh.status !== 'REVIEW' || fresh.pending_action === 'merge') return;
+    const project = await this.requireProject(fresh.project_id);
+    const token = project.github_pat?.trim();
+    if (!token) return;
+    const slug = projectRepoSlug(project);
+    if (!slug) return;
+    let output = fresh.output_type === 'code'
       ? await this.repo.getCodeOutput(fresh.task_id)
       : await this.repo.getResearchOutput(fresh.task_id);
-    if (!output?.branch?.trim()) return;
-    const project = await this.requireProject(fresh.project_id);
-    if (!project.github_pat?.trim()) return;
+    let branch = preferConfiguredTaskWorkingBranch(fresh, project, output?.branch);
+    if (!branch) {
+      try {
+        branch = (await this.taskWorkingBranch(fresh, project)).trim();
+      } catch {
+        return;
+      }
+    }
+    if (!branch) return;
+    const preferredBranch = branch;
+    if (!output?.branch?.trim() || output.branch.trim() !== preferredBranch) {
+      const stub = {
+        task_id: fresh.task_id,
+        repo: output?.repo?.trim() ? normalizeRepoUrl(output.repo) : normalizeRepoUrl(project.repo_url || ''),
+        branch: preferredBranch,
+        pr_message: output?.pr_message || fresh.title.slice(0, 500),
+        pr_link: output?.pr_link ?? '',
+      };
+      if (fresh.output_type === 'code') await this.repo.saveCodeOutput(stub);
+      else {
+        await this.repo.saveResearchOutput({
+          ...stub,
+          path: (output as TaskResearchOutput | null)?.path
+            ?? `research/${fresh.project_id}/${fresh.task_id}/`,
+        });
+      }
+      output = stub;
+    }
+    const base = sourceBranch(project);
+    let measured;
+    try {
+      measured = await this.measureBranchAheadWithNotFoundRetry(slug.owner, slug.repo, base, branch, token);
+    } catch (error) {
+      if (isGithubNotFoundError(error)) {
+        this.orchTrace(fresh.project_id, {
+          kind: 'event',
+          fn: 'tryAutoApproveAfterAgentRun',
+          task_id: fresh.task_id,
+          orchestration_run_id: project.graph_orchestration?.run_id,
+          detail: 'GitHub compare not ready for auto-approve (will retry merge once)',
+          meta: {
+            hint: formatGithubMergeRefsForDiagnostics(slug.owner, slug.repo, base, branch),
+          },
+        });
+      }
+      measured = undefined;
+    }
+    if (measured && measured.aheadBy <= 0 && measured.behindBy <= 0) {
+      await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+        fresh,
+        project,
+        output,
+        branch,
+      );
+      return;
+    }
     try {
       await this.executeApproveMerge(fresh.task_id);
-    } catch {
-      // Human review when auto-merge fails (conflicts, missing PR data, etc.).
+    } catch (error) {
+      if (
+        measured
+        && measured.aheadBy <= 0
+        && measured.behindBy <= 0
+        && agentDeclaresNoHumanReviewNeeded(replyBody)
+      ) {
+        await this.completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+          await this.requireTaskById(fresh.task_id),
+          project,
+          output,
+          branch,
+        );
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      const hint = formatGithubMergeRefsForDiagnostics(slug.owner, slug.repo, base, branch);
+      this.orchTrace(fresh.project_id, {
+        kind: 'error',
+        fn: 'tryAutoApproveAfterAgentRun',
+        task_id: fresh.task_id,
+        orchestration_run_id: project.graph_orchestration?.run_id,
+        detail: isGithubNotFoundError(error) ? `${message} — ${hint}` : message,
+      });
     }
+  }
+
+  private async measureBranchAheadWithNotFoundRetry(
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+    token: string,
+  ): Promise<{ aheadBy: number; behindBy: number; status: string; commits: import('../core/github-client').GithubCompareCommit[] }> {
+    const delays = [0, 2500, 5000];
+    let lastError: unknown;
+    for (const delayMs of delays) {
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        return await measureBranchAhead(owner, repo, base, head, token);
+      } catch (error) {
+        lastError = error;
+        if (!isGithubNotFoundError(error)) throw error;
+      }
+    }
+    throw lastError;
+  }
+
+  /** Agent declared NO_HUMAN_REVIEW; working branch matches Source (nothing left to PR). */
+  private async completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource(
+    task: ProjectTask,
+    project: Project,
+    output: TaskCodeOutput | TaskResearchOutput | null,
+    branch: string,
+  ): Promise<void> {
+    if (task.status !== 'REVIEW') return;
+    const mergedOutput = {
+      task_id: task.task_id,
+      repo: output?.repo ?? normalizeRepoUrl(project.repo_url || ''),
+      branch,
+      pr_message: output?.pr_message || task.title,
+      pr_link: output?.pr_link ?? '',
+    };
+    if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
+    else {
+      await this.repo.saveResearchOutput({
+        ...mergedOutput,
+        path: (output as TaskResearchOutput | null)?.path
+          ?? `research/${task.project_id}/${task.task_id}/`,
+      });
+    }
+    applyTaskStatusTransition(task, 'DONE', 'approve_merge');
+    task.handoff = buildTaskHandoff({
+      summary: mergedOutput.pr_message,
+      branch,
+      artifacts: mergedOutput.pr_link ? [mergedOutput.pr_link] : [],
+      memoryPointerIds: task.context_manifest?.memory_pointer_ids,
+      metadata: { output_type: task.output_type, auto_complete: 'no_human_review_branch_on_source' },
+      completedAt: this.now(),
+    });
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    this.orchTrace(task.project_id, {
+      kind: 'event',
+      fn: 'completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource',
+      task_id: task.task_id,
+      orchestration_run_id: project.graph_orchestration?.run_id,
+      detail: 'DONE (branch already on Source, no PR merge needed)',
+      meta: { branch },
+    });
+    await this.autoDispatchReadyTasks(task.project_id);
   }
 
   private async applySubprojectParentRun(projectId: string, run: CursorRun): Promise<void> {
@@ -2344,68 +3979,189 @@ export class LocalEngine {
     await this.repo.saveTask(task);
   }
 
+  private async collectTaskRunGitBranches(task: ProjectTask): Promise<import('../data/cursor-browser').CursorGitBranch[]> {
+    const branches: import('../data/cursor-browser').CursorGitBranch[] = [];
+    if (!task.cursor_agent_id) return branches;
+    try {
+      const runs = await this.cursor.listRuns(task.cursor_agent_id);
+      for (const summary of runs) {
+        if (!TERMINAL_RUN.has(summary.status)) continue;
+        try {
+          const run = await this.cursor.getRun(task.cursor_agent_id, summary.id);
+          if (run.git?.branches?.length) branches.push(...run.git.branches);
+        } catch {
+          continue;
+        }
+      }
+    } catch {
+      // listRuns unavailable
+    }
+    return branches;
+  }
+
+  private mergeCompareHeadRef(
+    branch: string,
+    prRepo: RepoSlug,
+    fallbackHeadRepo: RepoSlug,
+    runBranches: import('../data/cursor-browser').CursorGitBranch[],
+  ): string {
+    const trimmed = branch.trim();
+    const info = runBranches.find((item) => item.branch?.trim() === trimmed);
+    const headRepo = repoSlugFromRepoUrl(normalizeRepoUrl(info?.repoUrl || '')) ?? fallbackHeadRepo;
+    return formatPullRequestHeadRef(trimmed, headRepo, prRepo);
+  }
+
+  private async refreshTaskMergeOutputFromAgent(
+    task: ProjectTask,
+    project: Project,
+    output: TaskCodeOutput | TaskResearchOutput,
+  ): Promise<TaskCodeOutput | TaskResearchOutput> {
+    const configured = storedTaskWorkingBranchRaw(task, project);
+    if (output.branch?.trim()) return output;
+    if (configured) {
+      const next = { ...output, branch: configured };
+      if (task.output_type === 'code') await this.repo.saveCodeOutput(next);
+      else await this.repo.saveResearchOutput(next as TaskResearchOutput);
+      return next;
+    }
+    const token = project.github_pat?.trim();
+    if (!token || !task.cursor_agent_id) return output;
+    const base = resolveTaskMergeBase(project, output, DEFAULT_DEVELOP_BRANCH);
+    const { prRepo: baseRepo, headRepo } = resolveApprovePullRequestRepo(project, output);
+    const runBranches = await this.collectTaskRunGitBranches(task);
+    if (task.latest_run_id) {
+      try {
+        const run = await this.cursor.getRun(task.cursor_agent_id, task.latest_run_id);
+        if (run.git?.branches?.length) runBranches.push(...run.git.branches);
+      } catch {
+        // use collected branches only
+      }
+    }
+    const compareHead = (branch: string) => this.mergeCompareHeadRef(branch, baseRepo, headRepo, runBranches);
+    const branchNames: string[] = [];
+    for (const entry of runBranches) {
+      if (entry.branch?.trim()) branchNames.push(entry.branch.trim());
+    }
+    if (output.branch?.trim() && !branchNames.includes(output.branch.trim())) {
+      branchNames.push(output.branch.trim());
+    }
+    if (branchNames.length === 0) return output;
+    const picked = await pickTaskAgentBranch({
+      branchNames,
+      preferred: output.branch,
+      owner: baseRepo.owner,
+      repo: baseRepo.repo,
+      base,
+      token,
+      compareHead,
+    });
+    if (!picked?.branch || picked.aheadBy <= 0) return output;
+    const branchInfo = pickBranchInfoFromRun(runBranches, picked.branch);
+    const repoUrl = normalizeRepoUrl(branchInfo?.repoUrl || output.repo || project.repo_url || '');
+    const next = { ...output, branch: picked.branch, repo: repoUrl };
+    if (next.branch === output.branch && next.repo === output.repo) return output;
+    if (task.output_type === 'code') await this.repo.saveCodeOutput(next);
+    else await this.repo.saveResearchOutput(next as TaskResearchOutput);
+    if (!isTaskWorkingBranchConfigured(task, project)) {
+      await this.syncTaskBriefWorkingBranch(task, next.branch);
+    }
+    return next;
+  }
+
   private async resolveTaskMergeBranch(
     task: ProjectTask,
-    storedBranch: string | undefined,
+    project: Project,
+    output: { repo?: string; branch?: string },
     base: string,
     token: string,
-    owner: string,
-    repo: string,
+    baseRepo: RepoSlug,
+    compareHead: (branch: string) => string,
+    runBranches: import('../data/cursor-browser').CursorGitBranch[],
   ): Promise<string> {
+    const storedBranch = preferConfiguredTaskWorkingBranch(task, project, output.branch) ?? output.branch;
+    if (isTaskWorkingBranchConfigured(task, project) && storedBranch?.trim()) {
+      const headRef = compareHead(storedBranch.trim());
+      const measured = await measureBranchAhead(
+        baseRepo.owner,
+        baseRepo.repo,
+        base,
+        headRef,
+        token,
+      );
+      if (measured.aheadBy > 0) return storedBranch.trim();
+      throw new Error(
+        formatBranchAheadError({
+          headLabel: storedBranch.trim(),
+          base,
+          owner: baseRepo.owner,
+          repo: baseRepo.repo,
+          aheadBy: measured.aheadBy,
+          behindBy: measured.behindBy,
+          status: measured.status,
+        }),
+      );
+    }
+    if (storedBranch?.trim()) {
+      const measured = await measureBranchAhead(
+        baseRepo.owner,
+        baseRepo.repo,
+        base,
+        compareHead(storedBranch.trim()),
+        token,
+      );
+      if (measured.aheadBy > 0) return storedBranch.trim();
+    }
     const names = new Set<string>();
     if (storedBranch?.trim()) names.add(storedBranch.trim());
-    if (task.cursor_agent_id) {
-      try {
-        const runs = await this.cursor.listRuns(task.cursor_agent_id);
-        for (const summary of runs) {
-          if (!TERMINAL_RUN.has(summary.status)) continue;
-          try {
-            const run = await this.cursor.getRun(task.cursor_agent_id, summary.id);
-            for (const name of branchNamesFromRun(run)) names.add(name);
-          } catch {
-            continue;
-          }
-        }
-      } catch {
-        // listRuns unavailable; fall back to stored branch only
-      }
+    for (const entry of runBranches) {
+      if (entry.branch?.trim()) names.add(entry.branch.trim());
     }
     const picked = await pickTaskAgentBranch({
       branchNames: [...names],
       preferred: storedBranch,
-      owner,
-      repo,
+      owner: baseRepo.owner,
+      repo: baseRepo.repo,
       base,
       token,
+      compareHead,
     });
     if (!picked?.branch) throw new Error('This task has no agent branch to merge.');
     if (picked.aheadBy <= 0) {
-      throw new Error(
-        `Branch "${picked.branch}" has no commits ahead of "${base}". `
-        + 'The agent may have pushed to a different branch; check the latest Cursor run or send a follow-up using the single-branch instructions.',
+      const measured = await measureBranchAhead(
+        baseRepo.owner,
+        baseRepo.repo,
+        base,
+        compareHead(picked.branch),
+        token,
       );
+      let baseTip: string | undefined;
+      let headTip: string | undefined;
+      try {
+        const tips = await refreshApproveMergeBranchTips({
+          prRepo: baseRepo,
+          headRepo: baseRepo,
+          base,
+          pullRequestHead: compareHead(picked.branch),
+          token,
+        });
+        baseTip = tips[base];
+        headTip = tips[compareHead(picked.branch)] ?? tips[picked.branch];
+      } catch {
+        // branch refresh already failed or branch missing
+      }
+      throw new Error(formatBranchAheadError({
+        headLabel: picked.branch,
+        base,
+        owner: baseRepo.owner,
+        repo: baseRepo.repo,
+        aheadBy: measured.aheadBy,
+        behindBy: measured.behindBy,
+        status: measured.status,
+        baseTip,
+        headTip,
+      }));
     }
     return picked.branch;
-  }
-
-  private async appendPendingChangesFromCommits(
-    projectId: string,
-    task: ProjectTask,
-    commits: GithubCompareCommit[],
-    prLink: string,
-  ): Promise<void> {
-    if (commits.length === 0) return;
-    const current = await this.repo.listPendingChanges(projectId);
-    const timestamp = this.now();
-    const rows: PendingChange[] = commits.map((commit) => ({
-      change_id: commit.sha,
-      task_id: task.task_id,
-      task_title: task.title,
-      summary: commit.message.split('\n')[0]?.trim() || task.title,
-      pr_link: prLink,
-      merged_to_develop_at: timestamp,
-    }));
-    await this.repo.savePendingChanges(projectId, appendPendingChangeRows(current, rows));
   }
 
   /**
@@ -2417,7 +4173,8 @@ export class LocalEngine {
     messages: ChatMessage[],
   ): Promise<ProjectTask> {
     if (task.output_type === 'subproject' || !task.cursor_agent_id || !task.latest_run_id) return task;
-    if (task.status === 'DONE' || task.status === 'ABANDONED') return task;
+    if (task.status === 'ABANDONED') return task;
+    if (task.status === 'DONE' && !taskHasUnansweredCursorRun(messages, task)) return task;
     if (task.status === 'DOING' && task.pending_action === 'merge') return task;
     const userRun = messages.some(
       (message) => message.scope === 'task'
@@ -2442,36 +4199,78 @@ export class LocalEngine {
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const assistantText = assistant?.content ?? await this.assistantText(task.cursor_agent_id, run);
     const terminalReply = agentTurnMayCompleteWorkflow(assistantText, runSource);
-    if (!isTerminalAgentRunStatus(runStatus)) {
-      if (task.status !== 'DOING') {
-        try {
-          applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
-        } catch {
-          applyTaskStatusTransition(task, 'DOING', 'manual');
-        }
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
+    let action = planTaskWorkflowReconcile({
+      status: task.status,
+      pendingAction: task.pending_action,
+      runStatus,
+      terminalReply,
+    });
+    if (
+      action === 'none'
+      && !terminalReply
+      && runStatus === 'FINISHED'
+      && task.status === 'DOING'
+    ) {
+      const project = await this.requireProject(task.project_id);
+      const artifacts = await this.repo.listArtifacts('task', task.task_id);
+      if (orchestrationShouldAutoExecutePlanBuild({
+        orchestrationRunning: project.graph_orchestration?.status === 'running',
+        messages,
+        taskId: task.task_id,
+        taskStatus: task.status,
+        latestAgentRun: runSource,
+        artifacts,
+      })) {
+        action = 'apply_finished_run';
       }
-      return task;
     }
-    if (!terminalReply) {
-      if (task.status === 'REVIEW') {
+    if (action === 'promote_todo_to_doing') {
+      try {
+        applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
+      } catch {
         applyTaskStatusTransition(task, 'DOING', 'manual');
-        task.updated_at = this.now();
-        await this.repo.saveTask(task);
       }
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
       return task;
     }
-    if (runStatus === 'FINISHED' && task.status === 'DOING') {
+    if (action === 'apply_finished_run') {
       await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
+      const updated = await this.repo.getTask(task.task_id);
+      return updated ?? task;
+    }
+    if (
+      action === 'none'
+      && runStatus === 'FINISHED'
+      && task.status === 'REVIEW'
+      && !task.pending_action
+      && terminalReply
+    ) {
+      await this.tryOrchestrationAutoApproveFromReview(task, assistantText, runSource);
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
     }
     return task;
   }
 
+  /**
+   * Orchestration auto-merge after agent declares no human review. Retried on poll while the
+   * task stays REVIEW (e.g. first merge failed with GitHub 404, or applyTaskRun already ran).
+   */
+  private async tryOrchestrationAutoApproveFromReview(
+    task: ProjectTask,
+    assistantContent: string,
+    run?: AgentRunTextSource,
+  ): Promise<void> {
+    const project = await this.requireProject(task.project_id);
+    if (project.graph_orchestration?.status !== 'running') return;
+    const replyBody = mergeAgentTurnText(assistantContent, run);
+    if (!agentDeclaresNoHumanReviewNeeded(replyBody)) return;
+    await this.tryAutoApproveAfterAgentRun(task, assistantContent, run);
+  }
+
   private markTaskDoingOnAgentChat(task: ProjectTask): void {
-    if (task.status === 'DONE' || task.status === 'ABANDONED' || task.status === 'DOING') return;
+    if (task.status === 'ABANDONED' || task.status === 'DOING') return;
     try {
       applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
     } catch {
@@ -2517,9 +4316,146 @@ export class LocalEngine {
     const project = await this.requireProject(task.project_id);
     const tasks = await this.repo.listTasks(task.project_id);
     const edges = ensureProjectTaskGraph(project, tasks);
-    if (!prerequisitesMet(task, tasks, edges, { includeTree: false })) {
-      throw new Error('Task graph prerequisites are not satisfied (ordering/fork/join/cycle upstream tasks must be DONE, or cycle break must apply).');
+    const orchestrationRunning = project.graph_orchestration?.status === 'running';
+    if (!prerequisitesMet(task, tasks, edges, { includeTree: false, excludeCycle: orchestrationRunning })) {
+      throw new Error(
+        orchestrationRunning
+          ? 'Task graph prerequisites are not satisfied (ordering/fork/join upstream tasks must be DONE).'
+          : 'Task graph prerequisites are not satisfied (ordering/fork/join/cycle upstream tasks must be DONE, or cycle break must apply).',
+      );
     }
+  }
+
+  private async guardWorkingBranchSyncedForMerge(input: {
+    owner: string;
+    repo: string;
+    base: string;
+    head: string;
+    headLabel: string;
+    token: string;
+    onBehind: () => Promise<void>;
+  }): Promise<void> {
+    await preflightWorkingBranchForApprove(input);
+  }
+
+  private async createPullRequestForApprove(input: {
+    owner: string;
+    repo: string;
+    head: string;
+    base: string;
+    title: string;
+    body?: string;
+    token: string;
+    headLabel: string;
+    onBehind: () => Promise<void>;
+  }): Promise<import('../core/github-client').GithubPullRequestRef> {
+    try {
+      return await createPullRequest({
+        owner: input.owner,
+        repo: input.repo,
+        head: input.head,
+        base: input.base,
+        title: input.title,
+        body: input.body,
+        token: input.token,
+      });
+    } catch (error) {
+      if (error instanceof BranchNotSyncedError && !error.message.includes(BRANCH_SYNC_AGENT_SENTINEL)) {
+        await input.onBehind();
+        throw new BranchNotSyncedError(formatBranchNotSyncedError({
+          headLabel: input.headLabel,
+          base: input.base,
+          owner: input.owner,
+          repo: input.repo,
+          behindBy: 1,
+          agentDispatched: true,
+          context: 'approve',
+        }));
+      }
+      throw error;
+    }
+  }
+
+  private releaseSourceSyncInstructions(source: string, target: string, working: string): string {
+    return [
+      `Battleplan could not complete Release Changes: \`${source}\` must include the latest \`${target}\` before the release pull request can merge.`,
+      `Merge the latest \`${target}\` branch into \`${source}\` on the repository. Work on project working branch \`${working}\` when integrating if needed, then ensure \`${source}\` is updated and pushed.`,
+      'Resolve all merge conflicts, commit, and push.',
+      'Do not open or merge pull requests; retry Release Changes in Battleplan after the push.',
+    ].join('\n\n');
+  }
+
+  private async dispatchProjectReleaseSourceSync(
+    project: Project,
+    source: string,
+    target: string,
+  ): Promise<void> {
+    const working = currentWorkingBranchProject(project);
+    const instructions = this.releaseSourceSyncInstructions(source, target, working);
+    if (!project.cursor_agent_id) {
+      await this.record({
+        scope: 'project',
+        project_id: project.project_id,
+        role: 'user',
+        content: instructions,
+        intent: 'feedback',
+      });
+      return;
+    }
+    const runText = wrapAgentRunPromptForProject(
+      instructions,
+      { baseBranch: target, agentBranch: working },
+      project,
+    );
+    const run = await this.createCursorRunWithBusySteer(project.cursor_agent_id, {
+      text: runText,
+      mode: 'agent',
+    });
+    project.latest_run_id = run.id;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await this.record({
+      scope: 'project',
+      project_id: project.project_id,
+      role: 'user',
+      content: instructions,
+      run_id: run.id,
+      intent: 'feedback',
+    });
+  }
+
+  private async dispatchProjectWorkingBranchSync(
+    project: Project,
+    agentBranch: string,
+    baseBranch: string,
+  ): Promise<void> {
+    const instructions = mergeConflictRecoveryForProject(project, { baseBranch, agentBranch });
+    if (!project.cursor_agent_id) {
+      await this.record({
+        scope: 'project',
+        project_id: project.project_id,
+        role: 'user',
+        content: instructions,
+        intent: 'feedback',
+      });
+      return;
+    }
+    const runText = wrapAgentRunPromptForProject(instructions, { baseBranch, agentBranch }, project);
+    const run = await this.createCursorRunWithBusySteer(project.cursor_agent_id, {
+      text: runText,
+      mode: 'agent',
+    });
+    project.latest_run_id = run.id;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    await this.record({
+      scope: 'project',
+      project_id: project.project_id,
+      role: 'user',
+      content: instructions,
+      run_id: run.id,
+      intent: 'feedback',
+    });
   }
 
   private async dispatchMergeConflictRecovery(
@@ -2527,7 +4463,8 @@ export class LocalEngine {
     agentBranch: string,
     baseBranch: string,
   ): Promise<void> {
-    const instructions = mergeConflictRecoveryPrompt({ baseBranch, agentBranch });
+    const project = await this.requireProject(task.project_id);
+    const instructions = mergeConflictRecoveryForProject(project, { baseBranch, agentBranch });
     if (!task.cursor_agent_id) {
       await this.record({
         scope: 'task',
@@ -2541,8 +4478,8 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
-    const run = await this.cursor.createRun(task.cursor_agent_id, {
-      text: wrapAgentRunPrompt(instructions, { baseBranch, agentBranch }),
+    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
+      text: wrapAgentRunPromptForProject(instructions, { baseBranch, agentBranch }, project),
       mode: 'agent',
     });
     task.latest_run_id = run.id;
@@ -2561,16 +4498,22 @@ export class LocalEngine {
 
   private async launchWithFirstMessage(task: ProjectTask, userMessage: string): Promise<ChatMessage> {
     const project = await this.requireProject(task.project_id);
+    const orchRunId = project.graph_orchestration?.run_id;
+    const orchActive = project.graph_orchestration?.status === 'running';
     const agents = await this.repo.listProjectAgents(task.project_id);
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const repoUrl = launch.repoUrl;
     if (!repoUrl) throw new Error('Add a repository to the project before starting a task.');
-    const base = launch.startingRef?.trim() || project.starting_ref?.trim() || 'main';
+    const base = launch.startingRef?.trim() || agentSyncBaseBranch(project);
+    const taskWithBranch = ensureTaskBriefWorkingBranch(task, project);
+    const workingBranch = currentWorkingBranchTask(taskWithBranch, project);
+    task.brief = taskWithBranch.brief;
     const workflow = inferWorkflowKindFromTask(task);
     const lines = [
       `You are executing a battleplan ${task.output_type} task.`,
-      ...agentBranchPolicyLines({ baseBranch: base }),
+      gitPolicyMarkdownBlock(project, { workingBranch, role: 'task' }),
+      ...agentBranchPolicyLines({ baseBranch: base, agentBranch: workingBranch }),
       `Repository: ${repoUrl}.`,
     ];
     if (workflow) {
@@ -2608,10 +4551,29 @@ export class LocalEngine {
     lines.push(NO_HUMAN_REVIEW_GRILLING_INSTRUCTION);
     const dar = joinDarSections(await collectTaskDarSections(task, this.darLookup()));
     const firstChat = joinDarSections([dar, userMessage]);
+    const fullPrompt = joinDarSections([lines.join('\n\n'), firstChat]);
+    const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'cursor',
+        fn: 'launchWithFirstMessage',
+        task_id: task.task_id,
+        orchestration_run_id: orchRunId,
+        detail: 'cursor.createAgent',
+        meta: {
+          mode: runMode,
+          repoUrl,
+          startingRef: base,
+          workingBranch,
+          user_message_preview: truncateTraceText(userMessage),
+          system_prompt_preview: truncateTraceText(lines.join('\n\n'), 400),
+        },
+      });
+    }
     const created = await this.cursor.createAgent({
-      prompt: joinDarSections([lines.join('\n\n'), firstChat]),
+      prompt: fullPrompt,
       name: task.title,
-      mode: launch.mode,
+      mode: runMode,
       repoUrl,
       startingRef: base,
       autoCreatePr: false,
@@ -2622,9 +4584,25 @@ export class LocalEngine {
     task.cursor_agent_id = created.agent.id;
     task.cursor_chat_link = created.agent.url;
     task.latest_run_id = created.run.id;
+    if (task.cursor_use_plan_mode === undefined) {
+      task.cursor_use_plan_mode = runMode === 'plan';
+    }
+    const previousStatus = task.status;
     applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
     task.updated_at = this.now();
     await this.repo.saveTask(task);
+    if (orchActive) {
+      this.orchTrace(task.project_id, {
+        kind: 'status',
+        fn: 'launchWithFirstMessage',
+        task_id: task.task_id,
+        orchestration_run_id: orchRunId,
+        cursor_agent_id: created.agent.id,
+        cursor_run_id: created.run.id,
+        detail: `${previousStatus} → DOING`,
+        meta: { task: summarizeTaskForOrchestrationTrace(task) },
+      });
+    }
     return this.record({
       scope: 'task',
       project_id: task.project_id,
@@ -2633,6 +4611,7 @@ export class LocalEngine {
       content: userMessage,
       run_id: created.run.id,
       intent: 'chat',
+      cursor_run_mode: runMode,
     });
   }
 
@@ -2691,7 +4670,10 @@ export class LocalEngine {
     ]);
     const prior = await this.repo.listTaskMessages(task.task_id);
     const turns = researchTurnsFromMessages(prior);
-    const roundNote = !options?.isFirstExecute ? workflowFeedbackPreamble(task) : undefined;
+    const restart = shouldRestartBrainstormSession(task, project);
+    const roundNote = options?.isFirstExecute
+      ? undefined
+      : workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart });
     const content = options?.isFirstExecute
       ? joinDarSections([dar, briefSection, userMessage])
       : joinDarSections([roundNote, userMessage].filter(Boolean) as string[]);
@@ -2853,18 +4835,56 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     const tasks = await this.repo.listTasks(projectId);
     const taskIds = new Set(tasks.map((task) => task.task_id));
-    project.task_graph_edges = mergeLegacyTreeOrderingIntoGraph(project.task_graph_edges, tasks);
-    project.task_graph_edges = filterGraphEdgesToTaskIds(project.task_graph_edges, taskIds);
-    validateTaskGraphEdges(project.task_graph_edges, taskIds);
+    const edges = filterGraphEdgesToTaskIds(canonicalTaskGraphEdges(project, tasks), taskIds);
+    validateTaskGraphEdges(edges, taskIds);
+    project.task_graph_edges = edges;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    const synced = applyGraphEdgesToLegacyFields(tasks, edges);
+    const beforeById = new Map(tasks.map((task) => [task.task_id, task]));
+    for (const task of synced) {
+      const before = beforeById.get(task.task_id);
+      if (!before) continue;
+      const depsChanged = before.dependencies.join(',') !== task.dependencies.join(',');
+      const siblingsChanged = (before.sibling_dependencies ?? []).join(',') !== (task.sibling_dependencies ?? []).join(',');
+      if (!depsChanged && !siblingsChanged) continue;
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.flushTaskGraphsDocument(projectId);
+  }
+
+  private async flushTaskGraphsDocument(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const tasks = await this.repo.listTasks(projectId);
+    const existing = await this.repo.readTaskGraphsDocument(projectId);
+    await this.repo.writeTaskGraphsDocument(
+      projectId,
+      buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git }),
+    );
   }
 
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     if (project.graph_orchestration?.status !== 'running') return;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'autoDispatchReadyTasks',
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
+    this.orchHandoff(projectId, 'autoDispatchReadyTasks', 'recordOrchestrationCompletions', undefined, {
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
     await this.recordOrchestrationCompletions(projectId);
+    this.orchHandoff(projectId, 'recordOrchestrationCompletions', 'advanceGraphOrchestration', undefined, {
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
     await this.advanceGraphOrchestration(projectId);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'autoDispatchReadyTasks',
+      orchestration_run_id: project.graph_orchestration.run_id,
+    });
   }
 
   private async recordOrchestrationCompletions(projectId: string): Promise<void> {
@@ -2876,7 +4896,16 @@ export class LocalEngine {
       const task = tasks.find((item) => item.task_id === taskId);
       return task?.status === 'DONE';
     });
-    if (completed.length === 0) return;
+    if (completed.length === 0) {
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'recordOrchestrationCompletions',
+        orchestration_run_id: run.run_id,
+        detail: 'no new completions',
+        meta: { active_task_ids: run.active_task_ids },
+      });
+      return;
+    }
     let next = run;
     for (const taskId of completed) {
       next = appendOrchestrationTransition(next, 'complete', { from_task_id: taskId });
@@ -2888,23 +4917,102 @@ export class LocalEngine {
     };
     project.graph_orchestration = next;
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'recordOrchestrationCompletions',
+      orchestration_run_id: next.run_id,
+      detail: `completed: ${completed.join(', ')}`,
+      meta: { completed, active_task_ids: next.active_task_ids },
+    });
   }
 
   private async advanceGraphOrchestration(projectId: string): Promise<void> {
     const project = await this.requireProject(projectId);
     let run = project.graph_orchestration;
     if (!run || run.status !== 'running') return;
+    this.orchTrace(projectId, {
+      kind: 'enter',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      meta: {
+        active_task_ids: run.active_task_ids,
+        paused_task_ids: run.paused_task_ids,
+      },
+    });
     const tasks = await this.listTasks(projectId);
     const edges = graphEdgesForRun(project, tasks);
+    const scope = orchestrationScopeForRun(run, tasks);
+    const scoped = tasksInOrchestrationScope(tasks, scope);
+    const executable = orchestrationExecutableTasks(tasks, edges, run);
+    this.orchTrace(projectId, {
+      kind: 'event',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      detail: `scoped=${scoped.length} executable=${executable.length}`,
+      meta: {
+        scoped_summary: scoped.map((t) => ({
+          task_id: t.task_id,
+          title: t.title,
+          status: t.status,
+          order: t.order,
+        })),
+        executable: executable.map(summarizeTaskForOrchestrationTrace),
+      },
+    });
     if (isOrchestrationRunComplete(tasks, edges, run)) {
       run = appendOrchestrationTransition({ ...run, status: 'completed' }, 'finish', {});
       project.graph_orchestration = run;
       project.updated_at = this.now();
       await this.repo.saveProject(project);
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+        detail: 'run completed (finish)',
+      });
+      this.orchTrace(projectId, {
+        kind: 'exit',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+      });
       return;
     }
     const batch = orchestrationDispatchBatch(tasks, edges, run);
+    if (batch.length === 0) {
+      const blockHints = [...scoped]
+        .sort(compareOrchestrationDispatchOrder)
+        .slice(0, 8)
+        .map((task) => {
+          const reason = orchestrationDispatchBlockReason(task, tasks, edges, run!);
+          if (!reason) return null;
+          const unmet = orchestrationUnmetDependencies(task, tasks, edges, run!).map((dep) => ({
+            from_task_id: dep.from_task_id,
+            from_title: dep.from_title,
+            from_status: dep.from_status,
+            edge_kind: dep.edge_kind,
+            block_kind: dep.block_kind,
+            needs_approval: dep.needs_approval,
+            summary: formatOrchestrationUnmetDependency(dep),
+          }));
+          return { task_id: task.task_id, title: task.title, reason, unmet_dependencies: unmet };
+        })
+        .filter((row) => row !== null);
+      this.orchTrace(projectId, {
+        kind: 'event',
+        fn: 'advanceGraphOrchestration',
+        orchestration_run_id: run.run_id,
+        detail: executable.length === 0 && scoped.some((t) => t.status === 'DOING' || t.status === 'REVIEW')
+          ? 'no dispatch (scoped task in flight)'
+          : 'no dispatch (no executable tasks)',
+        meta: { dispatch_block_hints: blockHints },
+      });
+    }
     for (const candidate of batch) {
+      this.orchHandoff(projectId, 'advanceGraphOrchestration', 'executeTask', candidate.title, {
+        task_id: candidate.task_id,
+        orchestration_run_id: run.run_id,
+        meta: { task: summarizeTaskForOrchestrationTrace(candidate) },
+      });
       try {
         await this.executeTask(candidate.task_id);
         const fresh = await this.requireTask(projectId, candidate.task_id);
@@ -2926,14 +5034,91 @@ export class LocalEngine {
           active_task_ids: [...new Set([...run.active_task_ids, candidate.task_id])],
           updated_at: this.now(),
         };
-      } catch {
-        // Task stays TODO when prerequisites or config block dispatch.
+        this.orchTrace(projectId, {
+          kind: 'event',
+          fn: 'advanceGraphOrchestration',
+          task_id: candidate.task_id,
+          orchestration_run_id: run.run_id,
+          detail: 'dispatch recorded',
+          cursor_agent_id: fresh.cursor_agent_id,
+          meta: { status: fresh.status },
+        });
+      } catch (error) {
+        this.orchTrace(projectId, {
+          kind: 'error',
+          fn: 'advanceGraphOrchestration',
+          task_id: candidate.task_id,
+          orchestration_run_id: run.run_id,
+          detail: error instanceof Error ? error.message : String(error),
+        });
       }
     }
     run = reconcileRunningTasks(await this.listTasks(projectId), run);
     project.graph_orchestration = run;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.orchTrace(projectId, {
+      kind: 'exit',
+      fn: 'advanceGraphOrchestration',
+      orchestration_run_id: run.run_id,
+      meta: { active_task_ids: run.active_task_ids },
+    });
+  }
+
+  private async taskWorkingBranch(task: ProjectTask, project: Project): Promise<string> {
+    const output = task.output_type === 'code'
+      ? await this.repo.getCodeOutput(task.task_id)
+      : await this.repo.getResearchOutput(task.task_id);
+    return currentWorkingBranchTask(task, project, { codeOutput: output });
+  }
+
+  private async syncTaskBriefWorkingBranch(task: ProjectTask, branch: string): Promise<void> {
+    const trimmed = branch.trim();
+    if (!trimmed) return;
+    const project = await this.requireProject(task.project_id);
+    const base = sourceBranch(project);
+    if (!isProjectWorkingBranchDistinct(trimmed, base)) return;
+    if (isTaskWorkingBranchConfigured(task, project)) return;
+    if (task.brief?.git?.working_branch?.trim() === trimmed) return;
+    const withDefaults = ensureTaskBriefWorkingBranch(task, project);
+    task.brief = {
+      ...(withDefaults.brief ?? task.brief ?? emptyTaskBrief()),
+      git: { working_branch: trimmed },
+    };
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
+  private async maybeUpgradeGitPolicy(
+    project: Project,
+    tasks: ProjectTask[],
+  ): Promise<{ project: Project; tasks: ProjectTask[] }> {
+    if ((project.task_graphs_format_version ?? 0) < TASK_GRAPHS_FORMAT_VERSION) {
+      return { project, tasks };
+    }
+    if ((project.task_graphs_format_version ?? 0) >= TASK_GRAPHS_GIT_POLICY_FORMAT_VERSION) {
+      return { project, tasks };
+    }
+    const existing = await this.repo.readTaskGraphsDocument(project.project_id);
+    const codeBranches: Record<string, string | undefined> = {};
+    for (const row of tasks) {
+      const code = await this.repo.getCodeOutput(row.task_id);
+      if (code?.branch?.trim()) codeBranches[row.task_id] = code.branch.trim();
+    }
+    const baseDoc = existing ?? buildTaskGraphsDocument(project, tasks);
+    const doc = migrateTaskGraphsDocumentGitPolicy(project, tasks, baseDoc, {
+      codeOutputBranchByTaskId: codeBranches,
+    });
+    const applied = mergeTaskGraphsIntoProject(project, tasks, doc);
+    applied.project.task_graphs_format_version = TASK_GRAPHS_GIT_POLICY_FORMAT_VERSION;
+    applied.project.updated_at = this.now();
+    await this.repo.saveProject(applied.project);
+    for (const task of applied.tasks) {
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+    }
+    await this.repo.writeTaskGraphsDocument(project.project_id, doc);
+    return { project: applied.project, tasks: applied.tasks };
   }
 
   private async ensureTaskBrief(task: ProjectTask): Promise<void> {
@@ -3104,9 +5289,12 @@ function outputTypesOf(value: string, index: number): OutputType[] {
   return [...types];
 }
 
-function feedbackPrompt(task: ProjectTask, feedback: string): string {
+function feedbackPrompt(task: ProjectTask, feedback: string, project?: Project | null): string {
   const workflowKind = inferWorkflowKindFromTask(task);
-  const workflowNote = workflowFeedbackPreamble(task);
+  const restart = project ? shouldRestartBrainstormSession(task, project) : false;
+  const workflowNote = project
+    ? workflowUserMessagePreamble(task, project, { restartBrainstormSession: restart })
+    : workflowFeedbackPreamble(task);
   if (workflowNote) {
     return [
       `The user sent a message on the "${task.title}" ${workflowKind ?? 'workflow'} task.`,
@@ -3118,14 +5306,14 @@ function feedbackPrompt(task: ProjectTask, feedback: string): string {
   if (task.output_type === 'code') {
     return [
       `The user reviewed the work for "${task.title}" and sent feedback.`,
-      codeTaskFeedbackFollowUpPolicy(),
+      codeTaskFeedbackFollowUp(project ?? null),
       '',
       feedback,
     ].join('\n');
   }
   return [
     `The user reviewed the work for "${task.title}" and sent feedback.`,
-    'Incorporate the feedback on the existing agent branch, commit, and push. Do not create or update pull requests.',
+    genericTaskFeedbackFollowUp(project ?? null),
     '',
     feedback,
   ].join('\n');
@@ -3134,7 +5322,11 @@ function feedbackPrompt(task: ProjectTask, feedback: string): string {
 function shouldReplaceAssistantText(previous: string, next: string): boolean {
   if (previous === next) return false;
   if (previous === ASSISTANT_PLACEHOLDER) return true;
-  return !previous.trim() && Boolean(next.trim());
+  if (!previous.trim()) return Boolean(next.trim());
+  const prev = previous.trim();
+  const nxt = next.trim();
+  if (nxt.startsWith(prev)) return true;
+  return nxt.length > prev.length;
 }
 
 function artifactKind(path: string, sizeBytes: number): ChatArtifact['content_type'] {

@@ -4,6 +4,7 @@ import {
   applyMindmapCanvasFrame,
   cardinalAnchor,
   layoutMindmap,
+  mindmapEdgeSvgAttributes,
   MINDMAP_CANVAS_MARGIN_PX,
   mindmapCanvasWorldSpan,
   mindmapNodeCenterFitsCanvas,
@@ -40,7 +41,7 @@ function task(id: string, partial: Partial<ProjectTask> = {}, order = 0): Projec
 
 describe('mindmap', () => {
   it('uses a fixed half-viewport world canvas with the project centered', () => {
-    const layout = layoutMindmap('Plan', [], undefined, undefined, undefined, { applyCanvasFrame: true });
+    const layout = layoutMindmap('Plan', [], undefined, undefined, undefined, { useFramedCoordinates: false });
     const span = mindmapCanvasWorldSpan();
     expect(layout.width).toBe(span);
     expect(layout.height).toBe(span);
@@ -228,6 +229,39 @@ describe('mindmap', () => {
     expect(mindmapNodesInWorldRect(taskNodes, tiny)).toEqual(['alpha']);
   });
 
+  it('produces finite SVG line attributes when tasks share the same stored pin', () => {
+    const pin = { map_x: 120, map_y: 140 };
+    const tasks = [
+      task('a', pin),
+      task('b', pin, 1),
+      task('c', pin, 2),
+    ];
+    const layout = layoutMindmap('Plan', tasks);
+    for (const edge of layout.edges) {
+      const attrs = mindmapEdgeSvgAttributes(edge);
+      expect(attrs.x1).not.toBe('NaN');
+      expect(attrs.y1).not.toBe('NaN');
+      expect(attrs.x2).not.toBe('NaN');
+      expect(attrs.y2).not.toBe('NaN');
+      for (const value of Object.values(attrs)) {
+        expect(Number.isFinite(Number(value))).toBe(true);
+      }
+    }
+  });
+
+  it('treats (0,0) as unpinned so legacy tasks spread around the project', () => {
+    const legacy = task('legacy');
+    legacy.map_x = 0;
+    legacy.map_y = 0;
+    const layout = layoutMindmap('Plan', [legacy, task('other', {}, 1)]);
+    const project = layout.nodes.find((node) => node.id === 'project')!;
+    const a = layout.nodes.find((node) => node.id === 'legacy')!;
+    const b = layout.nodes.find((node) => node.id === 'other')!;
+    expect(Math.hypot(a.x - project.x, a.y - project.y)).toBeGreaterThan(80);
+    expect(Math.hypot(b.x - project.x, b.y - project.y)).toBeGreaterThan(80);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(20);
+  });
+
   it('keeps a pinned offset from the project and rebalances unpinned tasks', () => {
     const pinned = task('survey');
     pinned.map_x = 400;
@@ -258,7 +292,9 @@ describe('mindmap', () => {
   it('preserves pinned map coordinates on layout without canvas reframing', () => {
     const center = mindmapCanvasCenter();
     const pinned = task('pinned', { map_x: 2100, map_y: 2200 });
-    const layout = layoutMindmap('Plan', [pinned], { x: center.x, y: center.y });
+    const layout = layoutMindmap('Plan', [pinned], { x: center.x, y: center.y }, undefined, undefined, {
+      useFramedCoordinates: true,
+    });
     const node = layout.nodes.find((item) => item.id === 'pinned')!;
     expect(node.x).toBe(2100);
     expect(node.y).toBe(2200);

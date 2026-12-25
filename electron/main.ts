@@ -6,6 +6,7 @@ import {
   rebuildApplicationMenu,
   setCloseProjectEnabled,
   setExportProjectEnabled,
+  setGraphOrchestrationTraceEnabled,
   setSaveEnabled,
 } from './application-menu';
 import { readJsonFile } from './atomic-write';
@@ -15,6 +16,11 @@ import { runAgentConnectionInMain } from './agent-connection';
 import { fetchAgentStatisticsLive } from './agent-statistics';
 import { FileRepository } from './file-repository';
 import { downloadReleaseAsset, installDownloadedRelease } from './release-installer';
+import {
+  downloadProgressMessage,
+  downloadProgressPercent,
+  type UpdateInstallProgressPayload,
+} from './update-install-progress';
 import {
   BATTLEPLAN_RELEASE_REPO,
   githubAuthHeaders,
@@ -33,6 +39,8 @@ import type {
   TaskCodeOutput,
   TaskResearchOutput,
 } from '../src/app/core/models';
+import { isHttpOrHttpsUrl } from '../src/app/core/external-url';
+import { attachExternalLinkHandlers } from './external-links';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
@@ -119,6 +127,10 @@ async function createWindow(): Promise<void> {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/frontend/browser/index.html'));
   }
 
+  attachExternalLinkHandlers(mainWindow.webContents, {
+    devServerUrl: devUrl,
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -137,8 +149,10 @@ function registerRepositoryHandlers(): void {
     'repo:deleteTask': (taskId) => repo().deleteTask(taskId as string),
     'repo:getCodeOutput': (taskId) => repo().getCodeOutput(taskId as string),
     'repo:saveCodeOutput': (output) => repo().saveCodeOutput(output as TaskCodeOutput),
+    'repo:clearCodeOutput': (taskId) => repo().clearCodeOutput(taskId as string),
     'repo:getResearchOutput': (taskId) => repo().getResearchOutput(taskId as string),
     'repo:saveResearchOutput': (output) => repo().saveResearchOutput(output as TaskResearchOutput),
+    'repo:clearResearchOutput': (taskId) => repo().clearResearchOutput(taskId as string),
     'repo:writeGitMirrorFile': async (projectId, gitRelativePath, content) => {
       await repo().writeGitMirrorFile(projectId as string, gitRelativePath as string, content as string);
     },
@@ -151,6 +165,15 @@ function registerRepositoryHandlers(): void {
         taskId as string,
         upstream as import('./task-workspace-staging').UpstreamInputSpec[],
       ),
+    'repo:readTaskGraphsDocument': (projectId) => repo().readTaskGraphsDocument(projectId as string),
+    'repo:writeTaskGraphsDocument': async (projectId, document) => {
+      await repo().writeTaskGraphsDocument(
+        projectId as string,
+        document as import('../src/app/core/task-graphs-document').TaskGraphsDocument,
+      );
+      return { ok: true };
+    },
+    'repo:taskGraphsFileExists': (projectId) => repo().taskGraphsFileExists(projectId as string),
     'repo:listProjectMessages': (projectId) => repo().listProjectMessages(projectId as string),
     'repo:listTaskMessages': (taskId) => repo().listTaskMessages(taskId as string),
     'repo:saveMessage': (message) => repo().saveMessage(message as ChatMessage),
@@ -220,7 +243,11 @@ function registerRepositoryHandlers(): void {
     'update:install': async () => installPendingRelease(),
     'update:check': async () => checkForUpdatesFromGitHub(true),
     'shell:openExternal': async (url) => {
-      await shell.openExternal(url as string);
+      const target = String(url ?? '').trim();
+      if (!isHttpOrHttpsUrl(target)) {
+        throw new Error('Only http(s) URLs can be opened externally.');
+      }
+      await shell.openExternal(target);
       return { ok: true };
     },
     'agent:testConnection': async (params) =>
@@ -232,9 +259,17 @@ function registerRepositoryHandlers(): void {
     'agent:fetchStatistics': async (params) =>
       fetchAgentStatisticsLive(params as import('./agent-statistics').AgentStatisticsFetchInput),
     'menu:sync-state': async (state) => {
-      const patch = state as { exportEnabled?: boolean; saveEnabled?: boolean; closeEnabled?: boolean };
+      const patch = state as {
+        exportEnabled?: boolean;
+        saveEnabled?: boolean;
+        closeEnabled?: boolean;
+        orchestrationTraceEnabled?: boolean;
+      };
       if (typeof patch.exportEnabled === 'boolean') {
         setExportProjectEnabled(patch.exportEnabled);
+      }
+      if (typeof patch.orchestrationTraceEnabled === 'boolean') {
+        setGraphOrchestrationTraceEnabled(patch.orchestrationTraceEnabled);
       }
       if (typeof patch.saveEnabled === 'boolean') {
         setSaveEnabled(patch.saveEnabled);
@@ -311,6 +346,11 @@ async function fetchGithubReleases(token: string): Promise<GithubRelease[]> {
   return await response.json() as GithubRelease[];
 }
 
+function sendUpdateInstallProgress(payload: UpdateInstallProgressPayload): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('update:progress', payload);
+}
+
 function notifyUpdateAvailable(release: GithubRelease, version: string, asset: GithubReleaseAsset): void {
   pendingRelease = { version, asset };
   mainWindow?.webContents.send('update:available', {
@@ -369,14 +409,46 @@ async function installPendingRelease(): Promise<{ ok: boolean; message?: string 
   try {
     const token = await requireGithubPat();
     const destination = path.join(app.getPath('temp'), pendingRelease.asset.name);
+    sendUpdateInstallProgress({
+      phase: 'preparing',
+      message: `Preparing to download Battleplan ${pendingRelease.version}…`,
+    });
     await downloadReleaseAsset({
       assetApiUrl: pendingRelease.asset.url,
       token,
       destinationPath: destination,
+      onProgress: ({ receivedBytes, totalBytes }) => {
+        sendUpdateInstallProgress({
+          phase: 'downloading',
+          message: downloadProgressMessage(receivedBytes, totalBytes),
+          percent: downloadProgressPercent(receivedBytes, totalBytes),
+          receivedBytes,
+          totalBytes,
+        });
+      },
+    });
+    sendUpdateInstallProgress({
+      phase: 'saving',
+      message: 'Installer saved. Starting setup…',
+    });
+    sendUpdateInstallProgress({
+      phase: 'launching',
+      message: process.platform === 'darwin'
+        ? 'Opening the installer. Follow the macOS prompts to replace Battleplan.'
+        : 'Running the installer. Windows or Linux may prompt for permission.',
     });
     await installDownloadedRelease(destination, process.platform);
     if (process.platform === 'win32' || process.platform === 'linux') {
-      app.quit();
+      sendUpdateInstallProgress({
+        phase: 'quitting',
+        message: 'Closing Battleplan so the new version can install…',
+      });
+      setTimeout(() => app.quit(), 400);
+    } else {
+      sendUpdateInstallProgress({
+        phase: 'quitting',
+        message: 'Complete the installer, then reopen Battleplan from Applications.',
+      });
     }
     return { ok: true };
   } catch (error) {

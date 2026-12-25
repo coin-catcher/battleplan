@@ -4,6 +4,7 @@ import {
   inferWorkflowKindFromTask,
   workflowExecutionPreamble,
   workflowFeedbackPreamble,
+  workflowUserMessagePreamble,
 } from './task-workflow-lifecycle';
 
 const project = { title: 'Demo', project_id: 'p1' } as import('./models').Project;
@@ -29,10 +30,20 @@ describe('task-workflow-lifecycle', () => {
     expect(inferWorkflowKindFromTask(task({ output_type: 'code' }))).toBe('code');
   });
 
+  it('restarts brainstorm workflow preamble when requested', () => {
+    const brainstormTask = task({ node_kind: 'brainstorm' });
+    const text = workflowUserMessagePreamble(brainstormTask, project, { restartBrainstormSession: true });
+    expect(text).toMatch(/new brainstorming session/i);
+    expect(text).toMatch(/Frontier probe/i);
+  });
+
   it('includes grilling instructions in brainstorm preamble', () => {
     const text = workflowExecutionPreamble('brainstorming', task({ node_kind: 'brainstorm' }), project);
     expect(text).toMatch(/Start Discovery/i);
     expect(text).toMatch(/distilled understanding/i);
+    expect(text).toMatch(/Frontier probe/i);
+    expect(text).toMatch(/Work-product closure/i);
+    expect(text).toMatch(/Grilling output required/i);
   });
 
   it('adds critique rework guidance in feedback preamble', () => {

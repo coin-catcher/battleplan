@@ -8,7 +8,7 @@ import {
   taskNeedsAgentSessionWatch,
 } from './agent-session-watch';
 
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_BASE_MS = 3000;
 const POLL_ATTEMPTS = 300;
 
 export type AgentSessionKind = 'cursor' | 'openai' | 'hermes' | 'research';
@@ -180,12 +180,20 @@ export class AgentCommunicationsService {
     this.projectInflight = false;
   }
 
+  private taskPollIntervalMs(): number {
+    const watches = this.taskGeneration.size;
+    if (watches <= 2) return POLL_INTERVAL_BASE_MS;
+    if (watches <= 6) return 6000;
+    if (watches <= 12) return 10_000;
+    return 15_000;
+  }
+
   private scheduleTaskTick(taskId: string, generation: number, attempt: number): void {
     if (this.taskGeneration.get(taskId) !== generation) return;
     if (attempt >= POLL_ATTEMPTS) return;
     const timer = setTimeout(() => {
       void this.runTaskTick(taskId, generation, attempt);
-    }, attempt === 0 ? 0 : POLL_INTERVAL_MS);
+    }, attempt === 0 ? 0 : this.taskPollIntervalMs());
     this.taskTimer.set(taskId, timer);
   }
 
@@ -217,7 +225,7 @@ export class AgentCommunicationsService {
         this.broadcastTaskUpdate(refreshed);
         this.maybeStopTaskWatch(taskId, refreshed, generation);
       } else {
-        const result = await this.api.listTaskMessages(taskId);
+        const result = await this.api.listTaskMessages(taskId, { syncAgent: true });
         if (this.taskGeneration.get(taskId) !== generation) return;
         this.broadcastTaskUpdate(result);
         if (!this.watchingNeedsContinue(result.task, result.messages, forced)) {
@@ -279,7 +287,7 @@ export class AgentCommunicationsService {
     if (attempt >= POLL_ATTEMPTS) return;
     this.projectTimer = setTimeout(() => {
       void this.runProjectTick(projectId, generation, attempt);
-    }, attempt === 0 ? 0 : POLL_INTERVAL_MS);
+    }, attempt === 0 ? 0 : POLL_INTERVAL_BASE_MS);
   }
 
   private async runProjectTick(projectId: string, generation: number, attempt: number): Promise<void> {

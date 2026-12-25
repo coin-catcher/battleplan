@@ -27,7 +27,28 @@
       <section class="pending-changes">
         <header class="pending-changes-head">
           <h2>Pending Changes</h2>
-          <button type="button" class="accent" [disabled]="store.busy() || store.pendingChanges().length === 0" (click)="releasePendingChanges()">Release Changes</button>
+          <div class="pending-changes-actions">
+            <button
+              type="button"
+              class="icon-btn"
+              title="Refresh pending changes"
+              aria-label="Refresh pending changes"
+              [disabled]="store.busy() || store.pendingChangesSyncing() || !canConfigurePendingBranches()"
+              (click)="refreshPendingChangesFromGit()"
+            >
+              @if (store.pendingChangesSyncing()) {
+                <span class="inline-spinner" aria-hidden="true"></span>
+              } @else {
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              }
+            </button>
+            <button type="button" class="accent" [disabled]="store.busy() || store.pendingChanges().length === 0" (click)="releasePendingChanges()">Release Changes</button>
+          </div>
         </header>
         @if (canConfigurePendingBranches()) {
           <div class="pending-changes-filters">
@@ -85,17 +106,39 @@
       </section>
 
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
-        @if (store.graphOrchestrationActive()) {
-          <div class="orchestration-controls" aria-live="polite">
-            <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
-            <button
-              type="button"
-              class="ghost"
-              [disabled]="store.busy()"
-              (click)="store.toggleGraphOrchestrationPause()"
-            >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
-          </div>
-        }
+        <div class="orchestration-toolbar" aria-live="polite">
+          @if (store.graphOrchestrationActive()) {
+            <div class="orchestration-controls">
+              <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
+              <button
+                type="button"
+                class="ghost"
+                [disabled]="store.busy()"
+                (click)="store.toggleGraphOrchestrationPause()"
+              >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
+              <button
+                type="button"
+                class="ghost"
+                title="Sync agent, retry auto-merge, and advance the graph when a task is stuck"
+                [disabled]="store.busy()"
+                (click)="store.forceAdvanceOrchestrationTask()"
+              >Continue graph</button>
+              <button
+                type="button"
+                class="ghost"
+                title="Why scoped tasks cannot dispatch yet (dependencies, briefs, cross-graph approval)"
+                [disabled]="store.busy()"
+                (click)="openGraphOrchestrationBlockersModal()"
+              >Why waiting…</button>
+            </div>
+          }
+          <button
+            type="button"
+            class="ghost orchestration-trace-btn"
+            title="View function-call trace for task graph orchestration"
+            (click)="openGraphOrchestrationTraceModal()"
+          >Orchestration trace…</button>
+        </div>
         <div class="project-view-toggle" role="tablist" aria-label="Project view">
           <button
             type="button"
@@ -241,12 +284,13 @@
               />
             }
             @for (edge of displayMindmapEdges(); track mindmapLinkKey(edge)) {
+              @if (mindmapEdgeSvgAttributes(edge); as line) {
               <line
                 class="map-link-hit"
-                [attr.x1]="edge.x1"
-                [attr.y1]="edge.y1"
-                [attr.x2]="edge.x2"
-                [attr.y2]="edge.y2"
+                [attr.x1]="line.x1"
+                [attr.y1]="line.y1"
+                [attr.x2]="line.x2"
+                [attr.y2]="line.y2"
                 (pointerdown)="onMindmapLinkPointerDown(edge, $event)"
               />
               <line
@@ -254,15 +298,16 @@
                 [class.dashed]="edge.stroke === 'dashed'"
                 [class.dotted]="edge.stroke === 'dotted'"
                 [class.selected]="isMindmapLinkSelected(edge)"
-                [attr.x1]="edge.x1"
-                [attr.y1]="edge.y1"
-                [attr.x2]="edge.x2"
-                [attr.y2]="edge.y2"
+                [attr.x1]="line.x1"
+                [attr.y1]="line.y1"
+                [attr.x2]="line.x2"
+                [attr.y2]="line.y2"
                 [attr.marker-end]="edge.stroke === 'dashed'
                   ? 'url(#arrow-dashed)'
                   : (edge.stroke === 'dotted' ? 'url(#arrow-dotted)' : 'url(#arrow-solid)')"
                 pointer-events="none"
               />
+              }
             }
           </svg>
           @for (edge of displayMindmapEdges(); track 'handle-' + mindmapLinkKey(edge)) {
@@ -377,6 +422,7 @@
             }
             <div
               class="map-node"
+              [attr.data-node-id]="node.id"
               [class.circle]="node.shape === 'project' || node.shape === 'subproject'"
               [class.cloud]="node.shape === 'fog' || node.shape === 'brainstorm'"
               [class.research]="node.shape === 'research'"
@@ -583,22 +629,29 @@
       }
       @case ('project') {
         @if (store.project(); as project) {
-          <section class="panel chat-layout">
-            <div class="chat-editor-chrome">
-              <div class="toolbar">
+          <section class="panel chat-layout project-page">
+            <header class="project-page-header">
+              <nav class="task-page-tabs project-page-tabs" role="tablist" aria-label="Project sections">
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'chat'" (click)="setProjectPageTab('chat')">Chat</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'git'" (click)="setProjectPageTab('git')">Git</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'prompts'" (click)="setProjectPageTab('prompts')">Prompts</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
+              </nav>
+              <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
+                @if (planBuildEligible()) {
+                  <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                }
                 @if (projectRootStatus(project) === 'REVIEW') {
                   <button type="button" class="accent" [disabled]="chatActionsLocked()" (click)="approveProjectRelease()">Approve and merge</button>
                 }
                 <a class="text-link" [href]="project.cursor_chat_link" target="_blank" rel="noopener">Open in Cursor</a>
               </div>
-              <header class="panel-head">
-                <div>
-                  <p class="eyebrow">Project chat · {{ projectRootStatus(project) }}</p>
-                  <h2>{{ project.title }}</h2>
-                </div>
-              </header>
-              <div class="config">
+            </header>
+            @if (projectPageTab() === 'chat') {
+              <div class="chat-editor-chrome project-chat-chrome">
                 <label class="field">
                   <span>Title</span>
                   <input [(ngModel)]="title" name="title" (blur)="onEditorFieldBlur()" />
@@ -611,18 +664,99 @@
                     }
                   </select>
                 </label>
+              </div>
+            }
+            @if (projectPageTab() === 'git') {
+              <div class="project-settings-panel">
                 <label class="field">
-                  <span>Repository</span>
+                  <span>Repository URL</span>
                   <input [(ngModel)]="projectRepo" name="projectRepo" placeholder="https://github.com/org/repo" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>Base branch</span>
+                  <span>Source branch</span>
                   <input [(ngModel)]="projectBranch" name="projectBranch" placeholder="develop" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>GitHub personal access token</span>
+                  <span>Target branch</span>
+                  <input [(ngModel)]="projectTargetBranch" name="projectTargetBranch" placeholder="main" (blur)="onEditorFieldBlur()" />
+                </label>
+                <label class="field">
+                  <span>Working branch</span>
+                  <input [(ngModel)]="projectWorkingBranch" name="projectWorkingBranch" placeholder="cursor/…" (blur)="onEditorFieldBlur()" />
+                </label>
+                <label class="field">
+                  <span>GitHub PAT</span>
                   <input type="password" autocomplete="off" [(ngModel)]="projectGithubPat" name="projectGithubPat" placeholder="ghp_…" (blur)="onEditorFieldBlur()" />
                 </label>
+                <label class="field">
+                  <span>Repo folder (git-relative)</span>
+                  <input [value]="projectGitRepoFolder(project)" name="projectRepoFolder" readonly />
+                </label>
+                <p class="task-meta-hint">Git policy fields sync to <code>task_graphs.json</code> on save. PAT stays in local project config only.</p>
+              </div>
+            }
+            @if (projectPageTab() === 'prompts') {
+              <div class="project-settings-panel project-prompts-panel">
+                @for (def of battleplanPromptDefinitions; track def.id) {
+                  <label class="field">
+                    <span>{{ def.label }}</span>
+                    <p class="task-meta-hint">{{ def.description }}</p>
+                    <textarea
+                      [rows]="def.rows"
+                      [(ngModel)]="battleplanPromptForm[def.id]"
+                      [name]="battleplanPromptFieldName(def.id)"
+                      (blur)="onBattleplanPromptBlur()"
+                    ></textarea>
+                  </label>
+                }
+              </div>
+            }
+            @if (projectPageTab() === 'skills') {
+              <section class="project-settings-panel project-placeholder-panel">
+                <h2 class="task-details-title">Skills library</h2>
+                <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
+              </section>
+            }
+            @if (projectPageTab() === 'graph') {
+              <div class="task-graph-panel project-graph-panel">
+                <p class="eyebrow graph-panel-lead">Tasks attached directly to the project (mindmap project → task links). Other hierarchy and order links are edited on each task’s Graph tab.</p>
+                <section class="graph-segment graph-segment-hierarchy">
+                  <header>
+                    <h3>Project root tasks</h3>
+                    <p>These tasks have no parent task in the tree</p>
+                  </header>
+                  <div class="graph-segment-body">
+                    <ul class="graph-edge-list">
+                      @for (root of projectRootTasks(); track root.task_id) {
+                        <li>
+                          <span class="graph-edge-chip tree">{{ root.title }}</span>
+                          <button type="button" class="ghost" (click)="openKanbanTask(root.task_id)">Open</button>
+                          @if (hasRedundantProjectRootLink(root.task_id)) {
+                            <button type="button" class="ghost" (click)="clearRedundantProjectRootLink(root.task_id)">Remove project link</button>
+                          }
+                        </li>
+                      } @empty {
+                        <li class="graph-empty">No root tasks</li>
+                      }
+                    </ul>
+                    <label class="field">
+                      <span>Attach task to project root</span>
+                      <select [(ngModel)]="projectGraphAttachTaskId" name="projectGraphAttachTaskId">
+                        <option value="">Select task…</option>
+                        @for (task of store.tasks(); track task.task_id) {
+                          @if (!isProjectRootTask(task.task_id)) {
+                            <option [value]="task.task_id">{{ task.title }}</option>
+                          }
+                        }
+                      </select>
+                    </label>
+                    <button type="button" class="ghost" [disabled]="!projectGraphAttachTaskId" (click)="attachSelectedTaskToProjectRoot()">Attach to project</button>
+                  </div>
+                </section>
+              </div>
+            }
+            @if (projectPageTab() === 'agents') {
+              <section class="project-settings-panel">
                 <label class="field">
                   <span>Default research agent</span>
                   <select [(ngModel)]="defaultResearchAgentId" name="defaultResearchAgentId" (change)="onEditorFieldAutoSave()">
@@ -641,6 +775,17 @@
                     }
                   </select>
                 </label>
+                <label class="field checkbox-field">
+                  <span>Use Plan Mode</span>
+                  <input
+                    type="checkbox"
+                    [ngModel]="store.cursorUsePlanMode()"
+                    (ngModelChange)="onCursorUsePlanModeChange($event)"
+                    name="projectUsePlanMode"
+                    [disabled]="store.cursorPlanModeSaving()"
+                  />
+                </label>
+                <p class="task-meta-hint">When checked, Battleplan sends this project’s Cursor agent follow-ups in plan mode (explore before coding). Syncs from Cursor when the page loads.</p>
                 <label class="field">
                   <span>Mindmap theme</span>
                   <select [(ngModel)]="mindmapTheme" name="mindmapTheme" (change)="onMindmapThemeChange()">
@@ -649,31 +794,35 @@
                     }
                   </select>
                 </label>
-              </div>
-              <p class="pending">Task agents branch from this base. After Release Changes, Approve and merge merges the version bump branch into develop using the token above.</p>
-              @if (project.release_version_branch) {
-                <p class="pending">Version branch: <code>{{ project.release_version_branch }}</code></p>
-              }
-              <details class="editor-disclosure">
-                <summary>Data and Rules</summary>
-                <label class="field">
-                  <span class="sr-only">Data and Rules</span>
-                  <textarea rows="4" [(ngModel)]="projectDar" name="projectDar" placeholder="Persistent context for this project. Not part of chat history." (blur)="onEditorFieldBlur()"></textarea>
-                </label>
-              </details>
-            </div>
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+              </section>
+            }
+            @if (projectPageTab() === 'chat') {
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                    @if (planBuildForMessage(item.message); as inlinePlan) {
+                      <div class="plan-inline-toolbar">
+                        <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                      </div>
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    }
                   </article>
                 } @else {
                   <article class="artifact">
                     <header>{{ item.artifact.name }}</header>
                     @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                      <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                        <div class="plan-inline-toolbar">
+                          <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                        </div>
+                        <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                      } @else {
+                        <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      }
                     } @else if (item.artifact.text) {
                       <pre>{{ item.artifact.text }}</pre>
                     } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -688,6 +837,34 @@
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>
+            @if (agentInteractionPrompt(); as prompt) {
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
+                <header class="agent-interaction-head">
+                  <h3>{{ prompt.title }}</h3>
+                </header>
+                @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                  <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                } @else if (prompt.questions.length > 0) {
+                  <ol class="grilling-questions">
+                    @for (q of prompt.questions; track q.id) {
+                      <li class="grilling-question">
+                        <p class="grilling-question-title">{{ q.title }}</p>
+                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                        @if (q.recommendedAnswer) {
+                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                        }
+                      </li>
+                    }
+                  </ol>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                  </div>
+                } @else {
+                  <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                  <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                }
+              </section>
+            }
             <div class="composer">
               <label class="sr-only" for="project-chat">Message</label>
               <textarea id="project-chat" rows="3" [(ngModel)]="chatDraft" name="chatDraft" placeholder="Continue the battleplan conversation."></textarea>
@@ -702,6 +879,7 @@
                 }
               </div>
             </div>
+            }
           </section>
         }
       }
@@ -718,6 +896,16 @@
                   [attr.aria-selected]="taskPageTab() === 'chat'"
                   (click)="setTaskPageTab('chat')"
                 >Chat</button>
+                @if (canShowGraphGapAudit(task)) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="task-page-tab"
+                    [class.active]="taskPageTab() === 'analyze'"
+                    [attr.aria-selected]="taskPageTab() === 'analyze'"
+                    (click)="setTaskPageTab('analyze')"
+                  >Analyze</button>
+                }
                 <button
                   type="button"
                   role="tab"
@@ -753,6 +941,9 @@
                   </svg>
                 </button>
                 <div class="task-page-action-group">
+                  @if (planBuildEligible() && taskPageTab() === 'chat') {
+                    <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                  }
                   @if (task.status === 'REVIEW') {
                     <button type="button" class="accent" [disabled]="chatActionsLocked()" (click)="approveTask()">Approve</button>
                   }
@@ -770,6 +961,79 @@
             }
 
             <div class="task-page-body">
+            @if (taskPageTab() === 'analyze' && canShowGraphGapAudit(task)) {
+              <section class="task-graph-gap-audit task-analyze-panel" aria-labelledby="graph-gap-audit-heading">
+                <div class="task-analyze-indicators" role="status" aria-live="polite">
+                  <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
+                  <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
+                  <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
+                  @if (store.pendingReply()) {
+                    <span class="task-analyze-indicator pending">Agent working…</span>
+                  }
+                </div>
+                <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
+                <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
+                <ol class="task-workflow-steps">
+                  <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
+                  <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
+                  <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
+                  <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
+                </ol>
+                @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
+                  <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
+                }
+                  @if (store.graphGapAuditPartitions().length === 0) {
+                    <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
+                  } @else {
+                    <p class="eyebrow">Search for GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
+                              — {{ row.done_count }}/{{ row.task_count }} done
+                              @if (row.final_goal) {
+                                <span class="task-meta-hint"> · {{ row.final_goal }}</span>
+                              }
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    </ul>
+                    <p class="eyebrow">Amend to fix GAPs</p>
+                    <ul class="graph-gap-audit-list">
+                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
+                        <li>
+                          <label class="graph-gap-audit-row">
+                            <input
+                              type="checkbox"
+                              [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
+                              (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
+                            />
+                            <span class="graph-gap-audit-label">
+                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
+                              — writable
+                            </span>
+                          </label>
+                        </li>
+                      }
+                    </ul>
+                  }
+                <div class="discovery-start-actions">
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                  <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
+                </div>
+              </section>
+            }
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
                   <div class="task-meta-row">
@@ -819,11 +1083,43 @@
                           }
                         </select>
                       </label>
+                      <label class="field checkbox-field task-meta-field">
+                        <span>Use Plan Mode</span>
+                        <input
+                          type="checkbox"
+                          [ngModel]="store.cursorUsePlanMode()"
+                          (ngModelChange)="onCursorUsePlanModeChange($event)"
+                          [name]="'taskUsePlanMode-' + task.task_id"
+                          [disabled]="store.cursorPlanModeSaving()"
+                        />
+                      </label>
+                      @if (task.cursor_agent_id || taskCursorChatLink.trim()) {
+                        <label class="field task-meta-field task-cursor-link-field">
+                          <span>Cursor agent URL</span>
+                          <input
+                            [(ngModel)]="taskCursorChatLink"
+                            [name]="'taskCursorChatLink-' + task.task_id"
+                            type="url"
+                            spellcheck="false"
+                            placeholder="https://cursor.com/agents/…"
+                            (focus)="onTaskFieldFocus()"
+                            (blur)="onEditorFieldBlur()"
+                          />
+                        </label>
+                      } @else {
+                        <p class="task-meta-hint task-cursor-link-hint">Execute task to create a Cursor agent. Plan mode preference is saved on this task before execute.</p>
+                      }
                     }
                     @if (task.output_type === 'subproject') {
                       <span class="task-meta-hint">Subproject (no agent)</span>
                     }
                   </div>
+                  @if (brainstormAbandoned(task)) {
+                    <p class="task-workflow-hint">Brainstorming was abandoned. Continue to start a new session, or send a message below.</p>
+                    <div class="discovery-start-actions">
+                      <button type="button" class="accent" [disabled]="store.busy()" (click)="store.continueBrainstorming()">Continue Brainstorming</button>
+                    </div>
+                  }
                   @if (store.canResumeStuckDiscovery(task.task_id)) {
                     <div class="discovery-start-actions">
                       <button type="button" class="accent" [disabled]="store.busy()" (click)="store.resumeStuckDiscovery()">Resume Start Discovery</button>
@@ -836,6 +1132,14 @@
                     }
                     <div class="discovery-start-actions">
                       <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.importDiscoveryJsonFromLastAssistant()">Import task graph from last reply</button>
+                      @if (showAbandonBrainstorming(task)) {
+                        <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
+                      }
+                    </div>
+                  }
+                  @if (showAbandonBrainstorming(task) && !store.hasActiveDiscoverySession(task.task_id)) {
+                    <div class="discovery-start-actions">
+                      <button type="button" class="ghost danger" [disabled]="store.busy()" (click)="store.abandonBrainstorming()">Abandon Brainstorming</button>
                     </div>
                   }
                   @if (taskWorkflowHint(task); as hint) {
@@ -899,18 +1203,32 @@
                   }
                 </div>
                 <div class="task-chat-scroll-host">
-                  <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+                  <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
                     @for (item of timeline(); track item.id) {
                       @if (item.kind === 'message') {
                         <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                           <p class="who">{{ speaker(item.message) }}</p>
-                          <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                          @if (planBuildForMessage(item.message); as inlinePlan) {
+                            <div class="plan-inline-toolbar">
+                              <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                            </div>
+                            <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                          } @else {
+                            <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                          }
                         </article>
                       } @else {
                         <article class="artifact">
                           <header>{{ item.artifact.name }}</header>
                           @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                            <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                            @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                              <div class="plan-inline-toolbar">
+                                <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                              </div>
+                              <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                            } @else {
+                              <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                            }
                           } @else if (item.artifact.text) {
                             <pre>{{ item.artifact.text }}</pre>
                           } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -926,7 +1244,35 @@
                     }
                   </div>
                 </div>
-                @if (!isDiscoveryRootTask(task) || taskDiscoveryInterviewActive(task)) {
+                @if (agentInteractionPrompt(); as prompt) {
+                  <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
+                    <header class="agent-interaction-head">
+                      <h3>{{ prompt.title }}</h3>
+                    </header>
+                    @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                      <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                    } @else if (prompt.questions.length > 0) {
+                      <ol class="grilling-questions">
+                        @for (q of prompt.questions; track q.id) {
+                          <li class="grilling-question">
+                            <p class="grilling-question-title">{{ q.title }}</p>
+                            <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                            @if (q.recommendedAnswer) {
+                              <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                            }
+                          </li>
+                        }
+                      </ol>
+                      <div class="agent-interaction-actions">
+                        <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                      </div>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                      <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                    }
+                  </section>
+                }
+                @if (brainstormChatComposerVisible(task)) {
                   <div class="composer task-chat-composer">
                     <label class="sr-only" for="task-chat">Message</label>
                     <textarea id="task-chat" rows="3" [(ngModel)]="chatDraft" name="taskChat" [attr.placeholder]="taskChatComposerPlaceholder(task)" [disabled]="!taskChatComposerEnabled(task)"></textarea>
@@ -965,6 +1311,58 @@
                     ></textarea>
                   </label>
                 }
+                @if (task.output_type === 'code' || task.output_type === 'research') {
+                  <section class="task-merge-config">
+                    <header>
+                      <h3>Git merge</h3>
+                      <p class="eyebrow">
+                        Approve opens a pull request from the working branch into the project Source branch
+                        (<code>{{ taskApproveMergeBaseLabel() }}</code>).
+                      </p>
+                    </header>
+                    @if (task.output_type === 'code') {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="codeRepo"
+                          name="taskMergeCodeRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Working branch</span>
+                        <input
+                          [(ngModel)]="codeBranch"
+                          name="taskMergeCodeBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    } @else {
+                      <label class="field">
+                        <span>Repository URL</span>
+                        <input
+                          [(ngModel)]="researchRepo"
+                          name="taskMergeResearchRepo-{{ task.task_id }}"
+                          placeholder="https://github.com/org/repo"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Working branch</span>
+                        <input
+                          [(ngModel)]="researchBranch"
+                          name="taskMergeResearchBranch-{{ task.task_id }}"
+                          placeholder="cursor/task-branch"
+                          (blur)="onTaskMergeFieldBlur()"
+                        />
+                      </label>
+                    }
+                    <p class="task-merge-hint">Clear the branch and save to let Battleplan re-detect from the latest agent run.</p>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="saveTaskMergeOutput()">Save git merge settings</button>
+                  </section>
+                }
               </div>
             }
 
@@ -986,10 +1384,29 @@
                               <span class="graph-edge-chip tree">{{ resolveTaskTitle(edge.from_task_id) }}</span>
                               <button type="button" class="ghost" (click)="removeTaskGraphEdge(edge.edge_id)">Remove</button>
                             </li>
-                          } @empty {
+                          }
+                          @if (isProjectRootTask(task.task_id)) {
+                            <li>
+                              <span class="graph-edge-chip tree">{{ store.project()?.title ?? 'Project' }} (project root)</span>
+                              @if (hasRedundantProjectRootLink(task.task_id)) {
+                                <button type="button" class="ghost" (click)="clearRedundantProjectRootLink(task.task_id)">Remove project link</button>
+                              }
+                            </li>
+                          }
+                          @if (parentGraphEdges(task.task_id).length === 0 && !isProjectRootTask(task.task_id)) {
                             <li class="graph-empty">No parent link</li>
                           }
                         </ul>
+                        <label class="field">
+                          <span>Set parent task</span>
+                          <select [(ngModel)]="graphHierarchyParentId" [name]="'graphHierarchyParent-' + task.task_id">
+                            <option value="">Project root (no parent task)</option>
+                            @for (other of otherTasks(); track other.task_id) {
+                              <option [value]="other.task_id">{{ other.title }}</option>
+                            }
+                          </select>
+                        </label>
+                        <button type="button" class="ghost" [disabled]="store.busy()" (click)="setHierarchyParent(task.task_id)">Apply parent</button>
                       </div>
                       <div class="graph-lane">
                         <h4>Child tasks</h4>
@@ -1117,6 +1534,9 @@
             <div class="chat-editor-chrome">
               <div class="toolbar">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteTask(task)">Delete</button>
+                @if (planBuildEligible()) {
+                  <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                }
                 @if (subproject.cursor_chat_link) {
                   <a class="text-link" [href]="subproject.cursor_chat_link" target="_blank" rel="noopener">Open in Cursor</a>
                 }
@@ -1137,7 +1557,7 @@
                   <input [(ngModel)]="projectRepo" name="subprojectRepo" placeholder="https://github.com/org/repo" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
-                  <span>Base branch</span>
+                  <span>Source branch (from root project)</span>
                   <input [(ngModel)]="projectBranch" name="subprojectBranch" placeholder="develop" (blur)="onEditorFieldBlur()" />
                 </label>
                 <label class="field">
@@ -1166,18 +1586,32 @@
                 </div>
               }
             </div>
-            <div #chatTranscript class="chat-transcript-scroll transcript" aria-live="polite">
+            <div #chatTranscript class="chat-transcript-scroll transcript" battleplanExternalLinks aria-live="polite">
               @for (item of timeline(); track item.id) {
                 @if (item.kind === 'message') {
                   <article class="bubble" [class.user]="item.message.role === 'user'" [class.assistant]="item.message.role === 'assistant'" [class.change]="item.message.role === 'change'">
                     <p class="who">{{ speaker(item.message) }}</p>
-                    <markdown class="md chat-md" mermaid [data]="planMarkdown(item.message.content)"></markdown>
+                    @if (planBuildForMessage(item.message); as inlinePlan) {
+                      <div class="plan-inline-toolbar">
+                        <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                      </div>
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(inlinePlan.planMarkdown)"></markdown>
+                    } @else {
+                      <markdown class="md chat-md" mermaid [data]="planMarkdown(chatMessageMarkdown(item.message))"></markdown>
+                    }
                   </article>
                 } @else {
                   <article class="artifact">
                     <header>{{ item.artifact.name }}</header>
                     @if (markdownArtifact(item.artifact) && item.artifact.text) {
-                      <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      @if (planBuildForArtifact(item.artifact); as artifactPlan) {
+                        <div class="plan-inline-toolbar">
+                          <button type="button" class="primary" [disabled]="planBuildDisabled()" (click)="approveAgentBuild()">Build</button>
+                        </div>
+                        <markdown class="md" mermaid [data]="planMarkdown(artifactPlan.planMarkdown)"></markdown>
+                      } @else {
+                        <markdown class="md" mermaid [data]="planMarkdown(item.artifact.text)"></markdown>
+                      }
                     } @else if (item.artifact.text) {
                       <pre>{{ item.artifact.text }}</pre>
                     } @else if (item.artifact.content_type === 'image' && item.artifact.url) {
@@ -1192,6 +1626,34 @@
                 <p class="pending">Waiting for Cursor…</p>
               }
             </div>
+            @if (agentInteractionPrompt(); as prompt) {
+              <section class="agent-interaction-panel" battleplanExternalLinks aria-label="Agent input required">
+                <header class="agent-interaction-head">
+                  <h3>{{ prompt.title }}</h3>
+                </header>
+                @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
+                  <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
+                } @else if (prompt.questions.length > 0) {
+                  <ol class="grilling-questions">
+                    @for (q of prompt.questions; track q.id) {
+                      <li class="grilling-question">
+                        <p class="grilling-question-title">{{ q.title }}</p>
+                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
+                        @if (q.recommendedAnswer) {
+                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
+                        }
+                      </li>
+                    }
+                  </ol>
+                  <div class="agent-interaction-actions">
+                    <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
+                  </div>
+                } @else {
+                  <markdown class="md chat-md" mermaid [data]="planMarkdown(prompt.summaryMarkdown)"></markdown>
+                  <p class="agent-interaction-hint">Reply in the chat below with your choices.</p>
+                }
+              </section>
+            }
             <div class="composer">
               <label class="sr-only" for="subproject-chat">Message</label>
               <textarea id="subproject-chat" rows="3" [(ngModel)]="chatDraft" name="subprojectChat" placeholder="Continue this subproject chat." [disabled]="!subprojectAgentStarted()"></textarea>
@@ -1661,6 +2123,21 @@
   </div>
 }
 
+@if (store.taskGraphsFormatUpgradeProjectId()) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-labelledby="task-graph-format-upgrade-title">
+      <header class="panel-head">
+        <h2 id="task-graph-format-upgrade-title">Upgrading to the new project format…</h2>
+        <p>{{ taskGraphsFormatUpgradeBody }}</p>
+        <p class="task-meta-hint">Requires a GitHub token and repository URL on this project. task_graphs.json will be committed and pushed to the Source Branch.</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmTaskGraphsFormatUpgrade()">OK</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (updatePrompt(); as update) {
   <div class="modal-backdrop" role="presentation">
     <section class="modal" role="dialog" aria-labelledby="update-title">
@@ -1669,9 +2146,81 @@
         <p>Battleplan {{ update.version }} is ready to install.</p>
       </header>
       <p class="update-notes">{{ update.notes }}</p>
+      @if (updateInstalling()) {
+        <div class="update-install-panel" role="status" aria-live="polite">
+          <p class="update-install-message">{{ updateInstallMessage() }}</p>
+          @if (updateDownloadPercent() !== null) {
+            <progress class="update-progress" [value]="updateDownloadPercent()!" max="100"></progress>
+          }
+          <ol class="update-steps">
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('download')">Download installer from GitHub</li>
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('launch')">Run the installer</li>
+            <li [class]="'update-step update-step-' + updateInstallStepStatus('quit')">Close Battleplan and finish the update</li>
+          </ol>
+        </div>
+      } @else {
+        <div class="modal-actions">
+          <button type="button" class="ghost" (click)="dismissUpdate()">Not now</button>
+          <button type="button" class="primary" (click)="installUpdate()">Download and restart</button>
+        </div>
+      }
+    </section>
+  </div>
+}
+
+@if (graphCycleWarning(); as cycleWarning) {
+  <div class="modal-backdrop" role="presentation" (click)="dismissGraphCycleWarning()">
+    <section
+      class="modal graph-cycle-warning-modal"
+      role="dialog"
+      aria-labelledby="graph-cycle-warning-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="graph-cycle-warning-title">Dependency cycle warning</h2>
+        <p class="task-meta-hint">
+          This graph edit closes a dependency loop through tree, ordering, fork, or join links (not an intentional <code>cycle</code> edge with a break condition).
+          You can cancel and adjust links, or save anyway to keep your manual Graph tab edit.
+        </p>
+      </header>
+      <p class="banner warn" role="alert">{{ ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE }}</p>
+      <ul class="graph-cycle-warning-list">
+        @for (line of cycleWarning.cycleLines; track line) {
+          <li>{{ line }}</li>
+        }
+      </ul>
       <div class="modal-actions">
-        <button type="button" class="ghost" (click)="dismissUpdate()">Not now</button>
-        <button type="button" class="primary" (click)="installUpdate()">Download and restart</button>
+        <button type="button" class="ghost" [disabled]="store.busy()" (click)="dismissGraphCycleWarning()">Cancel</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmGraphCycleWarningOverride()">Save anyway</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (graphRecoveryStartModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphRecoveryStartModal()">
+    <section
+      class="modal graph-recovery-start-modal"
+      role="dialog"
+      aria-labelledby="graph-recovery-start-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="graph-recovery-start-title">Start graph recovery</h2>
+        <p class="task-meta-hint">Choose where Battleplan should read task graph structure (edges, mindmap fields) before stepping through recovery.</p>
+      </header>
+      <ul class="graph-recovery-source-list">
+        <li>
+          <strong>From Git (Source Branch)</strong> — loads <code>task_graphs.json</code> from the repository Source Branch (or the local git mirror when offline). Use this when local links were corrupted but the graph was synced to Git.
+        </li>
+        <li>
+          <strong>From local storage (legacy)</strong> — uses on-disk task files, <code>project_config</code>, and merged legacy dependency fields. Use when Git does not have a good copy yet.
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="ghost" (click)="closeGraphRecoveryStartModal()">Cancel</button>
+        <button type="button" class="ghost" [disabled]="store.busy()" (click)="startGraphRecoveryFrom('local')">Local storage</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="startGraphRecoveryFrom('git')">Source Branch (Git)</button>
       </div>
     </section>
   </div>
@@ -1791,6 +2340,95 @@
           [disabled]="releaseBranchesLoading || !releaseSourceBranchDraft || !releaseTargetBranchDraft"
           (click)="confirmReleaseChanges()"
         >Release</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (graphOrchestrationBlockersModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphOrchestrationBlockersModal()">
+    <section
+      class="modal orchestration-blockers-modal"
+      role="dialog"
+      aria-labelledby="orchestration-blockers-title"
+      aria-describedby="orchestration-blockers-desc"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="orchestration-blockers-title">Orchestration dispatch blockers</h2>
+        <p id="orchestration-blockers-desc" class="eyebrow">
+          Tasks in this run that cannot execute yet. Parent/child and in-scope plan edges must complete first.
+          Cross-graph links need approval or the upstream task DONE.
+          Critique return-path (cycle) edges do not block the first run.
+        </p>
+      </header>
+      @if (store.orchestrationDispatchBlockers().length === 0) {
+        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on an in-flight agent or paused tasks.</p>
+      } @else {
+        <ul class="orchestration-blockers-list">
+          @for (row of store.orchestrationDispatchBlockers(); track row.task_id) {
+            <li class="orchestration-blockers-item">
+              <p class="orchestration-blockers-task">
+                <strong>{{ row.title }}</strong>
+                <span class="orchestration-blockers-reason">{{ row.reason }}</span>
+              </p>
+              @if (row.diagnostics.unmet_dependencies.length) {
+                <ul class="orchestration-blockers-deps">
+                  @for (dep of row.diagnostics.unmet_dependencies; track dep.edge_id) {
+                    <li>
+                      <span>{{ dep.from_title }} ({{ dep.from_status }}) — {{ dep.edge_kind_label }}</span>
+                      @if (dep.block_kind === 'cross_graph') {
+                        <span class="orchestration-blockers-tag">cross-graph</span>
+                      } @else if (dep.block_kind === 'parent_child') {
+                        <span class="orchestration-blockers-tag">parent/child</span>
+                      }
+                      @if (dep.needs_approval) {
+                        <button
+                          type="button"
+                          class="ghost orchestration-blockers-approve"
+                          [disabled]="store.busy()"
+                          (click)="approveOrchestrationCrossGraph(dep.from_task_id)"
+                        >Approve override</button>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+      }
+      <div class="modal-actions">
+        <span class="grow"></span>
+        <button type="button" class="ghost" (click)="closeGraphOrchestrationBlockersModal()">Close</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (graphOrchestrationTraceModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeGraphOrchestrationTraceModal()">
+    <section
+      class="modal orchestration-trace-modal"
+      role="dialog"
+      aria-labelledby="orchestration-trace-title"
+      aria-describedby="orchestration-trace-desc"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="panel-head">
+        <h2 id="orchestration-trace-title">Task graph orchestration trace</h2>
+        <p id="orchestration-trace-desc" class="eyebrow">In-memory session log (copy and paste for diagnosis)</p>
+      </header>
+      <pre class="orchestration-trace-pre" aria-label="Orchestration trace log">{{ graphOrchestrationTraceText() }}</pre>
+      @if (graphOrchestrationTraceCopyNotice()) {
+        <p class="orchestration-trace-notice" role="status">{{ graphOrchestrationTraceCopyNotice() }}</p>
+      }
+      <div class="modal-actions">
+        <button type="button" class="ghost" (click)="refreshGraphOrchestrationTraceModal()">Refresh</button>
+        <button type="button" class="ghost" (click)="clearGraphOrchestrationTraceModal()">Clear</button>
+        <span class="grow"></span>
+        <button type="button" class="primary" (click)="copyGraphOrchestrationTrace()">Copy</button>
+        <button type="button" class="ghost" (click)="closeGraphOrchestrationTraceModal()">Close</button>
       </div>
     </section>
   </div>

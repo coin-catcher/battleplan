@@ -32,3 +32,44 @@ describe('BrowserCursor.createAgent', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('BrowserCursor.getAgent', () => {
+  it('maps mode from the agent record', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      id: 'a1',
+      name: 'Test',
+      status: 'IDLE',
+      url: 'https://cursor.com/agents/a1',
+      mode: 'plan',
+      latestRunId: 'r0',
+    }), { status: 200 })));
+    const client = new BrowserCursor(() => 'test-key');
+    const agent = await client.getAgent('a1');
+    expect(agent.mode).toBe('plan');
+    expect(agent.latestRunId).toBe('r0');
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('BrowserCursor.createRun', () => {
+  it('omits mode when delivery is steer', async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({
+        run: { id: 'r2', agentId: 'a1', status: 'RUNNING' },
+        delivery: 'steered',
+      }), { status: 200 });
+    }));
+    const client = new BrowserCursor(() => 'test-key');
+    await client.createRun('a1', {
+      text: 'Implement now',
+      mode: 'agent',
+      delivery: 'steer',
+    });
+    const body = calls[0]?.body as Record<string, unknown>;
+    expect(body['delivery']).toBe('steer');
+    expect(body['mode']).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+});

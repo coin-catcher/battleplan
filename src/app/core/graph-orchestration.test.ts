@@ -8,6 +8,8 @@ import {
   newGraphOrchestrationRun,
   isOrchestrationDispatchCandidate,
   orchestrationDispatchBatch,
+  orchestrationExecutableTasks,
+  orchestrationTaskBriefAllowsDispatch,
   orchestrationRunAcceptsControl,
   orchestrationScopeTaskIds,
   planExecutionWaves,
@@ -49,6 +51,22 @@ describe('graph-orchestration', () => {
     expect([...scope]).toEqual(['child']);
   });
 
+  it('requires approval for cross-graph upstream outside a rooted subgraph scope', () => {
+    const upstream = task({ task_id: 'up', title: 'Upstream', status: 'TODO' });
+    const root = task({ task_id: 'root', title: 'Root', initial_prompt: 'go', status: 'TODO', order: 1 });
+    const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go', order: 2 });
+    const edges: TaskGraphEdge[] = [
+      { edge_id: 'ordering:up->root', from_task_id: 'up', to_task_id: 'root', kind: 'ordering' },
+      { edge_id: 'tree:root->child', from_task_id: 'root', to_task_id: 'child', kind: 'tree' },
+    ];
+    const run = newGraphOrchestrationRun('root', 'run-1', '2020-01-01T00:00:00.000Z', { descendantsOnly: false });
+    expect(isOrchestrationDispatchCandidate(root, [upstream, root, child], edges, run)).toBe(false);
+    run.approved_external_prereq_ids = ['up'];
+    expect(isOrchestrationDispatchCandidate(root, [upstream, root, child], edges, run)).toBe(true);
+    expect(isOrchestrationDispatchCandidate(child, [upstream, root, child], edges, run)).toBe(false);
+    expect(orchestrationDispatchBatch([upstream, root, child], edges, run).map((item) => item.task_id)).toEqual(['root']);
+  });
+
   it('allows descendants_only runs to skip tree prereq from scope root', () => {
     const root = task({ task_id: 'root', title: 'Root', dependencies: ['child'], status: 'TODO' });
     const child = task({ task_id: 'child', title: 'Child', initial_prompt: 'go' });
@@ -65,6 +83,14 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationDispatchCandidate(a, [a], [], run)).toBe(true);
   });
 
+  it('dispatches at most one ready task per advance (serial Cursor interaction)', () => {
+    const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go', order: 1 });
+    const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([a, b], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
   it('dispatches ready parallel tasks respecting pause list', () => {
     const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go' });
     const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
@@ -73,6 +99,42 @@ describe('graph-orchestration', () => {
     run.paused_task_ids = ['b'];
     const batch = orchestrationDispatchBatch([a, b], edges, run);
     expect(batch.map((item) => item.task_id)).toEqual(['a']);
+  });
+
+  it('does not dispatch while a scoped task is in flight with the agent', () => {
+    const doing = task({ task_id: 'a', title: 'A', status: 'DOING', cursor_agent_id: 'agent-1' });
+    const ready = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationDispatchBatch([doing, ready], [], run)).toEqual([]);
+  });
+
+  it('chooses the next task by order then title among executable tasks', () => {
+    const first = task({ task_id: 'first', title: 'Zebra', initial_prompt: 'go', order: 1 });
+    const second = task({ task_id: 'second', title: 'Alpha', initial_prompt: 'go', order: 2 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    const batch = orchestrationDispatchBatch([first, second], [], run);
+    expect(batch.map((item) => item.task_id)).toEqual(['first']);
+  });
+
+  it('allows TODO tasks without a Cursor agent when they have an execute prompt', () => {
+    const fresh = task({ task_id: 'fresh', title: 'Fresh', initial_prompt: 'Start', order: 0 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(isOrchestrationDispatchCandidate(fresh, [fresh], [], run)).toBe(true);
+    expect(fresh.cursor_agent_id).toBeUndefined();
+  });
+
+  it('skips tasks with incomplete saved briefs', () => {
+    const incomplete = task({
+      task_id: 'bad',
+      title: 'Bad',
+      initial_prompt: 'go',
+      order: 0,
+      brief: { goal: 'only goal filled', scope: '', context: '', acceptance: '', verify: '', timebox: '', forbidden: '', report: '', standing: '' },
+    });
+    const ready = task({ task_id: 'ok', title: 'Ok', initial_prompt: 'go', order: 1 });
+    const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationTaskBriefAllowsDispatch(incomplete)).toBe(false);
+    expect(orchestrationExecutableTasks([incomplete, ready], [], run).map((t) => t.task_id)).toEqual(['ok']);
   });
 
   it('finds terminal nodes in scope', () => {

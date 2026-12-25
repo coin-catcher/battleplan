@@ -37,6 +37,8 @@ When the task-graph orchestrator dispatches work:
 3. Do **not** poll agent backends from orchestration code; read task status and chat from the store after the bridge applies engine results.
 4. Treat workflow completion when task status leaves `DOING` or when `activeTaskSessions` no longer lists the task id.
 
+See also **[TASK_STATUS_TRANSITIONS.md](./TASK_STATUS_TRANSITIONS.md)** for the full mindmap state map and Cursor API triggers.
+
 ## When is an agent reply “final”?
 
 Battleplan uses **backend run status as source of truth**, not chat length alone:

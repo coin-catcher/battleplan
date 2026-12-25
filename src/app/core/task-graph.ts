@@ -131,6 +131,57 @@ export function outgoingEdges(taskId: string, edges: TaskGraphEdge[]): TaskGraph
   return edges.filter((edge) => edge.from_task_id === taskId);
 }
 
+/** Tree child ids reachable from `rootId` (does not include `rootId`). */
+export function treeDescendantIds(rootId: string, edges: TaskGraphEdge[]): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.kind !== 'tree') continue;
+    const list = children.get(edge.from_task_id) ?? [];
+    list.push(edge.to_task_id);
+    children.set(edge.from_task_id, list);
+  }
+  const out = new Set<string>();
+  const stack = [...(children.get(rootId) ?? [])];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
+    out.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return out;
+}
+
+export function wouldTreeParentCreateCycle(
+  edges: TaskGraphEdge[],
+  newParentId: string,
+  taskId: string,
+): boolean {
+  if (newParentId === taskId) return true;
+  const treeWithoutIncoming = edges.filter(
+    (edge) => edge.kind === 'tree' && edge.to_task_id !== taskId,
+  );
+  return treeDescendantIds(taskId, treeWithoutIncoming).has(newParentId);
+}
+
+export function replaceTaskTreeParent(
+  edges: TaskGraphEdge[],
+  taskId: string,
+  newParentId: string | null,
+): TaskGraphEdge[] {
+  const next = edges.filter((edge) => !(edge.kind === 'tree' && edge.to_task_id === taskId));
+  const parent = newParentId?.trim();
+  if (parent && parent !== taskId) {
+    const key = edgeKey(parent, taskId, 'tree');
+    next.push({
+      edge_id: key,
+      from_task_id: parent,
+      to_task_id: taskId,
+      kind: 'tree',
+    });
+  }
+  return next;
+}
+
 const ADVANCED_EDGE_KINDS = new Set<TaskEdgeKind>(['fork', 'join', 'cycle']);
 
 /** Re-sync tree/ordering from legacy task fields while keeping fork/join/cycle edges. */
@@ -145,6 +196,30 @@ export function mergeLegacyTreeOrderingIntoGraph(
     return !legacyKeys.has(edge.edge_id);
   });
   return [...legacy, ...preserved];
+}
+
+/**
+ * Unified in-memory task graph: legacy tree/order from tasks plus stored fork/join/cycle.
+ * Use for UI binding (with optional mindmap overlays), mutations, orchestration, and persistence.
+ */
+export function canonicalTaskGraphEdges(
+  project: Pick<import('./models').Project, 'task_graph_edges'> | null,
+  tasks: ProjectTask[],
+): TaskGraphEdge[] {
+  if (!tasks.length) return [];
+  const taskIds = new Set(tasks.map((task) => task.task_id));
+  const stored = (project?.task_graph_edges ?? []).filter(
+    (edge) => taskIds.has(edge.from_task_id) && taskIds.has(edge.to_task_id),
+  );
+  return mergeLegacyTreeOrderingIntoGraph(stored, tasks);
+}
+
+/** Baseline edge list before applying a graph edit in the UI or engine. */
+export function taskGraphEdgesBeforeMutation(
+  project: Pick<import('./models').Project, 'task_graph_edges'> | null,
+  tasks: ProjectTask[],
+): TaskGraphEdge[] {
+  return canonicalTaskGraphEdges(project, tasks);
 }
 
 export function taskEdgeKindLabel(kind: TaskEdgeKind): string {
@@ -164,8 +239,16 @@ export function taskEdgeKindLabel(kind: TaskEdgeKind): string {
   }
 }
 
-export function prerequisiteTaskIds(taskId: string, edges: TaskGraphEdge[]): string[] {
-  return [...new Set(incomingEdges(taskId, edges).map((edge) => edge.from_task_id))];
+export function prerequisiteTaskIds(
+  taskId: string,
+  edges: TaskGraphEdge[],
+  options?: { excludeCycle?: boolean },
+): string[] {
+  return [...new Set(
+    incomingEdges(taskId, edges)
+      .filter((edge) => !options?.excludeCycle || edge.kind !== 'cycle')
+      .map((edge) => edge.from_task_id),
+  )];
 }
 
 export function edgeBlocksExecution(from: ProjectTask, edge: TaskGraphEdge): boolean {
@@ -182,12 +265,14 @@ export function prerequisitesMet(
   task: ProjectTask,
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
-  options?: { includeTree?: boolean },
+  options?: { includeTree?: boolean; excludeCycle?: boolean },
 ): boolean {
   const includeTree = options?.includeTree !== false;
+  const excludeCycle = options?.excludeCycle === true;
   const byId = new Map(tasks.map((item) => [item.task_id, item]));
   for (const edge of incomingEdges(task.task_id, edges)) {
     if (!includeTree && edge.kind === 'tree') continue;
+    if (excludeCycle && edge.kind === 'cycle') continue;
     const from = byId.get(edge.from_task_id);
     if (!from) continue;
     if (edgeBlocksExecution(from, edge)) return false;
@@ -195,9 +280,21 @@ export function prerequisitesMet(
   return true;
 }
 
-export function taskGraphValidationIssues(edges: TaskGraphEdge[], taskIds: Set<string>): string[] {
+export function taskGraphValidationOptionsForProject(
+  project: Pick<import('./models').Project, 'task_graph_allow_accidental_cycles'> | null | undefined,
+): { allowAccidentalDependencyCycles?: boolean } | undefined {
+  return project?.task_graph_allow_accidental_cycles
+    ? { allowAccidentalDependencyCycles: true }
+    : undefined;
+}
+
+export function taskGraphValidationIssues(
+  edges: TaskGraphEdge[],
+  taskIds: Set<string>,
+  options?: { allowAccidentalDependencyCycles?: boolean },
+): string[] {
   try {
-    validateTaskGraphEdges(edges, taskIds);
+    validateTaskGraphEdges(edges, taskIds, options);
     return [];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -205,7 +302,43 @@ export function taskGraphValidationIssues(edges: TaskGraphEdge[], taskIds: Set<s
   }
 }
 
-export function validateTaskGraphEdges(edges: TaskGraphEdge[], taskIds: Set<string>): void {
+export const ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE =
+  'Accidental dependency cycle (tree/ordering/fork/join only). Remove or retime edges so the graph is acyclic, or model rework as kind "cycle" with break_condition.';
+
+export interface AccidentalDependencyCycleReport {
+  /** Closed walk of task ids along the cycle (first and last id match). */
+  task_ids: string[];
+  edges: TaskGraphEdge[];
+}
+
+export function accidentalDependencyCycles(edges: TaskGraphEdge[]): AccidentalDependencyCycleReport[] {
+  const reports: AccidentalDependencyCycleReport[] = [];
+  for (const cycleEdges of directedCycleEdgeSets(edges)) {
+    if (cycleEdges.some((edge) => edge.kind === 'cycle')) continue;
+    if (!cycleEdges.length) continue;
+    const task_ids: string[] = [cycleEdges[0]!.from_task_id];
+    for (const edge of cycleEdges) task_ids.push(edge.to_task_id);
+    reports.push({ task_ids, edges: cycleEdges });
+  }
+  return reports;
+}
+
+export function accidentalDependencyCycleTitleLines(
+  cycles: AccidentalDependencyCycleReport[],
+  tasks: ProjectTask[],
+): string[] {
+  const byId = new Map(tasks.map((task) => [task.task_id, task.title]));
+  return cycles.map((cycle, index) => {
+    const labels = cycle.task_ids.map((id) => byId.get(id)?.trim() || `Untitled task (${id.slice(0, 8)}…)`);
+    return `Cycle ${index + 1}: ${labels.join(' → ')}`;
+  });
+}
+
+export function validateTaskGraphEdges(
+  edges: TaskGraphEdge[],
+  taskIds: Set<string>,
+  options?: { allowAccidentalDependencyCycles?: boolean },
+): void {
   for (const edge of edges) {
     if (!taskIds.has(edge.from_task_id) || !taskIds.has(edge.to_task_id)) {
       throw new Error('Graph edge references an unknown task.');
@@ -221,9 +354,8 @@ export function validateTaskGraphEdges(edges: TaskGraphEdge[], taskIds: Set<stri
   for (const cycleEdges of cycles) {
     const loopEdges = cycleEdges.filter((edge) => edge.kind === 'cycle');
     if (loopEdges.length === 0) {
-      throw new Error(
-        'Accidental dependency cycle (tree/ordering/fork/join only). Remove or retime edges so the graph is acyclic, or model rework as kind "cycle" with break_condition.',
-      );
+      if (options?.allowAccidentalDependencyCycles) continue;
+      throw new Error(ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE);
     }
     for (const edge of loopEdges) {
       if (!edge.break_condition?.trim()) {
@@ -270,8 +402,7 @@ function directedCycleEdgeSets(edges: TaskGraphEdge[]): TaskGraphEdge[][] {
 }
 
 export function ensureProjectTaskGraph(project: Project, tasks: ProjectTask[]): TaskGraphEdge[] {
-  if (project.task_graph_edges?.length) return project.task_graph_edges;
-  return rebuildGraphEdgesFromLegacy(tasks);
+  return canonicalTaskGraphEdges(project, tasks);
 }
 
 export function mnemosyneDefaultRelativePath(projectId: string): string {
@@ -347,9 +478,10 @@ export function repairProjectTaskGraph(
   );
   if (edges.length !== (project.task_graph_edges ?? []).length) changed = true;
 
+  const graphValidateOptions = taskGraphValidationOptionsForProject(project);
   if (!options?.filterOnly) {
     let merged = mergeLegacyTreeOrderingIntoGraph(edges, stripped.tasks);
-    const safeForCritique = taskGraphValidationIssues(merged, taskIds).length === 0;
+    const safeForCritique = taskGraphValidationIssues(merged, taskIds, graphValidateOptions).length === 0;
     if (options?.inferCritiqueCycles !== false && safeForCritique) {
       const withCritiqueCycles = ensureCritiqueBackEdges(stripped.tasks, merged);
       if (JSON.stringify(withCritiqueCycles) !== JSON.stringify(merged)) changed = true;
@@ -357,17 +489,19 @@ export function repairProjectTaskGraph(
     }
     if (JSON.stringify(merged) !== JSON.stringify(edges)) changed = true;
     edges = merged;
-    if (options?.validate) validateTaskGraphEdges(edges, taskIds);
+    if (options?.validate) validateTaskGraphEdges(edges, taskIds, graphValidateOptions);
   }
 
   const synced = applyGraphEdgesToLegacyFields(stripped.tasks, edges);
-  const issues = taskGraphValidationIssues(edges, taskIds);
+  const issues = taskGraphValidationIssues(edges, taskIds, graphValidateOptions);
   const projectNext: Project = {
     ...project,
     task_graph_edges: edges,
-    ...(issues[0] ? { task_graph_validation_issue: issues[0] } : {}),
+    ...(issues[0] && !project.task_graph_allow_accidental_cycles
+      ? { task_graph_validation_issue: issues[0] }
+      : {}),
   };
-  if (!issues[0] && project.task_graph_validation_issue) {
+  if ((!issues[0] || project.task_graph_allow_accidental_cycles) && project.task_graph_validation_issue) {
     delete projectNext.task_graph_validation_issue;
   }
   return { project: projectNext, tasks: synced, changed };

@@ -34,15 +34,29 @@ export interface Project {
   dar?: string;
   cursor_chat_link: string;
   cursor_agent_id?: string;
+  /** When true, Battleplan sends Cursor runs in plan mode for this project agent. */
+  cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
   repo_url?: string;
+  /** @deprecated Use git-branch-policy `sourceBranch`; mirrored from task_graphs.json when upgraded. */
   starting_ref?: string;
   /** GitHub PAT for programmatic PR create/merge (stored locally in project_config.json). */
   github_pat?: string;
-  /** Source branch for Pending Changes and Release Changes (GitHub compare target…source). */
+  /**
+   * Legacy storage of `source_branch`. Prefer task_graphs.json `git.source_branch`;
+   * read via git-branch-policy `sourceBranch`.
+   */
   release_source_ref?: string;
-  /** Branch Release Changes merges into (defaults to main). */
+  /**
+   * Legacy storage of `target_branch`. Prefer task_graphs.json `git.target_branch`;
+   * read via git-branch-policy `targetBranch`.
+   */
   release_target_ref?: string;
+  /**
+   * Message sent to the project Cursor agent after Release Changes.
+   * Empty string skips the follow-up agent run; unset uses the Battleplan default semver prompt.
+   */
+  release_post_merge_prompt?: string;
   map_x?: number;
   map_y?: number;
   /** Mindmap canvas and task chrome: light or dark (per-project). */
@@ -51,7 +65,10 @@ export interface Project {
   mindmap_placement_version?: number;
   /** Mindmap status for the root project node (nested subprojects use their task node). */
   status?: TaskStatus;
-  /** Version-bump branch created by the project agent after Release Changes. */
+  /**
+   * Legacy storage of root project `current_working_branch`.
+   * Prefer task_graphs.json `git.project_working_branch`; read via git-branch-policy.
+   */
   release_version_branch?: string;
   pending_action?: 'merge';
   /** When set, this project is nested under another project or task. */
@@ -63,10 +80,14 @@ export interface Project {
   default_research_agent_id?: string;
   /** Default code agent from the project library for new tasks. */
   default_code_agent_id?: string;
+  /** Git-syncable prompt overrides (canonical copy in task_graphs.json `prompts`). */
+  prompts?: import('./battleplan-prompt-config').BattleplanPromptValues;
   /** One-time Agent Library migration marker. */
   agent_library_version?: number;
   /** Graph-of-Agents schema generation (brief, connectors, graph-delta). */
   graph_of_agents_version?: number;
+  /** Set when task graph data lives in task_graphs.json (split from project_config). */
+  task_graphs_format_version?: number;
   /** Default Hermes connector for subprojects in this project. */
   default_hermes_connector_id?: string;
   /** Local Mnemosyne store path (hybrid memory v1). */
@@ -75,10 +96,14 @@ export interface Project {
   task_graph_edges?: import('./task-graph').TaskGraphEdge[];
   /** Set when stored edges fail validation; project still loads for mindmap recovery. */
   task_graph_validation_issue?: string;
+  /** User approved saving despite accidental dependency cycles (Graph tab); skips recovery re-entry. */
+  task_graph_allow_accidental_cycles?: boolean;
   /** Step-by-step graph recovery; mindmap shows tasks first, then confirmed edges only. */
   graph_recovery_session?: import('./task-graph-interactive-recovery').GraphRecoverySession;
   /** Tasks kept on disk but intentionally omitted from the validated task graph. */
   task_graph_excluded_task_ids?: string[];
+  /** Set when the user finishes interactive graph recovery; blocks silent re-entry on listTasks. */
+  graph_recovery_completed_at?: string;
   /** Local/git storage layout version (see battleplan-storage.ts). */
   battleplan_storage_version?: number;
   /** Completed depth-first discovery graphs. */
@@ -128,6 +153,8 @@ export interface ProjectTask {
   map_y?: number;
   cursor_agent_id?: string;
   cursor_chat_link?: string;
+  /** When true, Battleplan sends Cursor runs in plan mode for this task agent. */
+  cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
   pending_action?: 'merge';
   /** Bound research agent from the project library (optional). */
@@ -138,6 +165,8 @@ export interface ProjectTask {
   node_kind?: TaskNodeKind;
   /** Human-in-the-loop vs agent-alone (Matt wayfinder / grill sessions). */
   loop_mode?: LoopMode;
+  /** User abandoned an in-progress brainstorm / Start Discovery; next message starts fresh. */
+  brainstorming_abandoned?: boolean;
   /** pstack-style brief; when set, all fields are required before Execute. */
   brief?: TaskBrief;
   /** Preferred execution backend for this task (Cursor, Hermes, …). */
@@ -183,6 +212,8 @@ export interface TaskCodeOutput {
   task_id: string;
   repo: string;
   branch: string;
+  /** PR base branch for Approve; falls back to project starting_ref when empty. */
+  merge_base_ref?: string;
   pr_message: string;
   pr_link: string;
 }
@@ -202,6 +233,8 @@ export interface ChatMessage {
   run_id?: string;
   intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump';
   cursor_agent_id?: string;
+  /** Cursor Cloud Agent run mode used for this user message's run. */
+  cursor_run_mode?: 'agent' | 'plan';
 }
 
 export interface ChatArtifact {
@@ -222,6 +255,11 @@ export interface ConversationPage {
   messages: ChatMessage[];
   artifacts: ChatArtifact[];
   project?: Project;
+  latestAgentRun?: import('./agent-run-response').AgentRunTextSource;
+  /** Effective plan-mode flag for the linked Cursor agent on this conversation. */
+  cursorUsePlanMode?: boolean;
+  /** Live Cursor question dialog from the active run stream (not persisted). */
+  pendingCursorDialog?: import('./agent-interaction-prompt').GrillingQuestion[];
 }
 
 export interface TaskDraft {

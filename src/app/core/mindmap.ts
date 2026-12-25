@@ -53,17 +53,148 @@ export interface MindmapLayout {
   edges: MindmapEdge[];
 }
 
-export interface MindmapLayoutOptions {
-  /** When true, rigidly center/scales the graph (one-time migration only — not for live layout). */
-  applyCanvasFrame?: boolean;
-}
-
 export const PROJECT_RADIUS = 68;
 export const TASK_WIDTH = 156;
 export const TASK_HEIGHT = 64;
-/** Bumped when persisted map coordinates are re-centered on the world canvas. */
-export const MINDMAP_PLACEMENT_VERSION = 2;
+/** Bumped when persisted map coordinates are stored in framed world space (no per-layout reframe). */
+export const MINDMAP_PLACEMENT_VERSION = 4;
+
+export interface LayoutMindmapOptions {
+  /**
+   * When true, `map_x` / `map_y` are already in framed world coordinates.
+   * Skips {@link applyMindmapCanvasFrame} so drag and reload do not re-center the graph.
+   */
+  useFramedCoordinates?: boolean;
+}
+
+/** True once migration has stored coordinates in framed world space. */
+export function mindmapUsesFramedCoordinates(mindmapPlacementVersion: number | undefined): boolean {
+  return (mindmapPlacementVersion ?? 0) >= MINDMAP_PLACEMENT_VERSION;
+}
+
+export function layoutMindmapOptionsForProject(
+  project: Pick<import('./models').Project, 'mindmap_placement_version' | 'map_x' | 'map_y'> | null | undefined,
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[] = [],
+): LayoutMindmapOptions {
+  const version = project?.mindmap_placement_version ?? 0;
+  if (project && mindmapPinsUseLegacyPreFrameSpace(project, tasks) && !hasAnyFramedWorldTaskPin(tasks)) {
+    return { useFramedCoordinates: false };
+  }
+  const taskPins = tasks
+    .map((task) => resolvePersistedMindmapPin(task.map_x, task.map_y))
+    .filter((pin): pin is { x: number; y: number } => pin !== undefined);
+  const framedTaskPins = taskPins.filter((pin) => pin.x > LEGACY_MINDMAP_PIN_MAX + 400).length;
+  const usesFramedTasks = framedTaskPins >= Math.max(1, Math.ceil(taskPins.length / 2));
+  // v3+ stored world pins; v4+ skips canvas reframe on every layout pass.
+  return {
+    useFramedCoordinates: usesFramedTasks || version >= MINDMAP_PLACEMENT_VERSION,
+  };
+}
 export const MINDMAP_CANVAS_MARGIN_PX = 80;
+
+/** Legacy rows used (0,0) before placement migration — not a real user pin. */
+export function isMindmapPinSentinel(mapX: number | undefined, mapY: number | undefined): boolean {
+  return mapX === 0 && mapY === 0;
+}
+
+/** True when stored coordinates should drive layout (not auto-spiral). */
+export function hasPersistedMindmapPin(mapX: number | undefined, mapY: number | undefined): boolean {
+  return Number.isFinite(mapX) && Number.isFinite(mapY) && !isMindmapPinSentinel(mapX, mapY);
+}
+
+/** Coerce persisted / API map coords to finite numbers (reject NaN, strings, sentinel). */
+export function normalizeMindmapCoordinate(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+export function resolvePersistedMindmapPin(
+  mapX: unknown,
+  mapY: unknown,
+): { x: number; y: number } | undefined {
+  const x = normalizeMindmapCoordinate(mapX);
+  const y = normalizeMindmapCoordinate(mapY);
+  if (x === undefined || y === undefined) return undefined;
+  if (isMindmapPinSentinel(x, y)) return undefined;
+  return { x, y };
+}
+
+export function taskHasPersistedMindmapPin(task: Pick<ProjectTask, 'map_x' | 'map_y'>): boolean {
+  return resolvePersistedMindmapPin(task.map_x, task.map_y) !== undefined;
+}
+
+export const LEGACY_MINDMAP_PIN_MAX = 2_500;
+
+export function hasAnyFramedWorldTaskPin(tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[]): boolean {
+  return tasks.some((task) => {
+    const pin = resolvePersistedMindmapPin(task.map_x, task.map_y);
+    return pin !== undefined && pin.x > LEGACY_MINDMAP_PIN_MAX;
+  });
+}
+
+/** Pre–world-canvas pins sit in the top-left quadrant; v4+ framed pins are near canvas center. */
+export function mindmapPinsUseLegacyPreFrameSpace(
+  project: Pick<import('./models').Project, 'map_x' | 'map_y'>,
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[],
+): boolean {
+  const pins = [
+    resolvePersistedMindmapPin(project.map_x, project.map_y),
+    ...tasks.map((task) => resolvePersistedMindmapPin(task.map_x, task.map_y)),
+  ].filter((pin): pin is { x: number; y: number } => pin !== undefined);
+  if (pins.length === 0) return false;
+  const clustered = pins.filter((pin) => pin.x <= LEGACY_MINDMAP_PIN_MAX && pin.y <= LEGACY_MINDMAP_PIN_MAX);
+  return clustered.length >= Math.max(3, Math.ceil(pins.length * 0.6));
+}
+
+/** Project still in the legacy corner while tasks already use framed world coordinates. */
+export function projectAndTasksMindmapSpaceMismatch(
+  project: Pick<import('./models').Project, 'map_x' | 'map_y'>,
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[],
+): boolean {
+  const projectPin = resolvePersistedMindmapPin(project.map_x, project.map_y);
+  if (!projectPin || projectPin.x >= LEGACY_MINDMAP_PIN_MAX) return false;
+  return tasks.some((task) => {
+    const pin = resolvePersistedMindmapPin(task.map_x, task.map_y);
+    return pin !== undefined && pin.x > LEGACY_MINDMAP_PIN_MAX + 400;
+  });
+}
+
+export function mindmapPinsAreFramedWorldSpace(
+  project: Pick<import('./models').Project, 'map_x' | 'map_y'>,
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[],
+): boolean {
+  return !mindmapPinsUseLegacyPreFrameSpace(project, tasks);
+}
+
+export function tasksHaveCollidingMindmapPins(
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[],
+): boolean {
+  const seen = new Set<string>();
+  for (const task of tasks) {
+    const pin = resolvePersistedMindmapPin(task.map_x, task.map_y);
+    if (!pin) continue;
+    const key = `${pin.x},${pin.y}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
+export function projectOrTasksNeedMindmapRelayout(
+  project: Pick<import('./models').Project, 'map_x' | 'map_y'>,
+  tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[],
+): boolean {
+  if (isMindmapPinSentinel(project.map_x, project.map_y)) return true;
+  if (tasks.some((task) => isMindmapPinSentinel(task.map_x, task.map_y))) return true;
+  if (tasksHaveCollidingMindmapPins(tasks)) return true;
+  if (mindmapPinsUseLegacyPreFrameSpace(project, tasks)) return true;
+  if (projectAndTasksMindmapSpaceMismatch(project, tasks)) return true;
+  return false;
+}
 
 export type CardinalDirection = 'north' | 'south' | 'east' | 'west';
 
@@ -383,7 +514,7 @@ export function layoutMindmap(
   projectPin?: { x: number; y: number },
   projectStatus?: TaskStatus,
   graphEdges?: TaskGraphEdge[],
-  options?: MindmapLayoutOptions,
+  options?: LayoutMindmapOptions,
 ): MindmapLayout {
   const byId = new Map(tasks.map((task) => [task.task_id, task]));
   const depth = depthByNormalLinks(tasks);
@@ -433,9 +564,20 @@ export function layoutMindmap(
   });
 
   const defaultCenter = mindmapCanvasCenter();
-  const projectX = projectPin?.x ?? defaultCenter.x;
-  const projectY = projectPin?.y ?? defaultCenter.y;
+  const resolvedProjectPin = resolvePersistedMindmapPin(projectPin?.x, projectPin?.y);
+  let projectX = resolvedProjectPin?.x ?? defaultCenter.x;
+  let projectY = resolvedProjectPin?.y ?? defaultCenter.y;
+  if (
+    options?.useFramedCoordinates
+    && resolvedProjectPin
+    && resolvedProjectPin.x < LEGACY_MINDMAP_PIN_MAX
+    && resolvedProjectPin.y < LEGACY_MINDMAP_PIN_MAX
+  ) {
+    projectX = defaultCenter.x;
+    projectY = defaultCenter.y;
+  }
   const minCanvasSpan = mindmapCanvasWorldSpan();
+  const usedPinKeys = new Set<string>();
   const nodes: MindmapNode[] = [{
     id: 'project',
     kind: 'project',
@@ -450,11 +592,21 @@ export function layoutMindmap(
   for (const task of tasks) {
     const radius = 200 + depthOf(task.task_id) * 150;
     const angle = angleOf.get(task.task_id) ?? 0;
-    const pinned = Number.isFinite(task.map_x) && Number.isFinite(task.map_y);
+    const pin = resolvePersistedMindmapPin(task.map_x, task.map_y);
+    let pinned = pin !== undefined;
+    if (pinned && pin) {
+      const pinKey = `${pin.x},${pin.y}`;
+      if (usedPinKeys.has(pinKey)) {
+        pinned = false;
+      } else {
+        usedPinKeys.add(pinKey);
+      }
+    }
     const shape: MindmapShape = mindmapShapeForTask(task);
     const size = mindmapNodeSize(shape);
-    const rawX = pinned ? task.map_x! : projectX + Math.cos(angle) * radius;
-    const rawY = pinned ? task.map_y! : projectY + Math.sin(angle) * radius;
+    const pinCoords = pinned && pin ? pin : null;
+    const rawX = pinCoords ? pinCoords.x : projectX + Math.cos(angle) * radius;
+    const rawY = pinCoords ? pinCoords.y : projectY + Math.sin(angle) * radius;
     const placed = placeTaskOnMindmap(rawX, rawY, size, minCanvasSpan);
     nodes.push({
       id: task.task_id,
@@ -470,7 +622,7 @@ export function layoutMindmap(
   }
   separateUnpinned(nodes, tasks);
   clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
-  if (options?.applyCanvasFrame) {
+  if (!options?.useFramedCoordinates) {
     applyMindmapCanvasFrame(nodes, minCanvasSpan);
     clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
   }
@@ -508,6 +660,8 @@ export function layoutMindmap(
       }
     }
   }
+  sanitizeMindmapLayout(nodes, edges);
+
   return {
     width: minCanvasSpan,
     height: minCanvasSpan,
@@ -516,8 +670,47 @@ export function layoutMindmap(
   };
 }
 
+/** Ensure SVG line attrs and node positions are finite (avoids setAttribute NaN errors). */
+export function sanitizeMindmapLayout(nodes: MindmapNode[], edges: MindmapEdge[]): void {
+  const center = mindmapCanvasCenter();
+  for (const node of nodes) {
+    if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) {
+      node.x = center.x;
+      node.y = center.y;
+    }
+    if (!Number.isFinite(node.width) || node.width <= 0) {
+      node.width = TASK_WIDTH;
+    }
+    if (!Number.isFinite(node.height) || node.height <= 0) {
+      node.height = TASK_HEIGHT;
+    }
+  }
+  for (const edge of edges) {
+    if (!Number.isFinite(edge.x1)) edge.x1 = center.x;
+    if (!Number.isFinite(edge.y1)) edge.y1 = center.y;
+    if (!Number.isFinite(edge.x2)) edge.x2 = center.x;
+    if (!Number.isFinite(edge.y2)) edge.y2 = center.y;
+  }
+}
+
+/** Attribute strings safe for SVG `<line [attr.x1]>` bindings. */
+export function mindmapEdgeSvgAttributes(edge: MindmapEdge): {
+  x1: string;
+  y1: string;
+  x2: string;
+  y2: string;
+} {
+  const round = (value: number) => (Number.isFinite(value) ? String(Math.round(value)) : '0');
+  return {
+    x1: round(edge.x1),
+    y1: round(edge.y1),
+    x2: round(edge.x2),
+    y2: round(edge.y2),
+  };
+}
+
 function separateUnpinned(nodes: MindmapNode[], tasks: ProjectTask[]): void {
-  const pinned = new Set(tasks.filter((task) => Number.isFinite(task.map_x) && Number.isFinite(task.map_y)).map((task) => task.task_id));
+  const pinned = new Set(tasks.filter((task) => taskHasPersistedMindmapPin(task)).map((task) => task.task_id));
   for (let pass = 0; pass < 8; pass += 1) {
     for (const node of nodes) {
       if (node.shape === 'project' || pinned.has(node.id)) continue;
@@ -570,9 +763,14 @@ function drawEdge(
 ): MindmapEdge {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
+  let length = Math.hypot(dx, dy);
+  let ux = length > 1e-6 ? dx / length : 1;
+  let uy = length > 1e-6 ? dy / length : 0;
+  if (!Number.isFinite(ux) || !Number.isFinite(uy)) {
+    ux = 1;
+    uy = 0;
+    length = 1;
+  }
   const start = borderPoint(from, ux, uy);
   const end = borderPoint(to, -ux, -uy);
   return {
@@ -588,25 +786,33 @@ function drawEdge(
 }
 
 function borderPoint(node: MindmapNode, ux: number, uy: number): { x: number; y: number } {
+  let dirX = ux;
+  let dirY = uy;
+  if (!Number.isFinite(dirX) || !Number.isFinite(dirY) || (dirX === 0 && dirY === 0)) {
+    dirX = 1;
+    dirY = 0;
+  }
+  const baseX = Number.isFinite(node.x) ? node.x : mindmapCanvasCenter().x;
+  const baseY = Number.isFinite(node.y) ? node.y : mindmapCanvasCenter().y;
   if (node.shape === 'project' || node.shape === 'subproject') {
     const radius = node.width / 2;
-    return { x: node.x + ux * radius, y: node.y + uy * radius };
+    return { x: baseX + dirX * radius, y: baseY + dirY * radius };
   }
   const halfWidth = node.width / 2;
   const halfHeight = node.height / 2;
   if (node.shape === 'decision') {
-    const denom = Math.abs(ux) / halfWidth + Math.abs(uy) / halfHeight;
-    const scale = denom > 0 ? 1 / denom : 0;
-    return { x: node.x + ux * scale, y: node.y + uy * scale };
+    const denom = Math.abs(dirX) / halfWidth + Math.abs(dirY) / halfHeight;
+    const scale = denom > 0 ? 1 / denom : halfWidth;
+    return { x: baseX + dirX * scale, y: baseY + dirY * scale };
   }
   if (node.shape === 'architect') {
-    const scaleX = ux === 0 ? Number.POSITIVE_INFINITY : halfWidth / Math.abs(ux);
-    const scaleY = uy === 0 ? Number.POSITIVE_INFINITY : (halfHeight * 0.92) / Math.abs(uy);
+    const scaleX = dirX === 0 ? halfWidth : halfWidth / Math.abs(dirX);
+    const scaleY = dirY === 0 ? halfHeight * 0.92 : (halfHeight * 0.92) / Math.abs(dirY);
     const scale = Math.min(scaleX, scaleY);
-    return { x: node.x + ux * scale, y: node.y + uy * scale };
+    return { x: baseX + dirX * scale, y: baseY + dirY * scale };
   }
-  const scaleX = ux === 0 ? Number.POSITIVE_INFINITY : halfWidth / Math.abs(ux);
-  const scaleY = uy === 0 ? Number.POSITIVE_INFINITY : halfHeight / Math.abs(uy);
+  const scaleX = dirX === 0 ? halfWidth : halfWidth / Math.abs(dirX);
+  const scaleY = dirY === 0 ? halfHeight : halfHeight / Math.abs(dirY);
   const scale = Math.min(scaleX, scaleY);
-  return { x: node.x + ux * scale, y: node.y + uy * scale };
+  return { x: baseX + dirX * scale, y: baseY + dirY * scale };
 }

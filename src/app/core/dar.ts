@@ -1,3 +1,8 @@
+import {
+  currentWorkingBranchProject,
+  currentWorkingBranchTask,
+  gitPolicyMarkdownBlock,
+} from './git-branch-policy';
 import type { Project, ProjectTask } from './models';
 import { inheritedTaskPromptContext } from './task-brief';
 import { buildTaskParentMap } from './task-tree';
@@ -57,6 +62,10 @@ export async function collectTaskDarSections(task: ProjectTask, lookup: DarLooku
   }
 
   pushSection(blocks, task.title, inheritedTaskPromptContext(task));
+  blocks.push(gitPolicyMarkdownBlock(project, {
+    workingBranch: currentWorkingBranchTask(task, project),
+    role: 'task',
+  }));
   return blocks;
 }
 
@@ -64,8 +73,15 @@ export async function collectProjectDarSections(project: Project, lookup: DarLoo
   if (project.parent_task_id) {
     return nestedProjectBoundarySections(project, lookup);
   }
+  const blocks: string[] = [
+    gitPolicyMarkdownBlock(project, {
+      workingBranch: currentWorkingBranchProject(project),
+      role: 'project',
+    }),
+  ];
   const section = formatDarSection(project.title, project.dar ?? '');
-  return section ? [section] : [];
+  if (section) blocks.push(section);
+  return blocks;
 }
 
 async function nestedProjectBoundarySections(project: Project, lookup: DarLookup): Promise<string[]> {
