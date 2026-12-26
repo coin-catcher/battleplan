@@ -63,6 +63,11 @@ export interface Project {
   mindmap_theme?: import('./mindmap-theme').MindmapThemeId;
   /** Map coordinate normalization generation (see {@link MINDMAP_PLACEMENT_VERSION}). */
   mindmap_placement_version?: number;
+  /**
+   * Local-only legacy pin snapshot while the user reviews a mindmap placement migration
+   * (not written to task_graphs.json).
+   */
+  mindmap_placement_pending_revert?: import('./mindmap-placement-migration').MindmapPlacementLegacySnapshot;
   /** Mindmap status for the root project node (nested subprojects use their task node). */
   status?: TaskStatus;
   /**

@@ -6,7 +6,11 @@ See `src/app/core/mindmap-drag-pipeline.ts` for the call graph and pure helpers.
 
 | Layer | Location | Command |
 | --- | --- | --- |
-| Pipeline unit tests | `mindmap-drag-pipeline.test.ts`, `mindmap-idb-migration.test.ts` | `npm run test:local` |
+| Pipeline unit tests | `mindmap-drag-pipeline.test.ts`, `mindmap-placement-migration.test.ts`, `mindmap-idb-migration.test.ts` | `npm run test:local` |
+
+## Legacy coordinate migration (one-time)
+
+Projects created before the world-canvas mindmap store small legacy `map_x` / `map_y` pins. On project load, Battleplan detects that layout and opens **Convert mindmap coordinates**. After conversion, **Accept new layout** finalizes `mindmap_placement_version` 4 (new format only) or **Revert** restores the captured legacy snapshot. A pending revert snapshot is stored on the project in IndexedDB until accept/revert. Use **Convert mindmap coordinates…** on the mindmap toolbar if you dismissed the offer.
 | Mindmap scenarios / coverage | `mindmap-scenarios.test.ts`, `mindmap.test.ts` | `npm run test:coverage` |
 | Harness drag (Puppeteer, no Angular) | `e2e/mindmap-drag.test.ts` | `npm run test:mindmap-e2e` |
 | **Angular UI (Playwright)** | `playwright/mindmap-drag.spec.ts` | `npm run test:playwright` |

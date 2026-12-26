@@ -72,6 +72,7 @@ export class BattleplanApi {
     prompts?: import('../core/battleplan-prompt-config').BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    mindmap_placement_pending_revert?: import('../core/models').Project['mindmap_placement_pending_revert'] | null;
     cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
     return this.engine.updateProject(projectId, patch);
