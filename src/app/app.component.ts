@@ -2344,13 +2344,14 @@ export class AppComponent implements OnInit {
       this.mapDraggingNodeId.set(null);
       const pins = this.dragPins();
       if (dragged) {
-        for (const id of dragIds) {
-          const pin = pins[id];
-          if (pin) {
+        void (async () => {
+          for (const id of dragIds) {
+            const pin = pins[id];
+            if (!pin) continue;
             this.store.commitMindmapPosition(id, pin.x, pin.y);
-            void this.store.placeNode(id, pin.x, pin.y);
+            await this.store.placeNode(id, pin.x, pin.y);
           }
-        }
+        })();
       } else {
         this.selectMapNode(node);
       }
