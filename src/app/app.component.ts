@@ -145,6 +145,7 @@ import {
   MINDMAP_PLACEMENT_MIGRATE_OFFER_TITLE,
   MINDMAP_PLACEMENT_MIGRATE_REVIEW_BODY,
   MINDMAP_PLACEMENT_MIGRATE_REVIEW_TITLE,
+  mindmapNeedsInteractivePlacementMigration,
 } from './core/mindmap-placement-migration';
 import {
   PLAN_ARTIFACT_PATH_RE,
@@ -1253,7 +1254,14 @@ export class AppComponent implements OnInit {
   }
 
   acceptMindmapPlacementMigration(): void {
-    this.store.acceptMindmapPlacementMigration();
+    void this.store.acceptMindmapPlacementMigration();
+  }
+
+  mindmapPlacementLegacyUnconverted(): boolean {
+    const project = this.store.project();
+    if (!project) return false;
+    if (this.mindmapPlacementMigrateOfferOpen() || this.mindmapPlacementMigrationReviewOpen()) return false;
+    return mindmapNeedsInteractivePlacementMigration(project, this.store.tasks());
   }
 
   revertMindmapPlacementMigration(): void {

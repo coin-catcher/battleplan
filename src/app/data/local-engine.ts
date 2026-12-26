@@ -598,6 +598,7 @@ export class LocalEngine {
     prompts?: BattleplanPromptValues;
     mindmap_theme?: import('../core/mindmap-theme').MindmapThemeId;
     mindmap_placement_version?: number;
+    mindmap_placement_pending_revert?: Project['mindmap_placement_pending_revert'] | null;
     cursor_use_plan_mode?: boolean;
   }): Promise<Project> {
     let project = await this.requireProject(projectId);
@@ -687,6 +688,9 @@ export class LocalEngine {
     }
     if (patch.mindmap_placement_version !== undefined) {
       project.mindmap_placement_version = patch.mindmap_placement_version;
+    }
+    if (patch.mindmap_placement_pending_revert !== undefined) {
+      project.mindmap_placement_pending_revert = patch.mindmap_placement_pending_revert ?? undefined;
     }
     if (patch.default_research_agent_id !== undefined) {
       const next = patch.default_research_agent_id.trim();

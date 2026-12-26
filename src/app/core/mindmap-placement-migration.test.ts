@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   captureMindmapPlacementLegacySnapshot,
   mindmapNeedsInteractivePlacementMigration,
+  mindmapPlacementPendingRevertSnapshot,
   mindmapPlacementRevertPatch,
   mindmapPlacementVersionOnlyPatch,
 } from './mindmap-placement-migration';
@@ -44,6 +45,14 @@ describe('mindmap placement migration', () => {
     const revert = mindmapPlacementRevertPatch(snapshot);
     expect(revert.project.mindmap_placement_version).toBe(3);
     expect(revert.tasks[0].map_x).toBeLessThan(500);
+  });
+
+  it('reads a pending revert snapshot from the project when ids match', () => {
+    const seed = mindmapBrowserSeedPayloadLegacy();
+    const snapshot = captureMindmapPlacementLegacySnapshot(seed.project, seed.tasks);
+    const withPending = { ...seed.project, mindmap_placement_pending_revert: snapshot };
+    expect(mindmapPlacementPendingRevertSnapshot(withPending)).toEqual(snapshot);
+    expect(mindmapPlacementPendingRevertSnapshot({ ...withPending, project_id: 'other' })).toBeNull();
   });
 
   it('does not require interactive migration when only placement version lags framed pins', () => {
