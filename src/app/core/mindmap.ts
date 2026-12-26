@@ -624,8 +624,8 @@ export function layoutMindmap(
   clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
   if (!options?.useFramedCoordinates) {
     applyMindmapCanvasFrame(nodes, minCanvasSpan);
+    clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
   }
-  clampMindmapTaskNodesInPlace(nodes, minCanvasSpan);
 
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const project = nodeById.get('project');

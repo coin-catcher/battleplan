@@ -1374,6 +1374,23 @@ export class BattleplanStore {
     return true;
   }
 
+  /** Bump placement version only when pins are framed and no full relayout is required. */
+  private async maybeBumpMindmapPlacementVersionOnly(projectId: string): Promise<void> {
+    const project = this.projects().find((item) => item.project_id === projectId);
+    if (!project) return;
+    const tasks = this.tasks().filter((task) => task.project_id === projectId);
+    const patch = computeMindmapPlacementPatch(project, tasks);
+    if (!patch || patch.tasks.length > 0) return;
+    const updated = await this.api.updateProject(projectId, {
+      map_x: patch.project.map_x,
+      map_y: patch.project.map_y,
+      mindmap_placement_version: patch.project.mindmap_placement_version,
+    });
+    this.projects.update((projects) => projects.map((item) => (
+      item.project_id === updated.project_id ? updated : item
+    )));
+  }
+
   async placeNode(id: string, x: number, y: number): Promise<void> {
     if (!this.commitMindmapPosition(id, x, y)) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) {
@@ -1390,6 +1407,7 @@ export class BattleplanStore {
           map_y: project.map_y,
         });
         this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
+        await this.maybeBumpMindmapPlacementVersionOnly(project.project_id);
         return;
       }
       const task = this.tasks().find((item) => item.task_id === id);
@@ -1399,10 +1417,7 @@ export class BattleplanStore {
         map_y: task.map_y,
       });
       this.replaceTask(updated);
-      const projectId = task.project_id;
-      if (projectOrTasksNeedMindmapRelayout(this.project() ?? { map_x: undefined, map_y: undefined }, this.tasks())) {
-        await this.ensureMindmapPlacementMigrated(projectId);
-      }
+      await this.maybeBumpMindmapPlacementVersionOnly(task.project_id);
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Could not save the node position.');
     }
