@@ -44,6 +44,7 @@ import { computeMindmapPlacementPatch, type MindmapPlacementPatch } from '../cor
 import {
   captureMindmapPlacementLegacySnapshot,
   mindmapNeedsInteractivePlacementMigration,
+  mindmapPlacementPendingRevertSnapshot,
   mindmapPlacementRevertPatch,
   mindmapPlacementVersionOnlyPatch,
   type MindmapPlacementLegacySnapshot,
@@ -962,10 +963,14 @@ export class BattleplanStore {
     if (offered && offered !== projectId) {
       this.mindmapPlacementMigrateOfferProjectId.set(null);
     }
-    if (this.mindmapPlacementMigrationReview()?.projectId === projectId) return false;
     const bundle = this.projectTasksForMindmap(projectId);
     if (!bundle) return false;
     const { project, tasks } = bundle;
+    const pending = mindmapPlacementPendingRevertSnapshot(project);
+    if (pending && !this.mindmapPlacementMigrationReview()) {
+      this.mindmapPlacementMigrationReview.set({ projectId, snapshot: pending });
+    }
+    if (this.mindmapPlacementMigrationReview()?.projectId === projectId) return false;
     const versionOnly = mindmapPlacementVersionOnlyPatch(project, tasks);
     if (versionOnly) {
       try {
@@ -991,6 +996,13 @@ export class BattleplanStore {
     this.mindmapPlacementMigrateOfferProjectId.set(null);
   }
 
+  reopenMindmapPlacementMigrateOffer(): void {
+    const projectId = this.projectId();
+    if (!projectId || this.mindmapPlacementMigrationReview()) return;
+    this.mindmapPlacementMigrateDismissed.delete(projectId);
+    void this.checkMindmapPlacementMigration(projectId);
+  }
+
   async confirmMindmapPlacementMigration(): Promise<void> {
     const projectId = this.mindmapPlacementMigrateOfferProjectId();
     if (!projectId) return;
@@ -1005,6 +1017,10 @@ export class BattleplanStore {
     const snapshot = captureMindmapPlacementLegacySnapshot(project, tasks);
     await this.run(async () => {
       await this.applyMindmapPlacementPatch(projectId, patch);
+      const updated = await this.api.updateProject(projectId, { mindmap_placement_pending_revert: snapshot });
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
     });
     if (!this.error()) {
       this.mindmapPlacementMigrateOfferProjectId.set(null);
@@ -1013,9 +1029,16 @@ export class BattleplanStore {
     }
   }
 
-  acceptMindmapPlacementMigration(): void {
+  async acceptMindmapPlacementMigration(): Promise<void> {
     const review = this.mindmapPlacementMigrationReview();
     if (!review) return;
+    await this.run(async () => {
+      const updated = await this.api.updateProject(review.projectId, { mindmap_placement_pending_revert: null });
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
+    });
+    if (this.error()) return;
     this.mindmapPlacementMigrationReview.set(null);
     this.mindmapPlacementMigrateDismissed.delete(review.projectId);
     this.notice.set('Mindmap layout saved. This project now uses only the new coordinate format.');
@@ -1027,6 +1050,10 @@ export class BattleplanStore {
     const revert = mindmapPlacementRevertPatch(review.snapshot);
     await this.run(async () => {
       await this.applyMindmapPlacementPatch(review.projectId, revert);
+      const updated = await this.api.updateProject(review.projectId, { mindmap_placement_pending_revert: null });
+      this.projects.update((projects) => projects.map((item) => (
+        item.project_id === updated.project_id ? updated : item
+      )));
     });
     if (!this.error()) {
       this.mindmapPlacementMigrationReview.set(null);
@@ -3313,6 +3340,7 @@ export class BattleplanStore {
     }
     this.syncDoingBackgroundWatches();
     this.syncGraphRecoveryAutoAdvance();
+    await this.checkMindmapPlacementMigration(projectId);
   }
 
   /** Reload tasks and orchestration run state after background agent sync (mindmap + watches). */
