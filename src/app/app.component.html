@@ -2138,6 +2138,37 @@
   </div>
 }
 
+@if (mindmapPlacementMigrateOfferOpen()) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal mindmap-placement-migrate-modal" role="dialog" aria-labelledby="mindmap-placement-offer-title">
+      <header class="panel-head">
+        <h2 id="mindmap-placement-offer-title">{{ mindmapPlacementMigrateOfferTitle }}</h2>
+        <p>{{ mindmapPlacementMigrateOfferBody }}</p>
+        <p class="task-meta-hint">Until you convert, node moves may not persist and the layout can reset when the map reloads.</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" (click)="dismissMindmapPlacementMigrateOffer()">Not now</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="confirmMindmapPlacementMigration()">Convert layout</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (mindmapPlacementMigrationReviewOpen()) {
+  <div class="modal-backdrop mindmap-placement-review-backdrop" role="presentation">
+    <section class="modal mindmap-placement-migrate-modal" role="dialog" aria-labelledby="mindmap-placement-review-title">
+      <header class="panel-head">
+        <h2 id="mindmap-placement-review-title">{{ mindmapPlacementMigrateReviewTitle }}</h2>
+        <p>{{ mindmapPlacementMigrateReviewBody }}</p>
+      </header>
+      <div class="modal-actions">
+        <button type="button" [disabled]="store.busy()" (click)="revertMindmapPlacementMigration()">Revert to legacy layout</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="acceptMindmapPlacementMigration()">Accept new layout</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (updatePrompt(); as update) {
   <div class="modal-backdrop" role="presentation">
     <section class="modal" role="dialog" aria-labelledby="update-title">
