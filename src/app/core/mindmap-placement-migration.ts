@@ -82,3 +82,11 @@ export const MINDMAP_PLACEMENT_MIGRATE_REVIEW_TITLE = 'Review converted mindmap 
 export const MINDMAP_PLACEMENT_MIGRATE_REVIEW_BODY =
   'Nodes now use the new world-coordinate format. Pan the mindmap behind this dialog to inspect positions. '
   + 'Accept to keep this layout, or Revert to restore the original legacy coordinates.';
+
+export function mindmapPlacementPendingRevertSnapshot(
+  project: Pick<Project, 'project_id' | 'mindmap_placement_pending_revert'> | null | undefined,
+): MindmapPlacementLegacySnapshot | null {
+  const snapshot = project?.mindmap_placement_pending_revert;
+  if (!snapshot || snapshot.project_id !== project?.project_id) return null;
+  return snapshot;
+}

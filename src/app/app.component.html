@@ -256,6 +256,11 @@
           <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
             {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
           </button>
+          @if (mindmapPlacementLegacyUnconverted()) {
+            <button type="button" class="ghost map-graph-recovery-action" (click)="store.reopenMindmapPlacementMigrateOffer()">
+              Convert mindmap coordinates…
+            </button>
+          }
         </p>
         <div #mapStage class="map-stage" aria-label="Project mindmap" (scroll)="onMapStageScroll()" (pointerdown)="onStagePointerDown($event)">
           <div class="map-scaler" [style.width.px]="map().width * zoom()" [style.height.px]="map().height * zoom()">
@@ -2155,7 +2160,7 @@
 }
 
 @if (mindmapPlacementMigrationReviewOpen()) {
-  <div class="modal-backdrop mindmap-placement-review-backdrop" role="presentation">
+  <div class="modal-backdrop graph-recovery-backdrop" role="presentation">
     <section class="modal mindmap-placement-migrate-modal" role="dialog" aria-labelledby="mindmap-placement-review-title">
       <header class="panel-head">
         <h2 id="mindmap-placement-review-title">{{ mindmapPlacementMigrateReviewTitle }}</h2>
