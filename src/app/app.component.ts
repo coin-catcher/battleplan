@@ -141,6 +141,12 @@ import {
 } from './core/brainstorm-session';
 import { TASK_GRAPHS_FORMAT_UPGRADE_BODY } from './core/task-graphs-migrate';
 import {
+  MINDMAP_PLACEMENT_MIGRATE_OFFER_BODY,
+  MINDMAP_PLACEMENT_MIGRATE_OFFER_TITLE,
+  MINDMAP_PLACEMENT_MIGRATE_REVIEW_BODY,
+  MINDMAP_PLACEMENT_MIGRATE_REVIEW_TITLE,
+} from './core/mindmap-placement-migration';
+import {
   PLAN_ARTIFACT_PATH_RE,
   resolveAgentInteractionPrompt,
   resolvePlanBuildEligibility,
@@ -170,6 +176,10 @@ export class AppComponent implements OnInit {
   readonly portability = inject(ProjectPortability);
   readonly desktop = isElectronApp();
   readonly taskGraphsFormatUpgradeBody = TASK_GRAPHS_FORMAT_UPGRADE_BODY;
+  readonly mindmapPlacementMigrateOfferTitle = MINDMAP_PLACEMENT_MIGRATE_OFFER_TITLE;
+  readonly mindmapPlacementMigrateOfferBody = MINDMAP_PLACEMENT_MIGRATE_OFFER_BODY;
+  readonly mindmapPlacementMigrateReviewTitle = MINDMAP_PLACEMENT_MIGRATE_REVIEW_TITLE;
+  readonly mindmapPlacementMigrateReviewBody = MINDMAP_PLACEMENT_MIGRATE_REVIEW_BODY;
   readonly themes = THEMES;
   readonly mindmapThemes = MINDMAP_THEMES;
   private readonly zone = inject(NgZone);
@@ -1222,6 +1232,32 @@ export class AppComponent implements OnInit {
 
   confirmTaskGraphsFormatUpgrade(): void {
     void this.store.confirmTaskGraphsFormatUpgrade();
+  }
+
+  mindmapPlacementMigrateOfferOpen(): boolean {
+    const id = this.store.mindmapPlacementMigrateOfferProjectId();
+    return Boolean(id && id === this.store.projectId());
+  }
+
+  mindmapPlacementMigrationReviewOpen(): boolean {
+    const review = this.store.mindmapPlacementMigrationReview();
+    return Boolean(review && review.projectId === this.store.projectId());
+  }
+
+  dismissMindmapPlacementMigrateOffer(): void {
+    this.store.dismissMindmapPlacementMigrateOffer();
+  }
+
+  confirmMindmapPlacementMigration(): void {
+    void this.store.confirmMindmapPlacementMigration();
+  }
+
+  acceptMindmapPlacementMigration(): void {
+    this.store.acceptMindmapPlacementMigration();
+  }
+
+  revertMindmapPlacementMigration(): void {
+    void this.store.revertMindmapPlacementMigration();
   }
 
   unsavedChoice(choice: 'no' | 'yes' | 'yes-always'): void {
