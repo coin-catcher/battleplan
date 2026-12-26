@@ -10,7 +10,7 @@
  * 6. `pointerup` — `BattleplanStore.commitMindmapPosition` (sync signal/IDB-shaped coords) then `placeNode` (persist).
  * 7. `placeTaskOnMindmapForTask` — clamp to canvas; `LocalEngine.updateTask` writes `map_x`/`map_y` to repository.
  * 8. `replaceTask` — tasks signal update → `map` recomputes with framed layout (no drag pins).
- * 9. `ensureMindmapPlacementMigrated` — when legacy pile / sentinel / collision, batch-framed coords to storage.
+ * 9. `checkMindmapPlacementMigration` — legacy projects get a one-time user-confirmed conversion (accept / revert).
  */
 import type { Project, ProjectTask } from './models';
 import {
