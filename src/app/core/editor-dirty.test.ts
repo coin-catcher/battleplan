@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { applyTaskBriefDefaults } from './task-lifecycle';
 import { agentCreateEditorDirty, agentEditorDirty, projectEditorDirty, taskEditorDirty } from './editor-dirty';
-import { mergeTaskBriefWithDefaults } from './task-brief';
+import { mergeTaskBriefWithDefaults, taskEditorBriefBaseline, taskEditorRepoPathBaseline } from './task-brief';
 import { defaultOptionValues } from './agent-types';
 import { emptyTaskBrief } from './task-brief';
+import { taskEditorKindFromTask } from './task-editor-kind';
 import type { Project, ProjectAgent, ProjectTask } from './models';
 
 const baseProject = (): Project => ({
@@ -82,17 +83,21 @@ describe('projectEditorDirty', () => {
 describe('taskEditorDirty', () => {
   const brief = () => ({ ...emptyTaskBrief(), context: 'Rules' });
 
+  const boundTaskForm = (task: ProjectTask, project: Project) => ({
+    title: task.title,
+    brief: taskEditorBriefBaseline(task, project),
+    initial_prompt: task.initial_prompt ?? '',
+    output_type: task.output_type,
+    editor_kind: taskEditorKindFromTask(task),
+    dependencies: [...task.dependencies],
+    sibling_dependencies: [...(task.sibling_dependencies ?? [])],
+    repo_path: taskEditorRepoPathBaseline(task),
+  });
+
   it('detects brief, initial prompt, and dependency changes', () => {
+    const project = baseProject();
     const task = { ...baseTask(), brief: brief() };
-    expect(taskEditorDirty({
-      title: 'Task',
-      brief: brief(),
-      initial_prompt: 'Go',
-      output_type: 'code',
-      editor_kind: 'code',
-      dependencies: ['t0'],
-      sibling_dependencies: [],
-    }, task)).toBe(false);
+    expect(taskEditorDirty(boundTaskForm(task, project), task, project)).toBe(false);
     expect(taskEditorDirty({
       title: 'Task',
       brief: { ...brief(), context: 'Updated' },
@@ -101,7 +106,7 @@ describe('taskEditorDirty', () => {
       editor_kind: 'code',
       dependencies: ['t0'],
       sibling_dependencies: [],
-    }, task)).toBe(true);
+    }, task, baseProject())).toBe(true);
     expect(taskEditorDirty({
       title: 'Task',
       brief: brief(),
@@ -110,7 +115,7 @@ describe('taskEditorDirty', () => {
       editor_kind: 'code',
       dependencies: ['t0'],
       sibling_dependencies: [],
-    }, task)).toBe(true);
+    }, task, baseProject())).toBe(true);
     expect(taskEditorDirty({
       title: 'Task',
       brief: brief(),
@@ -119,7 +124,13 @@ describe('taskEditorDirty', () => {
       editor_kind: 'code',
       dependencies: [],
       sibling_dependencies: [],
-    }, task)).toBe(true);
+    }, task, baseProject())).toBe(true);
+  });
+
+  it('is not dirty when stored brief is empty but the bound editor brief is merged', () => {
+    const project = baseProject();
+    const task = { ...baseTask(), brief: undefined, dependencies: [] };
+    expect(taskEditorDirty(boundTaskForm(task, project), task, project)).toBe(false);
   });
 
   it('is clean when editor brief matches persisted brief after bind merge', () => {
@@ -142,7 +153,7 @@ describe('taskEditorDirty', () => {
       editor_kind: 'code',
       dependencies: [...saved.dependencies],
       sibling_dependencies: [...(saved.sibling_dependencies ?? [])],
-    }, saved)).toBe(false);
+    }, saved, baseProject())).toBe(false);
   });
 
   it('detects workflow kind changes when output_type stays research', () => {
@@ -155,7 +166,7 @@ describe('taskEditorDirty', () => {
       editor_kind: 'brainstorming',
       dependencies: [],
       sibling_dependencies: [],
-    }, task)).toBe(true);
+    }, task, baseProject())).toBe(true);
   });
 
   it('detects research to code kind changes', () => {
@@ -168,20 +179,14 @@ describe('taskEditorDirty', () => {
       editor_kind: 'code',
       dependencies: [],
       sibling_dependencies: [],
-    }, task)).toBe(true);
+    }, task, baseProject())).toBe(true);
   });
 
   it('ignores initial prompt after the agent has started', () => {
+    const project = baseProject();
     const task = { ...baseTask(), brief: brief(), cursor_agent_id: 'agent-1' };
-    expect(taskEditorDirty({
-      title: 'Task',
-      brief: brief(),
-      initial_prompt: 'Changed',
-      output_type: 'code',
-      editor_kind: 'code',
-      dependencies: ['t0'],
-      sibling_dependencies: [],
-    }, task)).toBe(false);
+    const form = { ...boundTaskForm(task, project), initial_prompt: 'Changed' };
+    expect(taskEditorDirty(form, task, project)).toBe(false);
   });
 });
 

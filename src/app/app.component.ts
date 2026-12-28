@@ -98,6 +98,7 @@ import {
   buildDefaultTaskBrief,
   emptyTaskBrief,
   mergeTaskBriefWithDefaults,
+  taskEditorRepoPathBaseline,
   TASK_BRIEF_FIELDS,
   type TaskBrief,
 } from './core/task-brief';
@@ -994,6 +995,7 @@ export class AppComponent implements OnInit {
         research_agent_id: this.taskResearchAgentId,
         code_agent_id: this.taskCodeAgentId,
         repo_path: this.taskRepoPath,
+        execute_config: this.taskExecuteConfigPatch(),
       },
       project,
       this.store.selectedTask(),
@@ -1162,7 +1164,7 @@ export class AppComponent implements OnInit {
     this.taskInitialPrompt = taskInitialPrompt(task);
     this.outputType = task.output_type;
     this.taskEditorKind = taskEditorKindFromTask(task);
-    this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
+    this.taskRepoPath = taskEditorRepoPathBaseline(task);
     this.taskExecuteMode = task.execute_config?.mode ?? 'script';
     this.taskExecuteScript = task.execute_config?.script ?? '';
     this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
@@ -1224,7 +1226,15 @@ export class AppComponent implements OnInit {
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChangesWithFeedback()) await navigate();
+      if (await this.persistEditorChangesWithFeedback()) {
+        if (this.editorIsDirty()) {
+          const updated = this.store.selectedTask();
+          if (updated && this.store.selection().kind === 'task') {
+            this.bindTaskEditorFromTask(updated);
+          }
+        }
+        if (!this.editorIsDirty()) await navigate();
+      }
       return;
     }
     this.pendingNavigation = navigate;
@@ -1287,6 +1297,16 @@ export class AppComponent implements OnInit {
     }
     const saved = await this.persistEditorChangesWithFeedback();
     if (!saved) {
+      return;
+    }
+    if (this.editorIsDirty()) {
+      const updated = this.store.selectedTask();
+      if (updated && this.store.selection().kind === 'task') {
+        this.bindTaskEditorFromTask(updated);
+      }
+    }
+    if (this.editorIsDirty()) {
+      this.store.notice.set('Save succeeded but the editor still has unsynced fields; use No to discard and leave, or fix save errors.');
       return;
     }
     this.pendingNavigation = null;
