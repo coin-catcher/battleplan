@@ -3,7 +3,14 @@ import { displayReleasePostMergePrompt, normalizeReleasePostMergePromptForSave }
 import { currentWorkingBranchProject, sourceBranch, targetBranch } from './git-branch-policy';
 import { defaultOptionValues, getAgentTypeDefinition, mergeAgentOptions } from './agent-types';
 import type { AgentKind, AgentOptionValue, AgentType, OutputType, Project, ProjectAgent, ProjectTask } from './models';
-import { TASK_BRIEF_FIELDS, type TaskBrief } from './task-brief';
+import {
+  normalizeTaskRepoPath,
+  taskBriefsEqual,
+  taskEditorBriefBaseline,
+  taskEditorRepoPathBaseline,
+  type TaskBrief,
+} from './task-brief';
+import type { ExecuteTaskConfig } from './n8n-workflow';
 import { taskInitialPrompt } from './task-fields';
 import { taskEditorKindFromTask, type TaskEditorKind } from './task-editor-kind';
 
@@ -35,15 +42,29 @@ export interface TaskEditorForm {
   research_agent_id?: string;
   code_agent_id?: string;
   repo_path?: string;
+  execute_config?: ExecuteTaskConfig;
 }
 
-function taskBriefDirty(form: TaskBrief, task: ProjectTask | null): boolean {
+function taskExecuteConfigDirty(
+  form: ExecuteTaskConfig | undefined,
+  task: ProjectTask | null,
+  editorKind: TaskEditorKind,
+): boolean {
+  if (editorKind !== 'execute' || !task) return false;
+  const left = form ?? { mode: 'script' as const };
+  const right = task.execute_config ?? { mode: 'script' as const };
+  return left.mode !== right.mode
+    || (left.script ?? '') !== (right.script ?? '')
+    || (left.workflow_id ?? '') !== (right.workflow_id ?? '');
+}
+
+function taskBriefDirty(
+  form: TaskBrief,
+  task: ProjectTask | null,
+  project: Project | null | undefined,
+): boolean {
   if (!task) return false;
-  for (const field of TASK_BRIEF_FIELDS) {
-    const saved = task.brief?.[field]?.trim() ?? '';
-    if (form[field].trim() !== saved) return true;
-  }
-  return false;
+  return !taskBriefsEqual(form, taskEditorBriefBaseline(task, project));
 }
 
 export interface AgentEditorForm {
@@ -98,7 +119,11 @@ export function projectEditorDirty(form: ProjectEditorForm, project: Project | n
     || initialDirty;
 }
 
-export function taskEditorDirty(form: TaskEditorForm, task: ProjectTask | null): boolean {
+export function taskEditorDirty(
+  form: TaskEditorForm,
+  task: ProjectTask | null,
+  project?: Project | null,
+): boolean {
   if (!task) return false;
   const deps = [...form.dependencies].sort();
   const saved = [...task.dependencies].sort();
@@ -107,14 +132,16 @@ export function taskEditorDirty(form: TaskEditorForm, task: ProjectTask | null):
   const initialDirty = !task.cursor_agent_id
     && form.initial_prompt.trim() !== taskInitialPrompt(task);
   const savedKind = taskEditorKindFromTask(task);
-  return form.title !== task.title
-    || taskBriefDirty(form.brief, task)
+  const repoDirty = normalizeTaskRepoPath(form.repo_path ?? taskEditorRepoPathBaseline(task))
+    !== normalizeTaskRepoPath(taskEditorRepoPathBaseline(task));
+  return form.title.trim() !== task.title.trim()
+    || taskBriefDirty(form.brief, task, project)
     || form.editor_kind !== savedKind
-    || form.output_type !== task.output_type
     || initialDirty
     || (form.research_agent_id ?? '') !== (task.research_agent_id ?? '')
     || (form.code_agent_id ?? '') !== (task.code_agent_id ?? '')
-    || (form.repo_path ?? '').trim() !== (task.repo_path ?? '').trim()
+    || repoDirty
+    || taskExecuteConfigDirty(form.execute_config, task, form.editor_kind)
     || deps.length !== saved.length
     || deps.some((id, index) => id !== saved[index])
     || siblings.length !== savedSiblings.length
@@ -174,7 +201,7 @@ export function editorPanelDirty(
     return projectEditorDirty(projectForm, project);
   }
   if (kind === 'task' && task) {
-    return taskEditorDirty(taskForm, task);
+    return taskEditorDirty(taskForm, task, project);
   }
   if (kind === 'agent-create' && agentForm && agentCreateRole) {
     return agentCreateEditorDirty(agentForm, agentCreateRole);

@@ -1,7 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { upsertProjectTaskInList } from './task-store-list';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
 import { ProjectService } from './project.service';
+import { MindmapPlacementService } from './mindmap-placement.service';
 import type {
   AgentKind,
   AgentOptionValue,
@@ -54,7 +56,6 @@ import {
   layoutMindmapOptionsForProject,
   MINDMAP_PLACEMENT_VERSION,
   resolvePersistedMindmapPin,
-  placeTaskOnMindmapForTask,
   positionConnectedNode,
   type CardinalDirection,
 } from '../core/mindmap';
@@ -191,6 +192,7 @@ export class BattleplanStore {
   private readonly preferences = inject(AppPreferences);
   private readonly agentComms = inject(AgentCommunicationsService);
   readonly projectService = inject(ProjectService);
+  private readonly mindmapPlacement = inject(MindmapPlacementService);
 
   constructor() {
     this.agentComms.attachBridge({
@@ -216,7 +218,10 @@ export class BattleplanStore {
         }
       },
       onProjectConversation: (page) => this.applyConversation(page),
-      onSubprojectTaskBundle: (taskId, page, task) => this.cacheSubprojectTaskChat(taskId, page, task),
+      onSubprojectTaskBundle: (taskId, page, task) => {
+        this.upsertTask(task);
+        this.cacheSubprojectTaskChat(taskId, page, task);
+      },
       reloadProjects: () => this.reloadProjects(),
       refreshOutput: (task) => this.refreshOutput(task),
     });
@@ -789,7 +794,7 @@ export class BattleplanStore {
 
   restoreWorkspace(projectId: string, snapshot: ProjectTabSnapshot): void {
     this.selection.set(snapshot.selection);
-    this.tasks.set(snapshot.tasks);
+    this.applyTasksList(snapshot.tasks);
     this.messages.set(snapshot.messages);
     this.artifacts.set(snapshot.artifacts);
     this.agents.set(snapshot.agents ?? []);
@@ -866,7 +871,7 @@ export class BattleplanStore {
     if (remaining.length === 0) {
       this.projectId.set(null);
       await this.preferences.setCurrentProjectId(null);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.messages.set([]);
       this.artifacts.set([]);
       this.agents.set([]);
@@ -1374,7 +1379,7 @@ export class BattleplanStore {
       projectId = project.project_id;
       this.projects.update((projects) => [project, ...projects.filter((item) => item.project_id !== project.project_id)]);
       this.projectId.set(project.project_id);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.codeOutputs.set({});
       this.researchOutputs.set({});
       this.artifacts.set([]);
@@ -1462,7 +1467,7 @@ export class BattleplanStore {
       const next = this.projects()[0];
       this.projectId.set(next?.project_id ?? null);
       await this.preferences.setCurrentProjectId(next?.project_id ?? null);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.messages.set([]);
       this.artifacts.set([]);
       this.agents.set([]);
@@ -1488,7 +1493,7 @@ export class BattleplanStore {
     }
     const task = this.tasks().find((item) => item.task_id === id);
     if (!task) return false;
-    const placed = placeTaskOnMindmapForTask(x, y, task);
+    const placed = this.mindmapPlacement.clampTaskCenter(x, y, task);
     this.replaceTask({ ...task, map_x: placed.x, map_y: placed.y });
     return true;
   }
@@ -1521,20 +1526,18 @@ export class BattleplanStore {
       if (id === 'project') {
         const project = this.project();
         if (!project) return;
-        const updated = await this.api.updateProject(project.project_id, {
-          map_x: project.map_x,
-          map_y: project.map_y,
-        });
+        const updated = await this.mindmapPlacement.persistProjectPin(
+          project,
+          project.map_x ?? 0,
+          project.map_y ?? 0,
+        );
         this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
         await this.maybeBumpMindmapPlacementVersionOnly(project.project_id);
         return;
       }
       const task = this.tasks().find((item) => item.task_id === id);
       if (!task) return;
-      const updated = await this.api.updateTask(task.project_id, task.task_id, {
-        map_x: task.map_x,
-        map_y: task.map_y,
-      });
+      const updated = await this.mindmapPlacement.persistTaskPin(task.project_id, task, task.map_x ?? 0, task.map_y ?? 0);
       this.replaceTask(updated);
       await this.maybeBumpMindmapPlacementVersionOnly(task.project_id);
     } catch (error) {
@@ -2439,8 +2442,15 @@ export class BattleplanStore {
       if (this.canShowGraphGapAudit(updated)) {
         this.refreshGraphGapAuditSelection();
       }
-      this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
-      this.notice.set('Task saved.');
+      try {
+        this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Could not refresh task messages.';
+        this.notice.set(`Task saved, but conversation refresh failed: ${detail}`);
+      }
+      if (!this.notice()) {
+        this.notice.set('Task saved.');
+      }
     });
   }
 
@@ -2823,7 +2833,7 @@ export class BattleplanStore {
     }
     if (reordered === 'missing') return;
     await this.run(async () => {
-      this.tasks.set(await this.api.reorderTasks(projectId, reordered));
+      this.applyTasksList(await this.api.reorderTasks(projectId, reordered));
     });
   }
 
@@ -3323,7 +3333,7 @@ export class BattleplanStore {
     const projectId = this.projectId();
     if (!projectId) return;
     const tasks = await this.api.listTasks(projectId);
-    this.tasks.set(tasks);
+    this.applyTasksList(tasks);
     const code: Record<string, TaskCodeOutput | null> = {};
     const research: Record<string, TaskResearchOutput | null> = {};
     await Promise.all(tasks.map(async (task) => {
@@ -3340,7 +3350,6 @@ export class BattleplanStore {
     }
     this.syncDoingBackgroundWatches();
     this.syncGraphRecoveryAutoAdvance();
-    await this.checkMindmapPlacementMigration(projectId);
   }
 
   /** Reload tasks and orchestration run state after background agent sync (mindmap + watches). */
@@ -3351,7 +3360,7 @@ export class BattleplanStore {
     try {
       const tasks = await this.api.listTasks(projectId);
       if (generation !== this.orchestrationRefreshGeneration) return;
-      this.tasks.set(tasks);
+      this.applyTasksList(tasks);
       const fresh = (await this.api.listProjects()).find((item) => item.project_id === projectId);
       if (generation !== this.orchestrationRefreshGeneration) return;
       if (fresh) {
@@ -3385,14 +3394,37 @@ export class BattleplanStore {
 
   private async reloadTask(taskId: string): Promise<void> {
     const result = await this.api.listTaskMessages(taskId);
-    this.replaceTask(result.task);
+    this.upsertTask(result.task);
   }
 
+  /**
+   * Single write path for persisted task rows in UI state. Updates `tasks()`, syncs chat cache,
+   * and refreshes agent session watches so mindmap and task panels observe the same row.
+   */
+  private upsertTask(task: ProjectTask): void {
+    this.tasks.update((tasks) => upsertProjectTaskInList(tasks, task));
+    this.syncCachedTaskRow(task);
+    this.syncDoingBackgroundWatches();
+  }
+
+  /** @deprecated Use upsertTask — kept as alias for existing call sites. */
   private replaceTask(task: ProjectTask): void {
-    this.tasks.update((tasks) => {
-      const exists = tasks.some((item) => item.task_id === task.task_id);
-      const next = exists ? tasks.map((item) => item.task_id === task.task_id ? task : item) : [...tasks, task];
-      return next.sort((left, right) => left.order - right.order);
+    this.upsertTask(task);
+  }
+
+  /** Replace the full task list after engine load (reload, reorder, tab restore). */
+  private applyTasksList(tasks: ProjectTask[]): void {
+    this.tasks.set(tasks);
+    for (const task of tasks) this.syncCachedTaskRow(task);
+    this.syncDoingBackgroundWatches();
+  }
+
+  private syncCachedTaskRow(task: ProjectTask): void {
+    const cached = this.taskChatCache.get(task.task_id);
+    if (!cached) return;
+    this.taskChatCache.set(task.task_id, {
+      ...cached,
+      task: cloneProjectTask(task),
     });
   }
 

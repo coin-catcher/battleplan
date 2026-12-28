@@ -5,6 +5,7 @@ import {
   TASK_HEIGHT,
   TASK_WIDTH,
 } from './mindmap';
+import { isFramedWorldMapPin } from './mindmap-pin-coords';
 import { mindmapCanvasCenter } from './project-ui-state';
 import type { Project, ProjectTask } from './models';
 
@@ -137,6 +138,14 @@ export function withRecoveryMapPositions(
     if (!revealed.has(task.task_id)) return task;
 
     const stored = resolvePersistedMindmapPin(task.map_x, task.map_y);
+    if (stored && isFramedWorldMapPin(task.map_x, task.map_y)) {
+      const centered = placeTaskOnMindmapForTask(stored.x, stored.y, task);
+      const rect = taskRect({ ...task, map_x: centered.x, map_y: centered.y });
+      if (!placed.some((other) => overlaps(rect, other))) {
+        placed.push(rect);
+        return { ...task, map_x: centered.x, map_y: centered.y };
+      }
+    }
     if (stored) {
       const centered = placeTaskOnMindmapForTask(stored.x, stored.y, task);
       const pinned = centered.x === task.map_x && centered.y === task.map_y ? task : {

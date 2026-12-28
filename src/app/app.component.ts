@@ -62,9 +62,7 @@ import {
   cardinalAnchor,
   CONNECT_ARROW_LENGTH_PX,
   layoutMindmap,
-  layoutMindmapOptionsForProject,
   mindmapEdgeSvgAttributes,
-  resolvePersistedMindmapPin,
   mindmapNodesInWorldRect,
   normalizeWorldRect,
   offsetFromCardinal,
@@ -81,7 +79,7 @@ import {
 import { graphEdgesForMindmap } from './core/task-ready';
 import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
-import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
+import { MindmapPlacementService } from './state/mindmap-placement.service';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
 import {
   clampMindmapZoom,
@@ -98,6 +96,7 @@ import {
   buildDefaultTaskBrief,
   emptyTaskBrief,
   mergeTaskBriefWithDefaults,
+  taskEditorRepoPathBaseline,
   TASK_BRIEF_FIELDS,
   type TaskBrief,
 } from './core/task-brief';
@@ -171,6 +170,7 @@ import { ExternalLinksClickDirective } from './core/external-link-click.directiv
 })
 export class AppComponent implements OnInit {
   readonly store = inject(BattleplanStore);
+  private readonly mindmapPlacement = inject(MindmapPlacementService);
   private readonly agentConnections = inject(AgentConnectionService);
   readonly cursorKey = inject(CursorKey);
   readonly preferences = inject(AppPreferences);
@@ -244,19 +244,13 @@ export class AppComponent implements OnInit {
       : null;
     let tasks = this.store.tasks()
       .filter((task) => !revealed || revealed.has(task.task_id))
-      .map((task) => {
-        const pin = pins[task.task_id];
-        return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
-      });
+      .map((task) => this.mindmapPlacement.taskWithDragPin(task, pins[task.task_id]));
     const draggingMindmap = Boolean(this.mapDraggingNodeId()) || Object.keys(pins).length > 0;
     if (project && revealed && !draggingMindmap) {
       tasks = withRecoveryMapPositions(project, tasks, revealed);
     }
-    const projectDrag = pins['project'];
-    const projectPin = projectDrag
-      ?? (project ? resolvePersistedMindmapPin(project.map_x, project.map_y) : undefined);
-    const layoutOptions = layoutMindmapOptionsForProject(project, tasks);
-    const useFramedCoordinates = shouldApplyFramedMindmapLayout(project, tasks, layoutOptions, draggingMindmap);
+    const projectPin = this.mindmapPlacement.projectPin(project, pins['project']);
+    const { useFramedCoordinates } = this.mindmapPlacement.layoutOptions(project, tasks, draggingMindmap);
     return layoutMindmap(
       project?.title ?? 'Project',
       tasks,
@@ -336,6 +330,8 @@ export class AppComponent implements OnInit {
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
   readonly ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE = ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE;
   private taskLinkSyncKey = '';
+  /** Tracks store task row revisions so the editor re-binds when `tasks()` updates. */
+  private taskPanelStoreSyncKey = '';
 
   readonly kanbanScopeOptions = computed(() => listKanbanScopeOptions(this.store.tasks()));
 
@@ -639,19 +635,31 @@ export class AppComponent implements OnInit {
     effect(() => {
       const selection = this.store.selection();
       const task = this.store.selectedTask();
-      if (selection.kind !== 'task' || !task) {
+      const onTaskPanel = selection.kind === 'task'
+        || selection.kind === 'subproject'
+        || selection.kind === 'code'
+        || selection.kind === 'research';
+      if (!onTaskPanel || !task) {
         this.boundTaskFormId = '';
+        this.taskPanelStoreSyncKey = '';
         return;
       }
-      const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+      const storeSyncKey = `${task.task_id}:${task.updated_at}:${task.status}`;
       if (this.boundTaskFormId === task.task_id) {
-        if (this.taskLinkSyncKey === linkSyncKey) return;
-        this.taskLinkSyncKey = linkSyncKey;
-        this.dependencies = [...task.dependencies];
-        this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+        if (this.taskPanelStoreSyncKey !== storeSyncKey) {
+          this.taskPanelStoreSyncKey = storeSyncKey;
+          this.bindTaskEditorFromTask(task);
+        }
+        const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+        if (this.taskLinkSyncKey !== linkSyncKey) {
+          this.taskLinkSyncKey = linkSyncKey;
+          this.dependencies = [...task.dependencies];
+          this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+        }
         return;
       }
-      this.bindTaskEditorFromTask(task, { resetPageTab: true });
+      this.taskPanelStoreSyncKey = storeSyncKey;
+      this.bindTaskEditorFromTask(task, { resetPageTab: selection.kind === 'task' });
     });
 
     effect(() => {
@@ -994,6 +1002,7 @@ export class AppComponent implements OnInit {
         research_agent_id: this.taskResearchAgentId,
         code_agent_id: this.taskCodeAgentId,
         repo_path: this.taskRepoPath,
+        execute_config: this.taskExecuteConfigPatch(),
       },
       project,
       this.store.selectedTask(),
@@ -1162,7 +1171,7 @@ export class AppComponent implements OnInit {
     this.taskInitialPrompt = taskInitialPrompt(task);
     this.outputType = task.output_type;
     this.taskEditorKind = taskEditorKindFromTask(task);
-    this.taskRepoPath = task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
+    this.taskRepoPath = taskEditorRepoPathBaseline(task);
     this.taskExecuteMode = task.execute_config?.mode ?? 'script';
     this.taskExecuteScript = task.execute_config?.script ?? '';
     this.taskExecuteWorkflowId = task.execute_config?.workflow_id ?? '';
@@ -1224,7 +1233,15 @@ export class AppComponent implements OnInit {
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChangesWithFeedback()) await navigate();
+      if (await this.persistEditorChangesWithFeedback()) {
+        if (this.editorIsDirty()) {
+          const updated = this.store.selectedTask();
+          if (updated && this.store.selection().kind === 'task') {
+            this.bindTaskEditorFromTask(updated);
+          }
+        }
+        if (!this.editorIsDirty()) await navigate();
+      }
       return;
     }
     this.pendingNavigation = navigate;
@@ -1287,6 +1304,16 @@ export class AppComponent implements OnInit {
     }
     const saved = await this.persistEditorChangesWithFeedback();
     if (!saved) {
+      return;
+    }
+    if (this.editorIsDirty()) {
+      const updated = this.store.selectedTask();
+      if (updated && this.store.selection().kind === 'task') {
+        this.bindTaskEditorFromTask(updated);
+      }
+    }
+    if (this.editorIsDirty()) {
+      this.store.notice.set('Save succeeded but the editor still has unsynced fields; use No to discard and leave, or fix save errors.');
       return;
     }
     this.pendingNavigation = null;
