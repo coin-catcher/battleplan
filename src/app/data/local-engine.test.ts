@@ -386,6 +386,33 @@ describe('LocalEngine', () => {
     expect(page.messages.some((message) => message.role === 'assistant' && message.content.includes('battleplan summary'))).toBe(true);
   });
 
+  it('flushes task_graphs.json when task map coordinates are updated', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');
+    let written: import('../core/task-graphs-document').TaskGraphsDocument | null = null;
+  const projectId = 'p1';
+    repo.writeTaskGraphsDocument = async (pid, doc) => {
+      if (pid === projectId) written = doc;
+    };
+    repo.readTaskGraphsDocument = async () => null;
+    await repo.saveProject({
+      project_id: projectId,
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      cursor_chat_link: 'https://cursor.com/agents/agent-1',
+      task_graphs_format_version: 2,
+      created_at: '2026-10-02T00:00:00.000Z',
+      updated_at: '2026-10-02T00:00:00.000Z',
+    });
+    const task = await engine.createTask(projectId, { title: 'Node', map_x: 6400, map_y: 6400 });
+    written = null;
+    await engine.updateTask(projectId, task.task_id, { map_x: 6550, map_y: 6650 });
+    expect(written).toBeTruthy();
+    const node = written!.nodes.find((row) => row.task_id === task.task_id);
+    expect(node?.map_x).toBe(6550);
+    expect(node?.map_y).toBe(6650);
+  });
+
   it('persists map coordinates when creating a task', async () => {
     const repo = new MemoryRepository();
     const engine = new LocalEngine(repo, cursor(), () => '2026-10-02T00:00:00.000Z', () => 'id-1');

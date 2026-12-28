@@ -16,6 +16,7 @@ import {
   storedProjectWorkingBranchRaw,
 } from './git-branch-policy';
 import type { BattleplanPromptValues } from './battleplan-prompt-config';
+import { mergeTaskMapPinFromTaskGraphsOverlay } from './mindmap-pin-coords';
 import { buildTaskGraphsPromptsBlock, applyTaskGraphsPromptsToProject } from './battleplan-prompt-config';
 import { battleplanProjectTaskGraphsPath } from './battleplan-storage';
 
@@ -237,8 +238,15 @@ export function hydrateProjectFromTaskGraphs(project: Project, doc: TaskGraphsDo
   };
 }
 
-export function applyTaskGraphsNodeOverlay(task: ProjectTask, node: TaskGraphsNodeRecord | undefined): ProjectTask {
+export function applyTaskGraphsNodeOverlay(
+  task: ProjectTask,
+  node: TaskGraphsNodeRecord | undefined,
+  project?: Pick<import('./models').Project, 'mindmap_placement_version'>,
+): ProjectTask {
   if (!node || node.task_id !== task.task_id) return task;
+  const mapPin = project
+    ? mergeTaskMapPinFromTaskGraphsOverlay(task, node, project)
+    : { map_x: node.map_x ?? task.map_x, map_y: node.map_y ?? task.map_y };
   // Workflow status lives on the task document (state machine / agent runs). Nodes in
   // task_graphs.json are updated on save but must not downgrade live status on read.
   const next: ProjectTask = {
@@ -249,8 +257,8 @@ export function applyTaskGraphsNodeOverlay(task: ProjectTask, node: TaskGraphsNo
     node_kind: node.node_kind,
     lifecycle_phase: node.lifecycle_phase,
     graph_id: node.graph_id,
-    map_x: node.map_x,
-    map_y: node.map_y,
+    map_x: mapPin.map_x,
+    map_y: mapPin.map_y,
     dependencies: [...node.dependencies],
     sibling_dependencies: node.sibling_dependencies ? [...node.sibling_dependencies] : undefined,
     discovery_task_slug: node.discovery_task_slug,
@@ -278,7 +286,7 @@ export function applyTaskGraphsDocument(
   const docForApply = mergedGit !== doc.git ? { ...doc, git: mergedGit } : doc;
   const hydratedProject = hydrateProjectFromTaskGraphs(project, docForApply);
   const nodeById = new Map(doc.nodes.map((node) => [node.task_id, node]));
-  const nextTasks = tasks.map((task) => applyTaskGraphsNodeOverlay(task, nodeById.get(task.task_id)));
+  const nextTasks = tasks.map((task) => applyTaskGraphsNodeOverlay(task, nodeById.get(task.task_id), hydratedProject));
   return {
     project: hydratedProject,
     tasks: applyGraphEdgesToLegacyFields(nextTasks, doc.task_graph_edges),
