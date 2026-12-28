@@ -70,4 +70,5 @@ Battleplan uses **backend run status as source of truth**, not chat length alone
 
 - Opening a task uses local/cache transcript first, then background `syncAgent` import.
 - While `chatAgentSyncing` is true, Send is disabled and a spinner appears beside the button.
-- `coalesceCachedTaskStatus` keeps DOING on the mindmap when a background poll is active so REVIEW/DONE is not flashed prematurely from stale cache.
+- `coalesceCachedTaskStatus` merges chat cache with the live `tasks()` row using monotonic workflow status (DONE is not downgraded to TODO). While a background poll is active it keeps DOING over stale terminal cache rows until the run completes.
+- `BattleplanStore.upsertTask` / `applyTasksList` are the only write paths into the `tasks` signal after persistence. UI reads `store.tasks()` and `store.selectedTask()` (Angular signals); `AppComponent` effects re-bind the task editor when `updated_at` or `status` changes. Background agent polls call `onTaskConversation` → `upsertTask` so mindmap and task panel stay aligned.

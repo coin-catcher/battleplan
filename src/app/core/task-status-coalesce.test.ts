@@ -33,10 +33,18 @@ describe('task-status-coalesce', () => {
     expect(merged.latest_run_id).toBe('r1');
   });
 
-  it('uses cached status when background poll is not active', () => {
+  it('prefers farther-along workflow status when poll is inactive', () => {
     const live = task({ status: 'DOING', cursor_agent_id: 'a1' });
     const cached = task({ status: 'DONE' });
     expect(coalesceCachedTaskStatus(live, cached, false).status).toBe('DONE');
+  });
+
+  it('does not let stale cache TODO replace live DONE on task open', () => {
+    const live = task({ status: 'DONE', latest_run_id: 'r-done' });
+    const cached = task({ status: 'TODO' });
+    const merged = coalesceCachedTaskStatus(live, cached, false);
+    expect(merged.status).toBe('DONE');
+    expect(merged.latest_run_id).toBe('r-done');
   });
 
   it('detects unanswered workflow reply on latest run', () => {
