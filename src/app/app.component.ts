@@ -329,6 +329,8 @@ export class AppComponent implements OnInit {
   readonly taskEdgeKindLabel = taskEdgeKindLabel;
   readonly ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE = ACCIDENTAL_DEPENDENCY_CYCLE_MESSAGE;
   private taskLinkSyncKey = '';
+  /** Tracks store task row revisions so the editor re-binds when `tasks()` updates. */
+  private taskPanelStoreSyncKey = '';
 
   readonly kanbanScopeOptions = computed(() => listKanbanScopeOptions(this.store.tasks()));
 
@@ -632,19 +634,31 @@ export class AppComponent implements OnInit {
     effect(() => {
       const selection = this.store.selection();
       const task = this.store.selectedTask();
-      if (selection.kind !== 'task' || !task) {
+      const onTaskPanel = selection.kind === 'task'
+        || selection.kind === 'subproject'
+        || selection.kind === 'code'
+        || selection.kind === 'research';
+      if (!onTaskPanel || !task) {
         this.boundTaskFormId = '';
+        this.taskPanelStoreSyncKey = '';
         return;
       }
-      const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+      const storeSyncKey = `${task.task_id}:${task.updated_at}:${task.status}`;
       if (this.boundTaskFormId === task.task_id) {
-        if (this.taskLinkSyncKey === linkSyncKey) return;
-        this.taskLinkSyncKey = linkSyncKey;
-        this.dependencies = [...task.dependencies];
-        this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+        if (this.taskPanelStoreSyncKey !== storeSyncKey) {
+          this.taskPanelStoreSyncKey = storeSyncKey;
+          this.bindTaskEditorFromTask(task);
+        }
+        const linkSyncKey = `${task.dependencies.join('|')}|${(task.sibling_dependencies ?? []).join('|')}`;
+        if (this.taskLinkSyncKey !== linkSyncKey) {
+          this.taskLinkSyncKey = linkSyncKey;
+          this.dependencies = [...task.dependencies];
+          this.siblingDependencies = [...(task.sibling_dependencies ?? [])];
+        }
         return;
       }
-      this.bindTaskEditorFromTask(task, { resetPageTab: true });
+      this.taskPanelStoreSyncKey = storeSyncKey;
+      this.bindTaskEditorFromTask(task, { resetPageTab: selection.kind === 'task' });
     });
 
     effect(() => {

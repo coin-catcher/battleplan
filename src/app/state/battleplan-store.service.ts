@@ -1,4 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { upsertProjectTaskInList } from './task-store-list';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
 import { ProjectService } from './project.service';
@@ -217,7 +218,10 @@ export class BattleplanStore {
         }
       },
       onProjectConversation: (page) => this.applyConversation(page),
-      onSubprojectTaskBundle: (taskId, page, task) => this.cacheSubprojectTaskChat(taskId, page, task),
+      onSubprojectTaskBundle: (taskId, page, task) => {
+        this.upsertTask(task);
+        this.cacheSubprojectTaskChat(taskId, page, task);
+      },
       reloadProjects: () => this.reloadProjects(),
       refreshOutput: (task) => this.refreshOutput(task),
     });
@@ -790,7 +794,7 @@ export class BattleplanStore {
 
   restoreWorkspace(projectId: string, snapshot: ProjectTabSnapshot): void {
     this.selection.set(snapshot.selection);
-    this.tasks.set(snapshot.tasks);
+    this.applyTasksList(snapshot.tasks);
     this.messages.set(snapshot.messages);
     this.artifacts.set(snapshot.artifacts);
     this.agents.set(snapshot.agents ?? []);
@@ -867,7 +871,7 @@ export class BattleplanStore {
     if (remaining.length === 0) {
       this.projectId.set(null);
       await this.preferences.setCurrentProjectId(null);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.messages.set([]);
       this.artifacts.set([]);
       this.agents.set([]);
@@ -1375,7 +1379,7 @@ export class BattleplanStore {
       projectId = project.project_id;
       this.projects.update((projects) => [project, ...projects.filter((item) => item.project_id !== project.project_id)]);
       this.projectId.set(project.project_id);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.codeOutputs.set({});
       this.researchOutputs.set({});
       this.artifacts.set([]);
@@ -1463,7 +1467,7 @@ export class BattleplanStore {
       const next = this.projects()[0];
       this.projectId.set(next?.project_id ?? null);
       await this.preferences.setCurrentProjectId(next?.project_id ?? null);
-      this.tasks.set([]);
+      this.applyTasksList([]);
       this.messages.set([]);
       this.artifacts.set([]);
       this.agents.set([]);
@@ -2822,7 +2826,7 @@ export class BattleplanStore {
     }
     if (reordered === 'missing') return;
     await this.run(async () => {
-      this.tasks.set(await this.api.reorderTasks(projectId, reordered));
+      this.applyTasksList(await this.api.reorderTasks(projectId, reordered));
     });
   }
 
@@ -3322,7 +3326,7 @@ export class BattleplanStore {
     const projectId = this.projectId();
     if (!projectId) return;
     const tasks = await this.api.listTasks(projectId);
-    this.tasks.set(tasks);
+    this.applyTasksList(tasks);
     const code: Record<string, TaskCodeOutput | null> = {};
     const research: Record<string, TaskResearchOutput | null> = {};
     await Promise.all(tasks.map(async (task) => {
@@ -3349,7 +3353,7 @@ export class BattleplanStore {
     try {
       const tasks = await this.api.listTasks(projectId);
       if (generation !== this.orchestrationRefreshGeneration) return;
-      this.tasks.set(tasks);
+      this.applyTasksList(tasks);
       const fresh = (await this.api.listProjects()).find((item) => item.project_id === projectId);
       if (generation !== this.orchestrationRefreshGeneration) return;
       if (fresh) {
@@ -3383,14 +3387,37 @@ export class BattleplanStore {
 
   private async reloadTask(taskId: string): Promise<void> {
     const result = await this.api.listTaskMessages(taskId);
-    this.replaceTask(result.task);
+    this.upsertTask(result.task);
   }
 
+  /**
+   * Single write path for persisted task rows in UI state. Updates `tasks()`, syncs chat cache,
+   * and refreshes agent session watches so mindmap and task panels observe the same row.
+   */
+  private upsertTask(task: ProjectTask): void {
+    this.tasks.update((tasks) => upsertProjectTaskInList(tasks, task));
+    this.syncCachedTaskRow(task);
+    this.syncDoingBackgroundWatches();
+  }
+
+  /** @deprecated Use upsertTask — kept as alias for existing call sites. */
   private replaceTask(task: ProjectTask): void {
-    this.tasks.update((tasks) => {
-      const exists = tasks.some((item) => item.task_id === task.task_id);
-      const next = exists ? tasks.map((item) => item.task_id === task.task_id ? task : item) : [...tasks, task];
-      return next.sort((left, right) => left.order - right.order);
+    this.upsertTask(task);
+  }
+
+  /** Replace the full task list after engine load (reload, reorder, tab restore). */
+  private applyTasksList(tasks: ProjectTask[]): void {
+    this.tasks.set(tasks);
+    for (const task of tasks) this.syncCachedTaskRow(task);
+    this.syncDoingBackgroundWatches();
+  }
+
+  private syncCachedTaskRow(task: ProjectTask): void {
+    const cached = this.taskChatCache.get(task.task_id);
+    if (!cached) return;
+    this.taskChatCache.set(task.task_id, {
+      ...cached,
+      task: cloneProjectTask(task),
     });
   }
 
