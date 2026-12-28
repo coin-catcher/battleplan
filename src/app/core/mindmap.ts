@@ -77,6 +77,9 @@ export function layoutMindmapOptionsForProject(
   tasks: Pick<ProjectTask, 'map_x' | 'map_y'>[] = [],
 ): LayoutMindmapOptions {
   const version = project?.mindmap_placement_version ?? 0;
+  if (project && mindmapUsesFramedCoordinates(version)) {
+    return { useFramedCoordinates: true };
+  }
   if (project && mindmapPinsUseLegacyPreFrameSpace(project, tasks) && !hasAnyFramedWorldTaskPin(tasks)) {
     return { useFramedCoordinates: false };
   }

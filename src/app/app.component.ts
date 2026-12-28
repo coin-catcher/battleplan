@@ -62,9 +62,7 @@ import {
   cardinalAnchor,
   CONNECT_ARROW_LENGTH_PX,
   layoutMindmap,
-  layoutMindmapOptionsForProject,
   mindmapEdgeSvgAttributes,
-  resolvePersistedMindmapPin,
   mindmapNodesInWorldRect,
   normalizeWorldRect,
   offsetFromCardinal,
@@ -81,7 +79,7 @@ import {
 import { graphEdgesForMindmap } from './core/task-ready';
 import type { GraphRecoveryStorageSource } from './core/task-graph-interactive-recovery';
 import { withRecoveryMapPositions } from './core/graph-recovery-placement';
-import { shouldApplyFramedMindmapLayout } from './core/mindmap-drag-pipeline';
+import { MindmapPlacementService } from './state/mindmap-placement.service';
 import { linkKey, type MindmapLinkRef } from './core/link-relocation';
 import {
   clampMindmapZoom,
@@ -171,6 +169,7 @@ import { ExternalLinksClickDirective } from './core/external-link-click.directiv
 })
 export class AppComponent implements OnInit {
   readonly store = inject(BattleplanStore);
+  private readonly mindmapPlacement = inject(MindmapPlacementService);
   private readonly agentConnections = inject(AgentConnectionService);
   readonly cursorKey = inject(CursorKey);
   readonly preferences = inject(AppPreferences);
@@ -244,19 +243,13 @@ export class AppComponent implements OnInit {
       : null;
     let tasks = this.store.tasks()
       .filter((task) => !revealed || revealed.has(task.task_id))
-      .map((task) => {
-        const pin = pins[task.task_id];
-        return pin ? { ...task, map_x: pin.x, map_y: pin.y } : task;
-      });
+      .map((task) => this.mindmapPlacement.taskWithDragPin(task, pins[task.task_id]));
     const draggingMindmap = Boolean(this.mapDraggingNodeId()) || Object.keys(pins).length > 0;
     if (project && revealed && !draggingMindmap) {
       tasks = withRecoveryMapPositions(project, tasks, revealed);
     }
-    const projectDrag = pins['project'];
-    const projectPin = projectDrag
-      ?? (project ? resolvePersistedMindmapPin(project.map_x, project.map_y) : undefined);
-    const layoutOptions = layoutMindmapOptionsForProject(project, tasks);
-    const useFramedCoordinates = shouldApplyFramedMindmapLayout(project, tasks, layoutOptions, draggingMindmap);
+    const projectPin = this.mindmapPlacement.projectPin(project, pins['project']);
+    const { useFramedCoordinates } = this.mindmapPlacement.layoutOptions(project, tasks, draggingMindmap);
     return layoutMindmap(
       project?.title ?? 'Project',
       tasks,
