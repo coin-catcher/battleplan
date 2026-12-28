@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { BattleplanApi } from '../api/battleplan-api.service';
 import { AppPreferences } from '../data/app-preferences.service';
 import { ProjectService } from './project.service';
+import { MindmapPlacementService } from './mindmap-placement.service';
 import type {
   AgentKind,
   AgentOptionValue,
@@ -54,7 +55,6 @@ import {
   layoutMindmapOptionsForProject,
   MINDMAP_PLACEMENT_VERSION,
   resolvePersistedMindmapPin,
-  placeTaskOnMindmapForTask,
   positionConnectedNode,
   type CardinalDirection,
 } from '../core/mindmap';
@@ -191,6 +191,7 @@ export class BattleplanStore {
   private readonly preferences = inject(AppPreferences);
   private readonly agentComms = inject(AgentCommunicationsService);
   readonly projectService = inject(ProjectService);
+  private readonly mindmapPlacement = inject(MindmapPlacementService);
 
   constructor() {
     this.agentComms.attachBridge({
@@ -1488,7 +1489,7 @@ export class BattleplanStore {
     }
     const task = this.tasks().find((item) => item.task_id === id);
     if (!task) return false;
-    const placed = placeTaskOnMindmapForTask(x, y, task);
+    const placed = this.mindmapPlacement.clampTaskCenter(x, y, task);
     this.replaceTask({ ...task, map_x: placed.x, map_y: placed.y });
     return true;
   }
@@ -1521,20 +1522,18 @@ export class BattleplanStore {
       if (id === 'project') {
         const project = this.project();
         if (!project) return;
-        const updated = await this.api.updateProject(project.project_id, {
-          map_x: project.map_x,
-          map_y: project.map_y,
-        });
+        const updated = await this.mindmapPlacement.persistProjectPin(
+          project,
+          project.map_x ?? 0,
+          project.map_y ?? 0,
+        );
         this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
         await this.maybeBumpMindmapPlacementVersionOnly(project.project_id);
         return;
       }
       const task = this.tasks().find((item) => item.task_id === id);
       if (!task) return;
-      const updated = await this.api.updateTask(task.project_id, task.task_id, {
-        map_x: task.map_x,
-        map_y: task.map_y,
-      });
+      const updated = await this.mindmapPlacement.persistTaskPin(task.project_id, task, task.map_x ?? 0, task.map_y ?? 0);
       this.replaceTask(updated);
       await this.maybeBumpMindmapPlacementVersionOnly(task.project_id);
     } catch (error) {
@@ -3340,7 +3339,6 @@ export class BattleplanStore {
     }
     this.syncDoingBackgroundWatches();
     this.syncGraphRecoveryAutoAdvance();
-    await this.checkMindmapPlacementMigration(projectId);
   }
 
   /** Reload tasks and orchestration run state after background agent sync (mindmap + watches). */

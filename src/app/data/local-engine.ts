@@ -679,8 +679,15 @@ export class LocalEngine {
       if (next !== prev) changes.push(`Project working branch: ${next || 'cleared'}`);
       project.release_version_branch = next || undefined;
     }
-    if (patch.map_x !== undefined) project.map_x = patch.map_x;
-    if (patch.map_y !== undefined) project.map_y = patch.map_y;
+    let mindmapProjectCoordsChanged = false;
+    if (patch.map_x !== undefined) {
+      project.map_x = patch.map_x;
+      mindmapProjectCoordsChanged = true;
+    }
+    if (patch.map_y !== undefined) {
+      project.map_y = patch.map_y;
+      mindmapProjectCoordsChanged = true;
+    }
     if (patch.mindmap_theme !== undefined) {
       const next = patch.mindmap_theme === 'light' ? 'light' : 'dark';
       if (next !== (project.mindmap_theme ?? 'dark')) changes.push(`Mindmap theme: ${next}`);
@@ -744,6 +751,9 @@ export class LocalEngine {
     }
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    if (mindmapProjectCoordsChanged) {
+      await this.persistMindmapCoordsToTaskGraphs(projectId);
+    }
     const gitFieldsTouched = patch.repo_url !== undefined
       || patch.starting_ref !== undefined
       || patch.release_source_ref !== undefined
@@ -1596,6 +1606,7 @@ export class LocalEngine {
         void this.autoDispatchReadyTasks(projectId);
       }
     }
+    let mindmapTaskCoordsChanged = false;
     if (patch.map_x !== undefined || patch.map_y !== undefined) {
       const x = patch.map_x ?? task.map_x;
       const y = patch.map_y ?? task.map_y;
@@ -1603,9 +1614,11 @@ export class LocalEngine {
         const placed = placeTaskOnMindmapForTask(x as number, y as number, task);
         task.map_x = placed.x;
         task.map_y = placed.y;
+        mindmapTaskCoordsChanged = true;
       } else {
         if (patch.map_x !== undefined) task.map_x = patch.map_x;
         if (patch.map_y !== undefined) task.map_y = patch.map_y;
+        mindmapTaskCoordsChanged = true;
       }
     }
     if (patch.research_agent_id !== undefined) {
@@ -1680,6 +1693,9 @@ export class LocalEngine {
     }
     task.updated_at = this.now();
     await this.repo.saveTask(task);
+    if (mindmapTaskCoordsChanged) {
+      await this.persistMindmapCoordsToTaskGraphs(projectId);
+    }
     if (graphStructureChanged) await this.persistGraphAfterTaskChange(projectId);
     if (changes.length > 0) await this.repo.saveMessage(this.taskNote(task, changes.join('\n')));
     return task;
@@ -4866,6 +4882,18 @@ export class LocalEngine {
       projectId,
       buildTaskGraphsDocument(project, tasks, { existingGit: existing?.git }),
     );
+  }
+
+  /** Write mindmap pins into task_graphs.json and push when the project uses git-backed graphs. */
+  private async persistMindmapCoordsToTaskGraphs(projectId: string): Promise<void> {
+    await this.flushTaskGraphsDocument(projectId);
+    const project = await this.requireProject(projectId);
+    if ((project.task_graphs_format_version ?? 0) < TASK_GRAPHS_FORMAT_VERSION) return;
+    try {
+      await this.syncTaskGraphsToGitMirror(projectId);
+    } catch {
+      // Local pins are saved even when git push is unavailable.
+    }
   }
 
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {
