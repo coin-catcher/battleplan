@@ -6,7 +6,11 @@ See `src/app/core/mindmap-drag-pipeline.ts` for the call graph and pure helpers.
 
 | Layer | Location | Command |
 | --- | --- | --- |
-| Pipeline unit tests | `mindmap-drag-pipeline.test.ts`, `mindmap-placement-migration.test.ts`, `mindmap-idb-migration.test.ts` | `npm run test:local` |
+| Pipeline unit tests | `mindmap-drag-pipeline.test.ts`, `mindmap-placement-migration.test.ts`, `mindmap-pin-coords.test.ts`, `mindmap-placement.service.test.ts`, `mindmap-idb-migration.test.ts` | `npm run test:local` |
+
+## Pin persistence (single service)
+
+All UI mindmap pin writes go through `MindmapPlacementService` (`persistTaskPin` / `persistProjectPin`). `LocalEngine.updateTask` / `updateProject` flush `task_graphs.json` and push to the Source Branch when git-backed graphs are enabled.
 
 ## Legacy coordinate migration (one-time)
 
