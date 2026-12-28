@@ -1,6 +1,8 @@
-import type { OutputType, ProjectTask } from './models';
+import type { OutputType, Project, ProjectTask } from './models';
 import { applyCodeTaskDefinitionOfDone } from './code-task-dod';
 import type { TaskNodeKind } from './task-node-kind';
+import { taskDar, taskInitialPrompt } from './task-fields';
+import { applyTaskBriefDefaults } from './task-lifecycle';
 
 /** pstack-style task brief fields (Graph of Agents canonical task schema). */
 export const TASK_BRIEF_FIELDS = [
@@ -220,6 +222,70 @@ export function completeTaskBrief(
   input: TaskBriefBuildInput,
 ): TaskBrief {
   return mergeTaskBriefWithDefaults(existing, buildDefaultTaskBrief(input));
+}
+
+/** Matches LocalEngine task.brief persistence (merge defaults + code DoD). */
+export function completeTaskBriefForPersist(
+  task: ProjectTask,
+  project: Pick<Project, 'dar' | 'repo_url'>,
+  existing?: TaskBrief,
+): TaskBrief {
+  const input: TaskBriefBuildInput = {
+    title: task.title,
+    initialPrompt: taskInitialPrompt(task),
+    dar: taskDar(task),
+    outputType: task.output_type,
+    nodeKind: task.node_kind,
+    projectDar: project.dar,
+    repoUrl: project.repo_url,
+    lifecyclePhase: task.lifecycle_phase,
+  };
+  const defaults = applyTaskBriefDefaults(input, {
+    lifecyclePhase: task.lifecycle_phase,
+    nodeKind: task.node_kind,
+  });
+  let brief = mergeTaskBriefWithDefaults(existing, defaults);
+  if (task.output_type === 'code') {
+    brief = applyCodeTaskDefinitionOfDone(brief);
+  }
+  return brief;
+}
+
+/** Brief state shown in the task editor after binding from storage. */
+export function taskEditorBriefBaseline(
+  task: ProjectTask,
+  project: Pick<Project, 'dar' | 'repo_url'> | null | undefined,
+): TaskBrief {
+  if (!project) {
+    return mergeTaskBriefWithDefaults(task.brief, emptyTaskBrief());
+  }
+  const input: TaskBriefBuildInput = {
+    title: task.title,
+    initialPrompt: taskInitialPrompt(task),
+    dar: taskDar(task),
+    outputType: task.output_type,
+    nodeKind: task.node_kind,
+    projectDar: project.dar,
+    repoUrl: project.repo_url,
+    lifecyclePhase: task.lifecycle_phase,
+  };
+  return mergeTaskBriefWithDefaults(
+    task.brief,
+    applyTaskBriefDefaults(input, {
+      lifecyclePhase: task.lifecycle_phase,
+      nodeKind: task.node_kind,
+    }),
+  );
+}
+
+export function normalizeTaskRepoPath(path: string | undefined): string {
+  const trimmed = (path ?? '').trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/\/?$/, '/');
+}
+
+export function taskEditorRepoPathBaseline(task: ProjectTask): string {
+  return task.repo_path ?? `battleplan/projects/${task.project_id}/tasks/${task.task_id}/outputs/`;
 }
 
 export function taskBriefFromDraftRecord(record: Record<string, unknown>): TaskBrief | undefined {

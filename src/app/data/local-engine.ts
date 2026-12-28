@@ -125,6 +125,7 @@ import {
   assertTaskBriefReadyForRelease,
   emptyTaskBrief,
   formatTaskBriefMarkdown,
+  completeTaskBriefForPersist,
   mergeTaskBriefWithDefaults,
   taskBriefsEqual,
   type TaskBrief,
@@ -361,16 +362,7 @@ function briefBuildInput(
 }
 
 function completeBriefForTask(task: ProjectTask, project: Project, existing?: TaskBrief): TaskBrief {
-  const input = briefBuildInput(task, project);
-  const defaults = applyTaskBriefDefaults(input, {
-    lifecyclePhase: task.lifecycle_phase,
-    nodeKind: task.node_kind,
-  });
-  let brief = mergeTaskBriefWithDefaults(existing, defaults);
-  if (task.output_type === 'code') {
-    brief = applyCodeTaskDefinitionOfDone(brief);
-  }
-  return brief;
+  return completeTaskBriefForPersist(task, project, existing);
 }
 
 type QueuedCursorRun = {

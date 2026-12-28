@@ -2442,8 +2442,15 @@ export class BattleplanStore {
       if (this.canShowGraphGapAudit(updated)) {
         this.refreshGraphGapAuditSelection();
       }
-      this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
-      this.notice.set('Task saved.');
+      try {
+        this.applyTaskConversation(await this.api.listTaskMessages(task.task_id));
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Could not refresh task messages.';
+        this.notice.set(`Task saved, but conversation refresh failed: ${detail}`);
+      }
+      if (!this.notice()) {
+        this.notice.set('Task saved.');
+      }
     });
   }
 
