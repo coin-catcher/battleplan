@@ -18,13 +18,14 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
+| **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -51,7 +52,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | ID | Requirement | When recorded |
 |----|-------------|---------------|
-| **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Slower feels **broken**. Implies async work, **signals/observables** for instant binding, and on **Electron** never blocking the **renderer** with backend work (see [NFR-1 detail](#nfr-1--ui-responsiveness-1s)). Tied to **[Decision 24](#decision-24--deterministic-ui-level-automated-test-harness)** perf suite. | **Dec 31, 2026, ~5:05 PM ET** (Chris) |
+| **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Enforce via **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** (aligned with [Electron performance](https://www.electronjs.org/docs/latest/tutorial/performance)) — **lint + contract tests + browser perf** that apply in **24-B** and carry over to desktop — not mainly a real-Electron perf gate. See [NFR-1](#nfr-1--ui-responsiveness-1s) and [D24 perf options](#d24--performance-testing-nfr-1). | **Dec 31, 2026, ~5:05 PM ET** (Chris); **heuristics-first** direction **~5:06 PM ET** |
 
 ---
 
@@ -77,34 +78,75 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 | Click → first visual feedback (`data-testid` or aria live) | **< 100 ms** p50 locally | Log warning **> 50 ms** long-task correlation |
 | Click → R2 acknowledgement | **≤ 1000 ms** hard | Playwright / Electron perf tests **fail** |
 | Main-thread **Long Task** after interaction | — | **> 50 ms** counted; **> 200 ms** warning in dev overlay |
-| IPC round-trip (`repo:*` invoke → renderer continuation) | **≤ 200 ms** p95 on warm cache | **> 1000 ms** fail in **24-A** perf job |
-| Main process event-loop lag sample | **< 50 ms** p95 | **> 200 ms** fail in **24-A** perf job |
+| IPC contract (serialized size / call count per action) | **H6–H9** thresholds | Vitest fail; optional nightly Electron RTT sample |
+| Main process lag | **H4**, **H15** code rules | Nightly **`contentTracing`** optional — not PR gate under **24-P-B** |
 
-**Background work:** Operations that cannot finish within 1s (git sync, GitHub, Cursor poll, ledger rewrite) must **never** block the UI thread waiting synchronously. Pattern: optimistic UI → `signal`/`async` pipeline → progress on the same surface (badge, toast, drawer row state, trace export). **Electron:** heavy **JSON.parse**, **git**, and **fs** stay in **main** (or worker); IPC returns are **chunked** or **summaries** where payloads are large.
+**Background work:** Operations that cannot finish within 1s (git sync, GitHub, Cursor poll, ledger rewrite) must **never** block the UI thread waiting synchronously. Pattern: optimistic UI → `signal`/`async` pipeline → progress on the same surface (badge, toast, drawer row state, trace export).
 
-**Applies to:** desktop Electron (primary) and browser dev path (secondary — same interaction contracts).
+**Electron alignment (verified Dec 2026):** The official [Performance tutorial](https://www.electronjs.org/docs/latest/tutorial/performance) checklist calls out **blocking the main process**, **blocking the renderer**, avoiding **synchronous IPC** and **`@electron/remote`**, preferring **async `fs`**, deferring **`require()`**, and using **worker threads** for CPU-heavy main work. Battleplan already uses **`contextBridge` + `ipcRenderer.invoke`** ([IPC tutorial](https://www.electronjs.org/docs/latest/tutorial/ipc); [Security](https://www.electronjs.org/docs/latest/tutorial/security) — isolate renderer, no direct Node). **NFR-1 enforcement** codifies those patterns in **lint + tests** runnable in CI **without** launching Electron for every PR (**Chris, ~5:06 PM ET**).
+
+**Applies to:** desktop Electron (primary); **browser harness** enforces renderer + **IPC contract** rules via repository seam so fixes carry over.
 
 ---
 
-### NFR-1 instrumentation (minimal recommended design)
+### Electron responsiveness heuristics
 
-**Status:** Specification only — implementation follows **[Decision 24](#decision-24--deterministic-ui-level-automated-test-harness)** when approved.
+Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **Status:** specification — **unapproved** until **D24** / perf job approved.
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| **I1 — `performance.mark` / `measure` only** | Zero deps | Manual; no long-task capture |
-| **I2 — Interaction tracer + Long Task observer** | Correlates **data-testid** → marks; catches renderer jank | Renderer-only |
-| **I3 — Full APM (OpenTelemetry browser + main)** | Production-grade | Heavy for v1 |
-| **I4 — Electron `contentTracing`** | Deep main/gpu | Manual; huge files |
+#### Static analysis / CI grep
 
-**Recommendation (minimal):** **I2 + thin main IPC probe** —
+| Rule | Rationale (Electron docs) | Enforcement |
+|------|---------------------------|-------------|
+| **H1** — No `ipcRenderer.sendSync` / synchronous IPC | [Performance §3](https://www.electronjs.org/docs/latest/tutorial/performance) — blocks UI thread | ESLint `no-restricted-globals` / grep CI: zero `sendSync` in `src/` + `electron/preload.ts` |
+| **H2** — No `@electron/remote` | Same §3 — “far too easy” to block UI | `no-restricted-imports` + CI grep |
+| **H3** — No `*Sync` `fs` / `child_process` on main hot paths | §3 — prefer async `fs.promises` | Restrict in `electron/**` (allowlist test tooling); grep `readFileSync` etc. |
+| **H4** — `ipcMain.handle` handlers are `async`; no long sync CPU/JSON in handler body before first `await` | §3 — don’t block main/UI thread | ESLint custom rule or `grep` + code review; split parse/worker |
+| **H5** — Lazy `require()` for heavy main-only deps | §2 — defer load | Optional lint on top-level `require` in `electron/main.ts` |
 
-1. **`InteractionTracer`** (renderer): on capture-phase click for `[data-testid]`, `mark('bp:interaction:{id}:start')`; first Angular CD / `requestAnimationFrame` after store mutation → `mark('…:feedback')`; `measure` + push to `window.__BATTLEPLAN_PERF_LOG__` (export JSON in test/dev).
-2. **`PerformanceObserver`(`longtask`)** — append durations to same log with last interaction id.
-3. **Main process:** wrap `ipcMain.handle` to record `{ channel, t0, t1, bytes }`; optional **event-loop lag** via `setImmediate` sampling; expose `perf:exportSnapshot` for **24-A** tests.
-4. **Dev/test overlay** (toggle `?perfOverlay=1`): last 10 interactions + worst long task; CI reads JSON artifact instead of overlay.
+#### IPC contract tests (Vitest + **24-B** via `BattleplanRepository` / fake bridge)
 
-**Scenario:** Chris clicks **Needs attention** on a 200-task project; badge must **highlight or show spinner ≤ 1s** while `listTasks` IPC runs; overlay shows `repo:listTasks` 380 ms — pass. If badge frozen 1.2s with no spinner → **perf test fail**.
+| Rule | Enforcement |
+|------|-------------|
+| **H6** — Max serialized payload per channel: **warn > 256 KB**, **fail > 1 MB** (tunable) | Wrap test double `invoke`; snapshot `repo:saveTask`, `repo:listTasks`, etc. |
+| **H7** — No full-project document round-trip on **click-path** actions (status pin, tab, drawer) | Action → IPC catalog test: forbid `repo:saveProject` + full message arrays on mindmap pin |
+| **H8** — List APIs **batched/paginated** for large graphs | Contract: `listTasks` returns summaries or pages; not N×`getTask` on open |
+| **H9** — Bounded **IPC calls per user action** (e.g. ≤ 6 on project open) | Trace mock counts per `InteractionTracer` action id |
+
+*Browser **24-B** uses `IdbRepository` but the same **LocalEngine** call graph — contract tests run against **`MemoryRepository`** + instrumented `IpcRepository` fake to assert channel budgets.*
+
+#### Renderer (testable in Playwright / **24-B**)
+
+| Rule | Enforcement |
+|------|-------------|
+| **H10** — Long Task on click path: flag **> 50 ms**, fail **> 200 ms** | `PerformanceObserver(longtask)` in test bootstrap; Playwright reads log |
+| **H11** — Large `JSON.parse` / stringify off hot path → **Web Worker** or chunked | Unit test + optional `grep` for `JSON.parse` in `battleplan-store` / component click handlers |
+| **H12** — **OnPush** / **signals** for hot lists (mindmap, ledger, drawer) | Lint convention + Angular compiler; perf test on 200-row fixture |
+| **H13** — **Virtualize** lists beyond threshold (~50 rows) | Test: scroll ledger tab fixture L — DOM node count bounded |
+| **H14** — **Optimistic UI + spinner ≤ 100 ms** (R0/R1) | Playwright `data-testid="…-pending"` visible within 100 ms; hard 1s ([NFR-1](#nfr-1--ui-responsiveness-1s)) |
+
+#### Main process
+
+| Rule | Enforcement |
+|------|-------------|
+| **H15** — CPU/disk-heavy work in **`utilityProcess` / `worker_threads`** | Architecture review + benchmark for graph rebuild / import |
+| **H16** — Defer non-critical startup (updates, migration) | §2 — stagger after `ready` | Startup trace budget test (optional Electron nightly) |
+
+#### Interaction tracer (supports H10, H14)
+
+**`InteractionTracer`** (renderer): `performance.mark` on `[data-testid]` click → first feedback mark; export `window.__BATTLEPLAN_PERF_LOG__` for Playwright. Optional dev overlay `?perfOverlay=1`. Deep dives: Chrome Performance tab; Electron [`contentTracing`](https://www.electronjs.org/docs/latest/tutorial/performance) (Measure, Measure, Measure) — **nightly/optional**, not PR gate per **24-P-B**.
+
+#### Known hot spots → rule → fix
+
+| Hot spot (repo scan) | Violates | Suggested fix |
+|----------------------|----------|----------------|
+| `listProjects` / `listTasks` — N× `readJsonFile` | **H6**, **H8**, §3 blocking main | Pagination / cached index; summary DTOs over IPC; background refresh |
+| `locateTask` — scans all projects | **H8**, **H9** | Task index file or `project_id` on every IPC; eliminate global scan |
+| `saveTask` rebuilds full `task_graphs.json` + mirror | **H6**, **H7**, §3 | Debounce graph writes; delta updates; worker for rebuild |
+| Large `Project` / `ProjectTask` IPC payloads | **H6** | Slim DTOs; lazy-load messages per panel |
+| Renderer `JSON.parse` on task-graph sync (`local-engine.ts`) | **H10**, **H11**, §4 renderer | Parse in worker; stream or server-side pre-parse in main |
+| `openProjectTab` awaits IPC without R1 spinner | **H14**, **NFR-1** | Immediate tab highlight + `project-loading` skeleton (**≤ 100 ms**) |
+
+**Scenario:** PR adds `readFileSync` in `electron/file-repository.ts` → **H3** CI grep fails. PR opens 200-task project in **24-B** with 12 IPC calls → **H9** contract fails. Mindmap pin triggers 80 ms long task → **H10** warning; 250 ms → fail.
 
 ---
 
@@ -112,8 +154,9 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 5–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** Chris leans **B**) |
+| 6–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** Chris leans **B**; perf **24-P-B** recommended) |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
+| **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
 | **3** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:50 PM ET**) — conflict queue → supersede; auto-dismiss on revoke/bulk invalidation |
@@ -416,7 +459,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Project + brainstorm host task with `cursor_agent_id` (or inherit project agent).
    - Child tasks A → B in orchestration scope; **startGraphOrchestration**.
    - Mark A **DONE** → assert `gap_audit.in_flight` set (project reloaded); assert **`advanceGraphOrchestration` did not dispatch B** (no second `createAgent` for B yet, or trace via package state).
-   - **Simulate host reply**: inject assistant message + FINISHED run on host task; invoke gap-audit completion via **recommended [Decision 5-A](#decision-5--e2e-test-seam-on-localengine)** `completeOrchestrationGapAuditReply(projectId, replyText)` (**pending Chris approval** — do not ship public seam until **D5** is approved).
+   - **Simulate host reply**: inject assistant message + FINISHED run on host task; invoke gap-audit completion via **approved [Decision 5-A](#decision-5--e2e-test-seam-on-localengine)** `completeOrchestrationGapAuditReply(projectId, replyText)`.
 
    Fixture reply JSON:
    - `auto-amendments`: one **Low** `patch_node` (timebox) on B.
@@ -1577,7 +1620,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 ### Decision 24 — Deterministic UI-level automated test harness?
 
-**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**); **5-A** also **not approved**. **Footnote (Chris, ~5:05 PM ET):** **[NFR-1](#nfr-1--ui-responsiveness-1s)** — all UI interactions must show feedback **≤ 1s**; perf testing of interactions is part of the harness. **Recommendation:** **24-B** for functional + renderer perf; **required 24-A perf pass** for IPC/main lag (see [perf split](#d24--performance-testing-nfr-1)).
+**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**); **[Decision 5-A](#decision-5--e2e-test-seam-on-localengine)** **approved** for in-memory engine tests only. **Footnote:** **[NFR-1](#nfr-1--ui-responsiveness-1s)** + **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** — enforce responsiveness via lint/contract/browser perf (**24-P-B**), not primarily real-Electron CI. **Recommendation:** **24-B** functional harness when approved; perf posture **24-P-B**.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -1591,7 +1634,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt contains **A**’s decision id; zero `pageerror`.
 - **24-C:** Same as 24-B but WDIO config — team maintains two browser drivers.
 
-**24-B gap (functional + renderer perf):** Real **workspace filesystem**, **GitHub mirror push**, **update installer**, and **OS file dialogs** stay untested; **cannot detect main-process or IPC stalls** — Chris’s primary Electron concern ([NFR-1](#nfr-1--ui-responsiveness-1s)). **Mitigation:** not optional smoke — see **perf split** below.
+**24-B gap:** Does not execute real **main-process fs** or OS dialogs. **Mitigation (Chris, ~5:06 PM ET):** **[heuristics checklist](#electron-responsiveness-heuristics)** + IPC contract tests in Vitest/**24-B** so Electron rules are enforced without launching Electron every PR; optional/nightly **24-A** for residual risk (see [perf options](#d24--performance-testing-nfr-1)).
 
 #### Repo investigation (renderer bridge, persistence, externals)
 
@@ -1670,55 +1713,40 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 3. UI: **Needs attention** badge **1** → drawer **Approvals** → collapsed row summary → **Approve**.
 4. Assert: **B** receives dispatch (`ScriptedCursorClient` last `createAgent` / `createRun` prompt contains decision id); no console errors.
 
-#### Relationship to Decision 5 (both unapproved)
+#### Relationship to Decision 5
 
 | Track | Scope | Role |
 |-------|--------|------|
-| **D5-A (recommended, pending)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + public `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
-| **D24-B (lean, pending)** | **Follow-up PR** — first Playwright spec above | Proves **4-A′** / **23-B** drawer + badge wiring |
+| **D5-A (APPROVED)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
+| **D24-B (pending)** | **Follow-up PR** — Playwright functional spec + **heuristic perf** (**24-P-B**) | Proves **4-A′** / **23-B** UI; **IPC contract** tests share fixtures |
 
-**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; text blobs for assistant replies (`auto-amendments`, `blast-radius-llm-ratings`); Vitest loads into `MemoryRepository`, Playwright seed into IndexedDB + route script shares reply bodies.
+**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; reply text blobs; Vitest → `MemoryRepository`; Playwright → IndexedDB seed.
 
-**Recommendation:** **24-B** once approved for deterministic flows; **reject 24-C**; pair with **required Electron perf job** (**24-P-A** below). **5-A** remains separate, unapproved, in-process Vitest.
+**Recommendation:** **24-B** when Chris approves; **reject 24-C** (WDIO); perf **24-P-B** (**unapproved**).
 
 #### D24 — Performance testing (NFR-1)
 
-**Requirement:** The **D24** suite (when built) must include **performance tests for all instrumented interactions** (mindmap, tabs, drawer, ledger, orchestration controls) — not only the gap-audit happy path.
+**Status: Not approved.** **Requirement:** When **D24** lands, perf covers **all instrumented interactions** (mindmap, tabs, drawer, ledger, orchestration) — not only gap-audit — using **[heuristics](#electron-responsiveness-heuristics)** enforceable in **browser CI**.
 
-| Approach | Description | Pros | Cons |
-|----------|-------------|------|------|
-| **24-P-A (recommended)** | **Two CI jobs:** (1) **24-B** Playwright — click→feedback ≤ 1s, long-task log, fixtures **S** (small) + **L** (200+ tasks, large ledger); (2) **24-A** `_electron.launch` **perf subset** — open **L** fixture on disk, sample **IPC round-trip** (`perf:ping` / wrapped `repo:listTasks`) + **main event-loop lag** | Catches Chris’s Electron stall class; browser job stays fast | Two jobs; Electron CI variance; Playwright Electron still **verify experimental label** at implementation |
-| **24-P-B** | **24-B only** + **mock IPC latency** in browser | Single job | **Does not** measure real main/fs/git — **fails NFR-1 for desktop** |
-| **24-P-C** | **24-A only** (full Electron) for func + perf | One harness | Slow, flaky agent/gap-audit; duplicates 24-B value |
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **24-P-A** | **Heuristics + browser checks + required Electron pass** — lint/contract/Playwright long-task + click budgets on **S/L** fixtures **and** mandatory **`_electron.launch`** IPC/lag job | Measures real fs latency | Heavy CI; Electron Playwright experimental; duplicates contract value |
+| **24-P-B (recommended, Chris ~5:06 PM ET)** | **Heuristics-first PR gate:** ESLint/grep (**H1–H5**), Vitest IPC contract (**H6–H9**), Playwright click/long-task/virtualization (**H10–H14**) on **24-B**; **real-Electron pass optional/nightly** | Rules carry to Electron without per-PR Electron; matches [official performance guidance](https://www.electronjs.org/docs/latest/tutorial/performance) | Cannot prove disk/OS contention |
+| **24-P-C** | **Electron pass only** for func + perf | Real main process | Slow/flaky; misses fast Angular signal |
 
 **Scenarios:**
 
-- **24-P-A:** Job 1 (browser): approve drawer row on **L** fixture — feedback **&lt; 1s** or fail. Job 2 (Electron): launch app, cold `repo:listProjects` — IPC p95 **&lt; 1s** with headroom budget **1.5s** on CI runners; lag sample **&lt; 200 ms**.
-- **24-P-B:** CI green while desktop **freezes 2s** on `saveTask` main rebuild — **false confidence**.
-- **24-P-C:** Nightly Electron only — misses fast PR signal on Angular regressions.
+- **24-P-A:** PR job blocks on Electron cold-open **L** fixture 2.1s — pass with headroom — but merge already delayed 20 min.
+- **24-P-B:** Same PR fails in 3 min: **`H9`** too many `repo:*` on tab switch; fix pagination; nightly Electron confirms fs OK.
+- **24-P-C:** Green Electron nightly while browser ledger regresses — missed until manual test.
 
-**Playwright perf mechanics (24-B):** `page.evaluate` read `__BATTLEPLAN_PERF_LOG__`; or `expect(locator).toBeVisible({ timeout: 1000 })` on `[data-testid="…-feedback"]`; attach **longtask** entries; **regression mode:** compare to baseline JSON (**±20%**) on CI VMs with **absolute caps** as backstop (1s hard).
+**What 24-P-B cannot catch (accept or cover nightly):** actual **disk latency** on huge `task_graphs.json`, **Windows AV** lock contention, **true IPC serialize** cost at megabyte scale, **GPU** jank, **menu/dialog** native paths.
 
-**Fixtures:** `fixtures/project-s.json`, `fixtures/project-l-200tasks.json` (+ large `decision_ledger_document`); generate via script from `MemoryRepository` export.
+**Playwright (24-B):** `__BATTLEPLAN_PERF_LOG__`, long-task observer, `data-testid` feedback ≤ 1s; fixtures **S** + **L** (200+ tasks, large ledger); baseline regression ±25% with absolute 1s SLA.
 
-**CI hardware variance:** Use **absolute budgets with headroom** on CI (e.g. 1.5s cap vs 1s product SLA) **and** store **main-branch baselines** for regression deltas; fail on **either** cap breach **or** &gt;25% regression vs baseline artifact.
+**Recommendation:** **24-P-B** unless profiling shows contract tests systematically miss stalls — then add **optional 24-P-A** Electron job on `main` only.
 
-#### Repo scan — existing responsiveness hot spots (Dec 2026)
-
-Brief findings from light investigation (**not exhaustive**):
-
-| Area | Finding | Risk |
-|------|---------|------|
-| **IPC** | **No `sendSync`** — preload uses **`ipcRenderer.invoke` only** (`electron/preload.ts`) | Good; stalls are async handler duration, not sync bridge |
-| **Main I/O** | `FileRepository` uses **`fs/promises`** + `readJsonFile` / `writeFileAtomic` (`electron/atomic-write.ts`) — **no sync read/write** on hot path | Large projects still block **main** until handler returns |
-| **`listProjects` / `listTasks`** | **N ×** `readJsonFile` per project/task dir (`electron/file-repository.ts`) | **O(tasks)** IPC latency on open project / mindmap refresh |
-| **`locateTask`** | Scans **all projects** + reads configs until match (`locateTask`) | Worst-case **O(projects × tasks)** per `getTask` IPC |
-| **`saveTask` / `saveProject`** | Rebuilds **`task_graphs.json`** + git mirror write per save | Heavy clicks (mindmap pin, status) → multi-file main work |
-| **IPC payload size** | Full **`Project` / `ProjectTask` / messages** cross bridge | Large `JSON.stringify` in main + parse in renderer |
-| **Renderer** | `LocalEngine` **`JSON.parse`** on git-fetched `task_graphs` text (`local-engine.ts` ~1123+) | CPU on renderer if sync paths pull big graphs |
-| **Archive import** | `fs.existsSync` in `battleplan-archive.ts` import path | Import-only; acceptable if not on click path |
-| **UI store** | `BattleplanStore.openProjectTab` → `listProjects`, `selectProject`, watches — async but awaits stack | Perceived delay if IPC slow; needs **R1** spinner ([NFR-1](#nfr-1--ui-responsiveness-1s)) |
-| **Instrumentation today** | **None** production; mindmap Playwright does not measure latency | Gap **D24** + **NFR-1** instrumentation |
+*Detailed hot-spot → rule mapping lives in [Known hot spots](#known-hot-spots--rule--fix).*
 
 ---
 
@@ -1765,17 +1793,17 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 
 ### Decision 5 — E2E test seam on `LocalEngine`?
 
-**Status: Not approved** — Chris is still deciding. **Recommendation:** **Option A** (public test seam); **Option C** optional later refactor.
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~5:06 PM ET**.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | Public `completeOrchestrationGapAuditReply(projectId, replyText)` documented for tests (thin wrapper over private handler) | Stable test; no reflection | One extra public method |
-| **B** | Test invokes full agent sync path with mocked `CursorClient` only | Most realistic | Heavy setup; flaky |
-| **C** | Extract `orchestration-gap-audit-engine.ts` pure module | Clean architecture | Larger refactor; defer past gap-closure PR |
+| **A (APPROVED)** | Public `completeOrchestrationGapAuditReply(projectId, replyText)` documented for tests (thin wrapper over private handler) | Stable test; no reflection | One extra public method |
+| **B (rejected)** | Test invokes full agent sync path with mocked `CursorClient` only | Most realistic | Heavy setup; flaky |
+| **C** | Extract `orchestration-gap-audit-engine.ts` pure module | Clean architecture | Larger refactor; **optional later** per Chris |
 
-**Recommendation:** **A** for this PR scope once approved; **C** as optional later refactor. [Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test) assumes **A** in its approach text — hold implementation of the public seam until **D5** is recorded approved.
+**Recommendation:** **A** — implement in **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** for this PR. **C** deferred.
 
-**Relationship to [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness):** Proposed split — **D5-A** in-memory integration test in **gap-closure PR**; **D24-B** Playwright harness + first gap-audit UI spec in a **follow-up PR**; shared JSON reply/project fixtures. Both **unapproved**.
+**Relationship to [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness):** **D5-A** = in-memory engine proof (**approved**); **D24-B** UI harness **not approved**; shared fixtures.
 
 ---
 
@@ -1847,7 +1875,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
-- **Decision 24:** approve **24-B** UI harness + **24-P-A** dual perf jobs (**NFR-1**); **5-A** still pending.
+- **Decision 24:** approve **24-B** UI harness + **24-P-B** heuristics-first perf (**NFR-1**).
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
@@ -1856,4 +1884,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; remainder awaiting approval to build.*
