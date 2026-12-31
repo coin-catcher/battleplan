@@ -21,6 +21,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
 | **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
+| **Build** | **Phased checklist-driven build** — generate `BUILD-CHECKLIST.md` after decisions settle; four implementation PR phases; verify between items | **Dec 31, 2026, ~5:36 PM ET** (Chris) | See [Build process (approved)](#build-process-approved). **Do not** generate the checklist until remaining decisions are settled. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
@@ -2086,6 +2087,39 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 
 ---
 
+## Build process (approved) {#build-process-approved}
+
+Chris **Dec 31, 2026, ~5:36 PM ET**.
+
+**When checklist is created (not yet):** After **remaining decisions** in this plan are settled, generate a separate **`docs/specs/auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md`** from approved requirements only:
+
+- One line per **buildable** item.
+- Tags: **source decision id** (e.g. `1-A`, `6-T`, `23-B`).
+- Each line includes **acceptance check** and **proving test** (unit, integration, or named scenario).
+- **Exclude** rejected and superseded options.
+
+**Phased PRs** (reorder a phase only if a hard dependency requires it, and record why in the plan):
+
+| Phase | Scope | Typical decision ids |
+|-------|--------|----------------------|
+| **1** | Gap closure (Gaps **1–4** per approved **1**, **2**, **3**, **4-A′**, **5**, **20-A′**, **22-A**, **23-B**, etc.) | **1–5**, **20**, **22**, **23**, gap sections |
+| **2** | Shared **scorer CLI** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags) | **6-A′′**, **6-T** |
+| **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
+| **4** | **D21** Docker local models fleet | **21** |
+
+**Agent execution rules:**
+
+- Work the checklist **top to bottom**.
+- Tick each item (`[x]`) in **`BUILD-CHECKLIST.md` in the same commit** as the implementing code.
+- Run **`npm run verify`** before moving to the next item.
+- If an item cannot be done **as written**, **stop** and **flag** Chris — do not improvise alternate scope.
+
+**Between phases:** Battleplan bot verifies the phase against the checklist and sends Chris a **summary report** before starting the next phase. Long phases may use a **fresh agent session** seeded with the checklist plus the relevant approved decision excerpts.
+
+**Explicit:** This section does **not** authorize generating **`BUILD-CHECKLIST.md`** yet.
+
+---
+
 ## Post-gap PR checklist (human)
 
 - [ ] Chris approves this plan.
@@ -2125,4 +2159,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; remainder awaiting approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **build process** (~5:36 PM ET), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; **`BUILD-CHECKLIST.md` not generated until decisions settled**; remainder awaiting approval to build.*
