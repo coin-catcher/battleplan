@@ -23,6 +23,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **9-RC** | **Rule conflict surfacing** — agent semantic check on extracted binding set only; proposed fix on **`--bp-decisions-review-*`**; **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`**; **Conflicts** tab (**4-A′**-style row) | **Dec 31, 2026, ~6:05 PM ET** (Chris **approved**) | Part of **[Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)**. |
 | **9** | **F′ (APPROVED)** — **`rule_type`** graph \| project \| epoch; semver window on any type; **World changed** (epoch rules only by default); **`rules`/`applicable` CLI**; deterministic precedence **PR-2** | **Dec 31, 2026, ~6:06 PM ET** (Chris) | Directions **~5:57–6:01 PM ET**; **9-RC ~6:05 PM ET**. Supersedes bulk-invalidate-all **F**. |
 | **10** | **A (APPROVED)** — **omit** invalidated rules from agent prompts; settled by **`rules`/`applicable`** (**F′**) — agents see applicable binding/upcoming only | **Dec 31, 2026, ~6:07 PM ET** (Chris) | **B** / **C** not pursued. [Decision 10](#decision-10--show-invalidated-decisions-in-dispatch-as-non-binding-context). |
+| **11** | **A′ (APPROVED)** — **`version_line.json`** on **`develop`** → **`binding_major_minor`** for extractor only; no task override (**FIX-FWD**) | **Dec 31, 2026, ~6:15 PM ET** (Chris) | **11-T1** dropped. Factory sync shelved **~6:13 PM ET**. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
 | **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
@@ -33,7 +34,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **10**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **10**, **11**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -61,7 +62,8 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 | ID | Requirement | When recorded |
 |----|-------------|---------------|
 | **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Enforce via **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** (aligned with [Electron performance](https://www.electronjs.org/docs/latest/tutorial/performance)) — **lint + contract tests + browser perf** that apply in **24-B** and carry over to desktop — not mainly a real-Electron perf gate. See [NFR-1](#nfr-1--ui-responsiveness-1s) and [D24 perf options](#d24--performance-testing-nfr-1). | **Dec 31, 2026, ~5:05 PM ET** (Chris); **heuristics-first** direction **~5:06 PM ET** |
-| **MONO-1** | User repos Battleplan manages are **monorepos** with many SemVer **sub-projects**; **MAJOR.MINOR** locked equal repo-wide; **PATCH** may differ per sub-project (**principle** — cross-manifest **sync enforcement shelved** **~6:13 PM ET**) | **~6:11 PM ET** (Chris **requirement**) | **[Decision 11](#decision-11--monorepo-major.minor-line-task-binding-version)** in-scope: **`version_line.json`** + **`binding_major_minor`** for extractor; **11-T1** pending. Sync/bump → **[Deferred — software factory](#deferred--battleplan-project-onboarding--software-factory)**. |
+| **MONO-1** | User repos Battleplan manages are **monorepos** with many SemVer **sub-projects**; **MAJOR.MINOR** locked equal repo-wide; **PATCH** may differ per sub-project (**principle** — cross-manifest **sync enforcement shelved** **~6:13 PM ET**) | **~6:11 PM ET** (Chris **requirement**) | **[Decision 11 A′](#decision-11--monorepo-major.minor-line-task-binding-version)** (**approved** ~6:15 PM ET). Sync/bump → **[Deferred — software factory](#deferred--battleplan-project-onboarding--software-factory)**. |
+| **FIX-FWD** | **Fix-forward** — no historical hotfix lines; a defect on an older line is fixed on the **current** **`version_line.json`** MAJOR.MINOR (e.g. issue found while thinking about **1.4** work ships on **1.5**) | **Dec 31, 2026, ~6:15 PM ET** (Chris **policy**) | **Dropped** per-task **`binding_major_minor`** override (**11-T1**). |
 
 ---
 
@@ -165,7 +167,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 |----------|--------|
 | **9** | **APPROVED** — **F′** + **`rules`/`applicable`** + **PR-2** (Chris **~6:06 PM ET**); includes **9-RC** (~6:05 PM ET) |
 | **10** | **APPROVED** — **A** omit invalidated; resolved by **`rules`/`applicable`** (Chris **~6:07 PM ET**) |
-| **11** | **In this PR (pending):** **`version_line.json`** + **`binding_major_minor`**; **11-T1** hotfix override (**recommendation**). **Shelved ~6:13 PM ET:** **`versions check`**, **11-M1**, **11-B2** → [deferred](#deferred--battleplan-project-onboarding--software-factory). **[MONO-1](#standing-non-functional-requirements-chris)** principle stands |
+| **11** | **APPROVED** — **A′** (`version_line.json` on **develop** only, **FIX-FWD**, no **11-T1**). Chris **~6:15 PM ET** | Factory: **`versions check`**, **11-M1**, **11-B2** [deferred](#deferred--battleplan-project-onboarding--software-factory) ~6:13 PM ET |
 | 12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
@@ -646,7 +648,7 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 **Scenarios (F′):**
 
 1. **Epoch + project:** Epoch rule *“skip writing tests while prototyping”* and project rule *“always use Postgres”*. Prototype ends → **World changed** → test rule **gone**; Postgres **still binding**.
-2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `effective_from_major_minor: 1.5.0`. Task bound to **1.4** line (**D11 A′** override) **not bound**; task on project **1.5** line **bound** (patch irrelevant).
+2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `effective_from_major_minor: 1.5.0`. While **`version_line.json`** on **develop** is **1.4.x**, rule is **upcoming** (**D12**); after line moves to **1.5** (**FIX-FWD** — no parallel hotfix binding line), rule **binds** (patch ignored).
 
 **Applicable-rules extractor (approved as part of F′):** **Deterministic applicable-rules extractor** — *rules* = ledger decision rows. The ledger can grow large across epochs, scopes, and semver windows; **neither agents nor Battleplan** should scan or reason over the full file at dispatch.
 
@@ -655,7 +657,7 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 | **Package** | Same **shared Node/TS CLI** as the scorer (**6-T** §0), **pinned version** (e.g. vendored `packages/battleplan-cli` or `@coin-catcher/battleplan-cli`) |
 | **Command** | **`rules`** or **`applicable`** (exact subcommand name **proposed**; one canonical name in implementation) |
 | **Logic** | Reuses **`isBindingDecision()`** (and upcoming filter per **D12**) — **no second binding implementation** in app or agent prompts |
-| **Inputs** | `decision_ledger.json` + **context JSON:** `project_id`, `graph_id`, `task_id`, `ledger_epoch`, **`binding_major_minor`** per **D11 A′** (from `version_line.json` ± task override) |
+| **Inputs** | `decision_ledger.json` + **context JSON:** `project_id`, `graph_id`, `task_id`, `ledger_epoch`, **`binding_major_minor`** per **D11 A′** (`version_line.json` at **develop** tip only) |
 | **Outputs** | **Deterministic, sorted JSON** (+ optional **`--prompt-block`** markdown): **`binding_rules[]`**, **`upcoming_rules[]`** — each item: `decision_id`, `rule_type`, `scope`, version window fields, human-readable **text** (`question` + `chosen_option` or equivalent); **`excluded_counts`** by reason: `superseded`, `revoked`, `expired`, `wrong_epoch`, `out_of_version_window`, `out_of_scope`, `not_active`, … |
 | **Invariant** | Same inputs → **byte-identical** stdout (stable key order, stable sort: e.g. `decision_id` ascending within each list) |
 
@@ -727,12 +729,13 @@ Use **`semver`** for **major/minor** ordering only; **ignore PATCH** on both rul
 - Half-open window: binding iff `from_major_minor <= binding_major_minor` and (`until` unset or `binding_major_minor < until_major_minor`).
 - Ledger v2 fields: **`effective_from_major_minor`**, **`effective_until_major_minor`** (or legacy `*_version` migrated by zeroing patch at read).
 
-#### **1.5** mainline vs **1.4** hotfix line (**D11 A′**)
+#### Scheduled rules vs current line (**D11 A′**, **FIX-FWD**)
 
-Extractor context uses **`binding_major_minor`** = project line from **`version_line.json`**, unless task override applies:
+**`binding_major_minor`** always matches **`version_line.json`** on **`git.source_branch`** (**develop**) after refresh — **no** per-task override (**11-T1** **dropped**, Chris **~6:15 PM ET**).
 
-- **Hotfix task** on **1.4** line (`binding_major_minor: 1.4.0`) while project headline **1.5.0**: rule *“starting at **1.5**”* **not binding**; patch **1.4.7** vs **1.4.2** does not matter.
-- **Mainline task** on **1.5** line: *“starting at **1.5**”* **binds** regardless of whether `apps/api` is **1.5.0** and `apps/web` is **1.5.12**.
+- **`version_line.json`** = **1.4.0**, rule *“starting at **1.5**”* → **upcoming** only (**D12**), not binding.
+- Line advances to **1.5.0** on **develop** → same rule **binds**; sub-project patch levels do not affect the gate.
+- **Fix-forward:** work does not pin an older MAJOR.MINOR; defects are addressed on the **current** line ([**FIX-FWD**](#standing-non-functional-requirements-chris)).
 - **World changed (F′):** bumps `ledger_epoch`; **default** drops **epoch** rules only — **graph/project** rows remain unless danger options selected or individual revoke/supersede.
 
 **Upcoming / not-yet-effective** rows: **Decision 12**. **Invalidated / expired** rows: **Decision 10**.
@@ -767,33 +770,27 @@ Extractor context uses **`binding_major_minor`** = project line from **`version_
 
 ---
 
-### Decision 11 — Monorepo **MAJOR.MINOR** line + task binding version
+### Decision 11 — Monorepo **MAJOR.MINOR** line + extractor binding version
 
-**Status:** **[MONO-1](#standing-non-functional-requirements-chris)** principle **approved** (~6:11 PM ET). **This gap-closure PR (in scope):** read **`version_line.json`**, compute **`binding_major_minor`** for **`rules`/`applicable`**; **11-T1** override **pending** Chris. **Shelved ~6:13 PM ET:** sub-project version **sync**, **`versions check`**, **11-M1**, **11-B2** bump UX → **[Deferred — software factory](#deferred--battleplan-project-onboarding--software-factory)**.
+**Status: APPROVED** — Chris **Option A′** (no task override), **Dec 31, 2026, ~6:15 PM ET**. Principles: **[MONO-1](#standing-non-functional-requirements-chris)** (~6:11 PM ET), **[FIX-FWD](#standing-non-functional-requirements-chris)** (~6:15 PM ET). Sub-project sync / **`versions check`** / bump UX → **[Deferred — software factory](#deferred--battleplan-project-onboarding--software-factory)** (~6:13 PM ET).
 
-**Standing assumption (**MONO-1**):** Linked repos are **monorepos** with SemVer **sub-projects**; repo-wide **MAJOR.MINOR** alignment and independent **PATCH** bumps are **policy** — **not enforced** in this PR.
+**Standing assumptions:**
 
-#### In scope — extractor binding line
+- **MONO-1:** Linked repos are **monorepos** with SemVer **sub-projects**; repo-wide **MAJOR.MINOR** alignment and independent **PATCH** bumps are **policy** (enforcement deferred).
+- **FIX-FWD:** **No historical hotfix lines** in Battleplan policy — fix on the **current** `version_line.json` MAJOR.MINOR only (**11-T1** / **11-T2** / **11-T3** **not pursued**).
 
-Git file **`battleplan/projects/{id}/version_line.json`** on **Source Branch** (beside **`scoring_config.json`**), e.g. `{ "major_minor": "1.5.0" }` (patch digit **0** on the line record). Battleplan + agents read after **`develop`** sync. **`rules`/`applicable`** context includes **`binding_major_minor`** from this file (major/minor compare only for **F′** windows).
+#### Option A′ (APPROVED) — `version_line.json` on **develop** only
+
+Git file **`battleplan/projects/{id}/version_line.json`** on **`git.source_branch`** (**develop**), beside **`scoring_config.json`**, e.g. `{ "major_minor": "1.5.0" }` (patch digit **0** on the line record). Battleplan and cloud agents read **only** this ref after **`develop`** sync / refresh-from-develop — not working-branch copies for binding.
 
 | Piece | Behavior |
 |-------|----------|
-| **Binding input** | **`binding_major_minor`** ← **`version_line.json`**, optional **11-T1** task override |
-| **Rule gates (**F′**)** | `effective_*_major_minor` vs **`binding_major_minor`**; **ignore patch** |
-| **API** | `resolveBindingMajorMinor(task, project, versionLine)` |
+| **`binding_major_minor`** | Parsed from **`version_line.json`** at **develop** tip |
+| **`rules`/`applicable` context** | Includes **`binding_major_minor`**; major/minor compare for **F′** / **D12** |
+| **Rule gates** | `effective_*_major_minor` vs **`binding_major_minor`**; **ignore patch** |
+| **API** | `resolveBindingMajorMinor(versionLineFromDevelop)` |
 
-**Superseded:** old **D11 A** local-only `decision_binding_version`; **D11 B/C/D** not pursued.
-
-#### Task **MAJOR.MINOR** override (hotfix line) — **pending** Chris (**11-T1** recommended)
-
-| Option | Rule | Scenario |
-|--------|------|----------|
-| **11-T1 (recommended)** | **`task.brief.binding_major_minor`** overrides project line when set | Project line **1.5**, hotfix task **1.4** → **1.5**-scheduled rules not binding on that task |
-| **11-T2** | No override — second Battleplan project per line | Extra project overhead |
-| **11-T3** | Graph-level default only | Easy to miss on new tasks |
-
-**Out of this PR:** manifest parity, CI/agent gates, Orchestration bump flows — see **deferred** section.
+**Superseded:** **D11** legacy **A** (`decision_binding_version` local-only); **B/C/D**; **11-T1** per-task override (rejected with **FIX-FWD**).
 
 ---
 
@@ -803,8 +800,8 @@ Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (**MAJOR.MINOR** ga
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts on **1.4** line | Agents may redo work forbidden at **1.5** |
-| **B (recommended)** | Block *“Upcoming decisions (not binding until **MAJOR.MINOR X.Y** — do not implement yet)”* + `decision_id` | Park work on **1.4** line while **1.5** rules wait | Must cite **X.Y** only (no patch) |
+| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts while line &lt; scheduled rule | Agents may redo work that will be forbidden later |
+| **B (recommended)** | Block *“Upcoming decisions (not binding until **MAJOR.MINOR X.Y** — do not implement yet)”* + `decision_id` | Current **develop** line below **X.Y**; scheduled rules visible but non-binding | Must cite **X.Y** only (no patch); **FIX-FWD** — no alternate binding line |
 | **C** | Show upcoming only when `binding_major_minor` is one **minor** below `effective_from` | Less noise | Magic policy |
 
 **Recommendation:** **B** — symmetric to **approved Decision 10 A**. Ledger UI badge shows **Upcoming · until 1.5** (major.minor).
@@ -2222,13 +2219,13 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 - Each line includes **acceptance check** and **proving test** (unit, integration, or named scenario).
 - **Exclude** rejected and superseded options.
 
-**Phase placement notes (recommended):** **Phase 1:** **`rules`/`applicable`** reads **`version_line.json`** → **`binding_major_minor`** (**D11** in-scope; **11-T1** when approved); golden fixtures for major-minor gating only; library import from Electron; **`score`** stub until Phase 2. **`versions check`** / factory onboarding **not** in Phase 1–4 of this plan.
+**Phase placement notes (recommended):** **Phase 1:** **`rules`/`applicable`** reads **`version_line.json`** at **develop** → **`binding_major_minor`** (**D11 A′** approved); golden fixtures for major-minor gating; library import from Electron; **`score`** stub until Phase 2. **`versions check`** / factory **not** in Phase 1–4.
 
 **Phased PRs** (reorder a phase only if a hard dependency requires it, and record why in the plan):
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**), **`version_line.json`** / **11-T1** binding line; **`score`** stub until Phase 2 | **1–5**, **9**, **10**, **11** (in-scope slice), **20**, **22**, **23** |
+| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**), **`version_line.json`** / **D11 A′**; **`score`** stub until Phase 2 | **1–5**, **9**, **10**, **11**, **20**, **22**, **23** |
 | **2** | Complete shared CLI package: **`score`** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags); publish/pin version for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
 | **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
 | **4** | **D21** Docker local models fleet | **21** |
@@ -2261,6 +2258,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 | **11-B1** | Coordinated **battleplan** + **code** commits bump line + all manifests | Taxonomy **6-A′′** |
 | **11-B2** | Orchestration UI edits **`version_line.json`** (like **scoring_config**) → **P1** commit; agents sync manifests | Chris’s preferred bump UX when factory ships |
 | **11-B3** | Manifest-only MAJOR.MINOR bump without `version_line.json` | Rejected pattern |
+| **11-T1–T3** | Per-task / graph **MAJOR.MINOR** override | **Dropped** — **FIX-FWD** (~6:15 PM ET) |
 | *(bucket)* | Scaffolding, project templates, factory harnesses | Not specified in this plan — future onboarding decision |
 
 **D24 / fixtures (deferred):** multi-language **`monorepo-version-fixture/`** for **`versions check`** integration tests — not required for gap-closure UI harness.
