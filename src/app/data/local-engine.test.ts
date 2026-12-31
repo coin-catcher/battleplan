@@ -11,7 +11,7 @@ import { CursorAgentBusyError } from './cursor-agent-busy';
 import { LocalEngine } from './local-engine';
 import type { BattleplanRepository } from './repository';
 
-class MemoryRepository implements BattleplanRepository {
+export class MemoryRepository implements BattleplanRepository {
   projects = new Map<string, Project>();
   tasks = new Map<string, ProjectTask>();
   code = new Map<string, TaskCodeOutput>();
@@ -99,6 +99,16 @@ class MemoryRepository implements BattleplanRepository {
   }
   async ensureLocalWorkspaceLayout(): Promise<void> { return; }
   async stageUpstreamInputsForTask(): Promise<number> { return 0; }
+  decisionLedger: import('../core/decision-ledger-document').DecisionLedgerDocument | null = null;
+  async readDecisionLedgerDocument(): Promise<import('../core/decision-ledger-document').DecisionLedgerDocument | null> {
+    return this.decisionLedger;
+  }
+  async writeDecisionLedgerDocument(
+    _projectId: string,
+    document: import('../core/decision-ledger-document').DecisionLedgerDocument,
+  ): Promise<void> {
+    this.decisionLedger = document;
+  }
 }
 
 function cursor(): CursorClient & { prompts: string[] } {

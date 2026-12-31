@@ -34,6 +34,7 @@ export function buildOrchestrationReExecuteMessage(parts: {
   upstreamHandoff?: string;
   crossGraphRationale?: string;
   objectivesReminder?: string;
+  decisionsBlock?: string;
 }): string {
   const blocks = [
     'Task graph orchestration has re-queued this task.',
@@ -41,6 +42,7 @@ export function buildOrchestrationReExecuteMessage(parts: {
     'Re-evaluate your objectives and implementation plan using the updated upstream inputs and cross-task context below.',
     NO_HUMAN_REVIEW_GRILLING_INSTRUCTION,
   ];
+  if (parts.decisionsBlock?.trim()) blocks.push(parts.decisionsBlock.trim());
   if (parts.inputDocuments?.trim()) blocks.push(parts.inputDocuments.trim());
   if (parts.upstreamHandoff?.trim()) blocks.push(parts.upstreamHandoff.trim());
   if (parts.crossGraphRationale?.trim()) {
