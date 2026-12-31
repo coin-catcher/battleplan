@@ -154,7 +154,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 6–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** Chris leans **B**; perf **24-P-B** recommended) |
+| 6–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**6:** Chris rejected old granular list; leans **A′′**; **24:** leans **B** / **24-P-B**) |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -524,9 +524,9 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 11–12 | Orchestration gap-audit integration test (gated cloud LLM round-trip fixture) | 4 |
 | 13–14 | `docs: update REPORT.md` + storage notes | — |
 
-**Total (granular plan, post–**D9–13**, **D22**, **23-B**, **4-A′** scope):** **~15–17** commits on top of `887d990` (report baseline) — **Gap 1** up to **4** (Approvals UI foldable into Gap 3), **Gap 2** **2**, **Gap 3** **4**, **Gap 4** **2**, **docs** **2**; exact count depends on folding Gap 1 #4 into Gap 3 #4 and whether **D22** scoring shares a commit with DONE extract. Alternative: **4 commits** (one per gap) if Chris approves [Decision 6-B](#decision-6--commit-granularity).
+**Total (gap-closure implementation on `battleplan` repo):** sized by **[Decision 6](#decision-6--commit-granularity)** when approved. Chris **rejected** pre-planned **~15–17** feature commits (**old 6-A**). Interim dev workflow below stands until **6-A′′** (or another **D6** option) is approved.
 
-*Pending [Decision 6](#decision-6--commit-granularity) — recommendation **6-A** aligned with granular row above (~15–17), not the older ~13–14 line.*
+*Historic granular sketch (superseded for policy, still useful as work breakdown): ~15–17 commits across gaps 1–4 + docs.*
 
 ---
 
@@ -1809,13 +1809,74 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 
 ### Decision 6 — Commit granularity?
 
+**Status: Not approved** — Chris **rejected** the prior **6-A** mechanics (~15–17 pre-planned gap-closure SHAs) **Dec 31, 2026, ~5:14 PM ET**. **Recommendation:** **Option A′′** (Chris’s direction below) once he confirms.
+
+Applies to **(a)** commits Cursor coding agents make in the **user’s linked code repository** under Battleplan orchestration, and **(b)** how we describe/commit work on the **Battleplan app repo** (map categories analogously: e.g. `docs/specs` decision records vs feature code).
+
+#### Commit taxonomy (A′′ core — Chris, ~5:14 PM ET)
+
+**Never mix categories in one commit.**
+
+| Order | Category | Contents | Count per task |
+|-------|----------|----------|----------------|
+| **1** | **Decision commit** | **`decision_ledger.json`** only — new / supersede / revoke / expire / epoch bump / invalidation events ([D9](#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue), [D13](#decision-13--agent-reported-decision-invalidation-decision-invalidations), human confirm) | **≤ 1** if needed |
+| **2** | **Battleplan config commit** | Task / graph / project **Battleplan** surface only — **`task_graphs.json`** (edges, coords, node briefs), gap-audit / analyze-graph **brief amendments** on any task, other git-synced paths under `battleplan/projects/…` that are **planning metadata** (not application source) | **≤ 1** if needed |
+| **3…n** | **Code commits** | Everything else (`src/`, `faas/`, etc.) — **as many as the agent judges**, lumpy OK, any order | Unbounded |
+
+**Not in git (local Electron/IDB only):** `project_config.json`, `task_config.json` per [`BATTLEPLAN_STORAGE_V2.md`](../../BATTLEPLAN_STORAGE_V2.md) — orchestration UI, chat, PAT, Cursor ids. Category **2** targets **git-synced** planning files, not those local JSON files (graph edges/briefs live in **`task_graphs.json`** for git).
+
+#### Repo investigation — where files live & sync today (Dec 2026)
+
+| Layer | Location | Git? |
+|-------|----------|------|
+| **User code repo** (project `repo_url`) | Git-relative `battleplan/projects/{projectId}/task_graphs.json`, `…/decision_ledger.json`, `…/tasks/{taskId}/outputs/…` | **Yes** — same repo as product code (`battleplan/` prefix), **not** a separate Battleplan-only remote |
+| **Local workspace** (`FileRepository` / `userData`) | `{BATTLEPLAN_ROOT}/projects/{id}/project_config.json`, `task_graphs.json`, `decision_ledger.json`, `tasks/{id}/task_config.json` | Local mirrors; git mirror under `{BATTLEPLAN_ROOT}/battleplan/…` via `writeGitMirrorFile` |
+| **Browser dev** | `IdbRepository` + in-memory `gitMirror` Map | No real git; paths simulated |
+| **Git tab “Sync & push task graphs”** | `LocalEngine.syncTaskGraphsToGitMirror` → `pushTaskGraphsDocumentToSourceBranch` ([`task-graphs-github.ts`](../../src/app/core/task-graphs-github.ts)) | Pushes **`task_graphs.json` only** today (message `Battleplan: update {path}`) |
+| **Decision ledger** | `persistDecisionLedgerEntries` → `writeDecisionLedgerDocument`; mirror updated on sync | **Gap:** ledger written to **local + git mirror** in `syncTaskGraphsToGitMirror` but **not** pushed to GitHub in the same API call — **D6-A′′** needs **dedicated decision commit** push |
+
+**IPC:** Renderer → `IpcRepository` → main `FileRepository` for persistence; GitHub via **Contents API** in main/renderer (`upsertGithubRepositoryFile`), not `git` CLI in app.
+
+#### Proposed mechanics (A′′)
+
+1. **Battleplan-owned commits (deterministic):** After ledger mutation (task DONE, gap-audit apply, drawer supersede/revoke/**13R** revert, **D9** bulk epoch) or after config/graph apply, Battleplan stages **exactly one** GitHub commit per category per orchestration step — coding agent **does not** hand-edit `decision_ledger.json` or `task_graphs.json` on the agent branch.
+2. **Message convention:**  
+   - `decisions(<task-slug-or-id>): <summary>`  
+   - `battleplan(<task-slug-or-id>): <summary>` (e.g. gap-audit brief merge)  
+   **Trailers:** `Battleplan-Task: <uuid>`, `Battleplan-Run: <cursor-run-id>`, `Battleplan-Audit: <gap-audit-id>` (when applicable).
+3. **Agent prompt contract:** Dispatch / Execute prompts list **forbidden paths** for code commits: `battleplan/projects/*/decision_ledger.json`, `battleplan/projects/*/task_graphs.json`, and other classified config globs.
+4. **Enforcement:** Path classifier (`tools/commit-category-check` or similar):  
+   - **CI** on agent branch (GitHub Action) + optional **pre-push hook** in template  
+   - **Battleplan-side** check before `upsertGithubRepositoryFile` batch / before marking task DONE if mixed diff detected  
+   Fails if a single commit touches both **decision** paths and **code** paths, or **decision + battleplan config** if policy requires separate SHAs (always per taxonomy).
+
+#### Scenarios
+
+- **(a) Revert bad auto-applied brief amendment:** `git revert <battleplan-commit-sha>` only — code untouched.
+- **(b) Roll back ledger without code:** `git revert <decisions-commit-sha>` or forward-fix via new **decision commit** (supersede/revoke), not code revert.
+- **(c) Bisect code bug:** `git bisect` skipping **`decisions(`** / **`battleplan(`** prefixes (or trailer filters).
+
+#### Interaction with approved ledger features
+
+| Feature | A′′ behavior |
+|---------|----------------|
+| **D9 epoch / bulk “World changed”** | Emits **decision commit** only (epoch + invalidation events) |
+| **D13 agent invalidation** | Auto-revoke → **decision commit**; sub-threshold audit → no git until promoted |
+| **13R human disagree** | Drawer **Revert** → new **decision** entry (supersede chain) → **decision commit** — **not** `git revert` of code |
+| **D23 drawer** supersede/revoke/confirm | Same — **decision commit** per atomic write batch |
+| **Gap-audit apply (4-A′ approve)** | **battleplan config commit** for merged brief/graph ops; separate **decision commit** if audit also records formal decisions |
+
+**Recommendation:** Ship **6-A′′** with GitHub API **multi-file commits per category** (extend beyond single-file `pushTaskGraphsDocumentToSourceBranch`); fix ledger **push gap**; agent + Battleplan enforcement.
+
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | **~15–17** small commits per [combined order](#combined-commit-order-recommended) (D9–13 / D22 / 23-B / 4-A′ scope) | Reviewable diffs | More SHAs than original 12-commit sketch |
-| **B** | 4 commits (one per gap) | Faster review batches | Larger diffs |
-| **C** | 1 squash commit | Single changelog entry | Hard to review |
+| **A (rejected)** | ~15–17 pre-planned gap-closure commits on `battleplan` repo | Reviewable | Chris rejected as policy template |
+| **B** | 4 commits (one per gap) on app repo | Fewer SHAs | Still mixes concerns vs A′′ |
+| **C** | 1 squash | Simple changelog | Unreviewable |
+| **A′′ (recommended, pending Chris)** | **Taxonomy above** for orchestrated **user-repo** work; app repo follows same **separation spirit** | Revert/bisect; agents don’t corrupt ledger/graph | Requires push pipeline + classifier build |
+| **6-D** | Taxonomy as **guidelines** only (no enforcement) | Lightest | Mixed commits return |
 
-**Recommendation:** **A** (consistent with original 12-commit spec spirit).
+**Scenario (A′′):** Task DONE adds ledger row + gap-audit amends task B goal → Battleplan creates **decision** SHA then **battleplan** SHA; agent pushes three **code** commits touching `src/` only; classifier rejects a fourth commit that also edits `decision_ledger.json`.
 
 ---
 
@@ -1876,6 +1937,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
 - **Decision 24:** approve **24-B** UI harness + **24-P-B** heuristics-first perf (**NFR-1**).
+- **Decision 6:** confirm **A′′** commit taxonomy + GitHub push/enforcement.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
