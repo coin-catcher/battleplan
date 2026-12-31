@@ -19,13 +19,14 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
+| **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; Battleplan-owned planning commits; path enforcement | **Dec 31, 2026, ~5:16 PM ET** (Chris) | See [D6 mechanics](#decision-6--commit-granularity) — branch binding **B3**, flush **R1**, project-scope **P1**. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -154,7 +155,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 6–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**6:** Chris rejected old granular list; leans **A′′**; **24:** leans **B** / **24-P-B**) |
+| 7–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — decision / battleplan / code taxonomy + git push mechanics below |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -524,7 +526,7 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 11–12 | Orchestration gap-audit integration test (gated cloud LLM round-trip fixture) | 4 |
 | 13–14 | `docs: update REPORT.md` + storage notes | — |
 
-**Total (gap-closure implementation on `battleplan` repo):** sized by **[Decision 6](#decision-6--commit-granularity)** when approved. Chris **rejected** pre-planned **~15–17** feature commits (**old 6-A**). Interim dev workflow below stands until **6-A′′** (or another **D6** option) is approved.
+**Total (gap-closure implementation on `battleplan` repo):** **Decision 6-A′′ approved** — implementation commits follow **decision / battleplan / code** taxonomy on **B3** task branches (**R1** flush, **P1** project scope); Chris **rejected** pre-planned **~15–17** SHAs as policy (**old 6-A**). Gap work breakdown below remains a sizing guide, not a fixed SHA list.
 
 *Historic granular sketch (superseded for policy, still useful as work breakdown): ~15–17 commits across gaps 1–4 + docs.*
 
@@ -1809,7 +1811,7 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 
 ### Decision 6 — Commit granularity?
 
-**Status: Not approved** — Chris **rejected** the prior **6-A** mechanics (~15–17 pre-planned gap-closure SHAs) **Dec 31, 2026, ~5:14 PM ET**. **Recommendation:** **Option A′′** (Chris’s direction below) once he confirms.
+**Status: APPROVED** — Chris selected **Option A′′**, **Dec 31, 2026, ~5:16 PM ET** (rejects prior **6-A** ~15–17 SHAs on the app repo, **Dec 31, ~5:14 PM ET**).
 
 Applies to **(a)** commits Cursor coding agents make in the **user’s linked code repository** under Battleplan orchestration, and **(b)** how we describe/commit work on the **Battleplan app repo** (map categories analogously: e.g. `docs/specs` decision records vs feature code).
 
@@ -1833,9 +1835,81 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 | **Local workspace** (`FileRepository` / `userData`) | `{BATTLEPLAN_ROOT}/projects/{id}/project_config.json`, `task_graphs.json`, `decision_ledger.json`, `tasks/{id}/task_config.json` | Local mirrors; git mirror under `{BATTLEPLAN_ROOT}/battleplan/…` via `writeGitMirrorFile` |
 | **Browser dev** | `IdbRepository` + in-memory `gitMirror` Map | No real git; paths simulated |
 | **Git tab “Sync & push task graphs”** | `LocalEngine.syncTaskGraphsToGitMirror` → `pushTaskGraphsDocumentToSourceBranch` ([`task-graphs-github.ts`](../../src/app/core/task-graphs-github.ts)) | Pushes **`task_graphs.json` only** today (message `Battleplan: update {path}`) |
-| **Decision ledger** | `persistDecisionLedgerEntries` → `writeDecisionLedgerDocument`; mirror updated on sync | **Gap:** ledger written to **local + git mirror** in `syncTaskGraphsToGitMirror` but **not** pushed to GitHub in the same API call — **D6-A′′** needs **dedicated decision commit** push |
+| **Decision ledger** | `persistDecisionLedgerEntries` → `writeDecisionLedgerDocument`; mirror updated on sync | **Gap (to close):** ledger mirrored locally but **never pushed** — `pushTaskGraphsDocumentToSourceBranch` updates **`task_graphs.json` only**; **A′′** adds `pushDecisionLedgerDocumentToBranch` + atomic multi-file option |
 
-**IPC:** Renderer → `IpcRepository` → main `FileRepository` for persistence; GitHub via **Contents API** in main/renderer (`upsertGithubRepositoryFile`), not `git` CLI in app.
+**IPC:** Renderer → `IpcRepository` → main `FileRepository` for persistence; GitHub via **Contents API** (`upsertGithubRepositoryFile`), not `git` CLI in app.
+
+#### How Battleplan knows **when** to commit and **which branch** (Chris clarification)
+
+**Investigation — Cursor launch today (`local-engine.ts`, `cursor-browser.ts`):**
+
+| Topic | Today |
+|-------|--------|
+| **createAgent body** | `POST /v1/agents`: `prompt`, `repos: [{ url, startingRef }]`, `autoCreatePR: false`, `workOnCurrentBranch: false` ([`CURSOR_AGENT_DISABLE_PLATFORM_PRS`](../../src/app/data/cursor-browser.ts)) |
+| **Explicit API branch** | Battleplan does **not** send `branchName` (v1 docs list it; community reports validation errors if sent — **verify at implement time**; prefer post-run `run.git.branches`) |
+| **startingRef** | Task **source / sync base** via `agentSyncBaseBranch(project)` → `task_graphs.json` **`git.source_branch`** or `develop` — **not** the task working branch |
+| **Working branch (intent)** | Prompt-only via `agentBranchPolicyLines({ baseBranch, agentBranch })` where `agentBranch` = `currentWorkingBranchTask` → `task.brief.git.working_branch` or default `cursor/<slug>-<taskId[0:8]>` ([`git-branch-policy.ts`](../../src/app/core/git-branch-policy.ts)) |
+| **Stored per task** | `cursor_agent_id`, `latest_run_id`, `cursor_chat_link`; branch in `task.brief.git.working_branch` + `TaskCodeOutput.branch` after run completes |
+| **Agent reply / run poll** | `applyTaskRun` / `importReferencedRuns`: `getRun` → `run.git.branches[]` with `{ repoUrl, branch, prUrl }`; `pickTaskAgentBranch` + `saveCodeOutput` / `syncTaskBriefWorkingBranch` when run **FINISHED** |
+| **Git tab push branch** | `resolveProjectSourceBranch(project)` = **Source branch** (`develop`), **not** task agent branch — mismatch vs where agents push code |
+
+**Does Battleplan need info back from the cloud agent?** **Yes, for branch truth:** the API launch does not persist a guaranteed branch name on the task until **run completion** (unless **B1** pre-assigns and agent obeys prompt). Planning commits must target the **resolved working branch**, not Source branch.
+
+##### (a) Commit **triggers** — when Battleplan must make decision/config commits
+
+Battleplan queues **`PendingPlanningCommit`** rows `{ category: 'decision' | 'battleplan', projectId, taskId?, paths[], baseSha? }` on every durable write:
+
+| Event | Category | Notes |
+|-------|----------|-------|
+| Ledger append/supersede/revoke/epoch (**D9**, **D13**, DONE funnel, **D22** confirm) | **decision** | `persistDecisionLedgerEntries` |
+| Gap-audit / analyze-graph apply after **4-A′** approve | **battleplan** (± **decision** if formal blocks) | `task_graphs` + node briefs |
+| Drawer supersede/revoke/**13R**/**D23** | **decision** | Same persistence path |
+| Mindmap pin / graph-only local edit (if git-synced) | **battleplan** | Optional batch with debounce |
+
+**Flush points (deterministic):**
+
+1. After orchestration step completes and **no Cursor run is IN_FLIGHT** on the bound branch for that task (or host gap-audit run **FINISHED**).
+2. **Before** `launchWithFirstMessage` / next `createRun` on the same task branch (planning files on tip before agent pulls).
+3. Manual **Git → Push planning commits** (debug).
+4. Project-scope queue (**P1** below) on its own flush.
+
+At most **one decision** and **one battleplan** GitHub commit per queue flush per task step.
+
+##### (b) **Branch** for planning commits — options
+
+| Option | Mechanics | Pros | Cons |
+|--------|------------|------|------|
+| **B1** | Battleplan sets branch at launch: persist `task.brief.git.working_branch` (pattern `cursor/<slug>-<id>`) **before** `createAgent`; prompt + future API `branchName` when supported | Deterministic tip; no wait for FINISHED | Agent may still push a different branch if prompt ignored |
+| **B2** | Read `run.git.branches` only after **FINISHED**; planning commits use last picked branch | Matches actual agent behavior today | Ledger/config during run lack git target until done |
+| **B3 (recommended)** | **B1 assign + store** at dispatch; on **FINISHED** compare to `run.git.branches`; mismatch → **Needs attention** drawer row; planning flush uses stored branch only if verified or idle | Safety + early branch id | Extra UI on mismatch |
+
+**Scenario (B3):** Dispatch stores `cursor/auth-oauth-a1b2c3d4`. Agent pushes `cursor/auth-oauth-9f8e7d6c` → drawer shows **branch mismatch**; planning commits held until Chris picks canonical branch.
+
+##### Race / consistency — same branch as agent
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **R1 (recommended)** | Flush planning only when task/agent run **FINISHED** or **idle**; use **Git Data API** (or Contents API with base SHA) to create **one commit** touching `decision_ledger.json` + `task_graphs.json` when both categories due; **retry** on 409 non-fast-forward (re-read head, exponential backoff) | Aligns with Electron perf guidance — avoid fighting active push | Slight delay before git reflects ledger |
+| **R2** | Always push planning to **Source branch** | Simple | Collides with agent workflow; wrong revert surface |
+| **R3** | Separate `battleplan/planning` branch + PR into task branch | Clean isolation | Extra merge burden |
+
+**Scenario (R1):** Agent FINISHED; Battleplan flushes decision + config atomically at branch head; agent already idle — no 409.
+
+##### Project-scope planning (no task branch) — e.g. **D9** epoch from Decisions tab
+
+| Option | Branch | Scenario |
+|--------|--------|----------|
+| **P1 (recommended)** | **`git.source_branch`** (project Source / `develop`) | Project-wide ledger epoch is policy on trunk planning files |
+| **P2** | Dedicated `battleplan/planning` | Long-lived planning lane |
+| **P3** | Current task’s working branch if tab context has task; else **P1** | Mixed |
+
+**Scenario (P1):** Chris **World changed** on project → single **decision** commit on `develop` at `battleplan/projects/{id}/decision_ledger.json`; coding agents on feature branches merge Source later.
+
+##### Close ledger push gap (**approved A′′**)
+
+- Add `pushPlanningFilesToBranch(project, branch, { decisionLedgerUtf8?, taskGraphsUtf8? }, message, trailers)`.
+- Stop relying on manual sync for ledger; **decision** and **battleplan** commits call this separately per taxonomy.
+- Until shipped, treat missing ledger push as **known defect** against **A′′**.
 
 #### Proposed mechanics (A′′)
 
@@ -1873,7 +1947,7 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 | **A (rejected)** | ~15–17 pre-planned gap-closure commits on `battleplan` repo | Reviewable | Chris rejected as policy template |
 | **B** | 4 commits (one per gap) on app repo | Fewer SHAs | Still mixes concerns vs A′′ |
 | **C** | 1 squash | Simple changelog | Unreviewable |
-| **A′′ (recommended, pending Chris)** | **Taxonomy above** for orchestrated **user-repo** work; app repo follows same **separation spirit** | Revert/bisect; agents don’t corrupt ledger/graph | Requires push pipeline + classifier build |
+| **A′′ (APPROVED)** | **Taxonomy** + **B3** branch + **R1** flush + **P1** project scope + ledger push fix | Revert/bisect; agents don’t corrupt ledger/graph | Requires push pipeline + classifier build |
 | **6-D** | Taxonomy as **guidelines** only (no enforcement) | Lightest | Mixed commits return |
 
 **Scenario (A′′):** Task DONE adds ledger row + gap-audit amends task B goal → Battleplan creates **decision** SHA then **battleplan** SHA; agent pushes three **code** commits touching `src/` only; classifier rejects a fourth commit that also edits `decision_ledger.json`.
@@ -1937,7 +2011,6 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
 - **Decision 24:** approve **24-B** UI harness + **24-P-B** heuristics-first perf (**NFR-1**).
-- **Decision 6:** confirm **A′′** commit taxonomy + GitHub push/enforcement.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
@@ -1946,4 +2019,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; remainder awaiting approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; remainder awaiting approval to build.*
