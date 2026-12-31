@@ -16,10 +16,12 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | ID | Approved option | When | Notes |
 |----|-----------------|------|-------|
 | **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
+| **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
+| **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1** and **20**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **20**, and **22**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -48,10 +50,12 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 2–19, **21**–**22**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| 3–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
+| **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
+| **22** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:49 PM ET**; **22-D** shadow optional, default **off**) |
 
 ---
 
@@ -60,7 +64,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
 | **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** (deterministic); when gate fires → **cloud** `blast-radius-llm-ratings` follow-up (**approved Decision 1-A**); `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
-| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **Decision 22** (when approved); also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
+| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **approved Decision 22-A**; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
@@ -191,10 +195,10 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Set `decided_by: 'system'`, attach `source_message_id` / `source_run_id` when known.
    - **Dedupe** via existing `dedupe_key` / `upsertDecisionEntry` semantics.
 
-2. **Trust / status policy** (see **Decision 2** + **Decision 22** when approved):
-   - **Human-confirmed** (`decided_by: human`, formal `decision` block, or **`decision-confirm`** acceptance) → **`active`** without D22 scoring.
-   - **System-inferred** (DONE scan, grilling pairs, free-text inference) → run **decision blast-radius** signal engine (**D22**); tiered outcome: **`active`**, **`active` with notice**, or **`pending_confirm`**.
-   - Until **D22** is approved, Gap 2 doc still describes **Decision 2-B** as the interim recommendation.
+2. **Trust / status policy** (**approved Decision 2-B** + **Decision 22-A**):
+   - **Human-confirmed** (`decided_by: human`, formal `decision` block, or **`decision-confirm-request`** acceptance) → **`active`** without D22 scoring.
+   - **System-inferred** (DONE scan, grilling pairs, free-text inference) → run **decision blast-radius** signal engine (**22-A**); tiered outcome: **`active`**, **`active` with notice**, or **`pending_confirm`**.
+   - Optional **22-D** shadow telemetry when enabled in config — **does not** change status (default **off**).
 
 3. **`afterTaskReachedDone(projectId, taskId)`** in `local-engine.ts` — single funnel called when task newly becomes `DONE`:
    - `updateTask` status `DONE`
@@ -440,15 +444,15 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ### Decision 2 — DONE fallback: auto-activate extracted entries?
 
-**Status:** **Not approved** — Chris reviewing (**Dec 31, 2026**). **[Decision 22](#decision-22--decision-blast-radius-for-auto-inferred-ledger-rows)** refines the recommended path when approved.
+**Status: APPROVED** — Chris selected **Option B**, **Dec 31, 2026, ~4:49 PM ET** (with **approved [Decision 22-A](#decision-22--decision-blast-radius-for-auto-inferred-ledger-rows)**).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A** | All deduped extractions → `status: 'active'` immediately | Simple; maximal capture | Grill pairing false positives propagate |
-| **B (recommended, refined by D22)** | **Formal / human-confirmed** → **`active`**; **system-inferred** → scored by **D22** (not a single grilling=pending rule) | Separates high-trust captures from scanner risk; tiered outcomes | Requires D22 signal table + UI |
+| **B (APPROVED)** | **Formal / human-confirmed** → **`active`**; **system-inferred** → scored by **22-A** (not a single grilling=pending rule) | Separates high-trust captures from scanner risk; tiered outcomes | Requires D22 signal table + UI |
 | **C** | All extractions → `pending_confirm` | Safest | Humans must confirm everything; slows adoption |
 
-**Recommendation (pending D22):** **B** implemented as: **`decision` fence or `decision-confirm` acceptance** → **`active`**, **`decided_by: human`** where applicable; **DONE fallback / inference** → **`scoreDecisionBlastRadius()`** (**D22**). Legacy **B** text (“grilling-only → pending”) is **subsumed** by D22 ratio/forcing rules. After **Decision 9** bulk invalidation, **`pending_confirm`** rows tied to stale epochs should be **cleared or marked stale**.
+**Effective policy:** **`decision` fence or `decision-confirm-request` acceptance** → **`active`**, **`decided_by: human`** where applicable; **DONE fallback / inference** → **`scoreDecisionBlastRadius()`** (**22-A**). After **Decision 9** bulk invalidation, **`pending_confirm`** rows tied to stale epochs should be **cleared or marked stale**.
 
 ---
 
@@ -1347,7 +1351,7 @@ Merge **per-project** overrides into `project_config.local_ai_fleet[]` (**roadma
 
 ### Decision 22 — Decision blast radius for auto-inferred ledger rows?
 
-**Status:** **Not approved** — Chris (owner), **Dec 31, 2026, ~4:46 PM ET**. Refines **[Decision 2](#decision-2--done-fallback-auto-activate-extracted-entries)** while **D2** remains under review.
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~4:49 PM ET** (**22-D** shadow optional, default **off**). Implements **[approved Decision 2-B](#decision-2--done-fallback-auto-activate-extracted-entries)** for system-inferred rows.
 
 #### Problem (Chris)
 
@@ -1441,7 +1445,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **22-A (recommended)** | Full **signal table** + **tiered outcomes** (`active` / **notice+revert** / `pending_confirm`) + **`decision-confirm-request`** contract | Matches Chris risk model; configurable; reuse Gap 1 engine patterns | More UI + config; tune weights on real transcripts |
+| **22-A (APPROVED)** | Full **signal table** + **tiered outcomes** (`active` / **notice+revert** / `pending_confirm`) + **`decision-confirm-request`** contract | Matches Chris risk model; configurable; reuse Gap 1 engine patterns | More UI + config; tune weights on real transcripts |
 | **22-B** | **Binary** — ratio above single threshold → `pending_confirm`, else `active` | Simple to explain | Loses “active with notice” middle tier; more false binds or more friction |
 | **22-C** | **No scoring** — all system-inferred → `pending_confirm` | Safest | Same as **Decision 2-C**; adoption friction |
 | **22-D** | **22-A** + local **Qwen3.5-4B** **shadow** pass: “is this transcript span actually a decision?” (logprobs); **never** changes status | Research for ORI-style tuning; consistent with **D1/D20** (local judge **invalidation-only**, shadow elsewhere) | Extra compute; must not blur with blast-radius rating |
@@ -1453,9 +1457,9 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - **22-C:** Every DONE grilling extraction → **`pending_confirm`** even for crisp fenced-adjacent Q&A — user must click confirm on “use MIT license for new deps” despite explicit typed yes/no.
 - **22-D:** **22-A** routes reversal to **`pending_confirm`**; shadow judge logs **`P(is_decision)=0.12`** on a casual joke message that falsely triggered `source_free_text_inference` — telemetry for tightening lexicon, **status unchanged**.
 
-**Recommendation:** **22-A** — deterministic table + tiered outcomes + **`decision-confirm-request`** for live human promotion; optional **22-D** shadow telemetry behind config flag (default **off**). Implement with **D2-B** as: confirmed/formal → **active**; inferred → **D22**.
+**Recommendation:** **22-A** (**approved**) — deterministic table + tiered outcomes + **`decision-confirm-request`** for live human promotion; optional **22-D** shadow telemetry behind config flag (**approved optional**, default **off**). **Binding with approved D2-B:** confirmed/formal → **active**; inferred → **D22**.
 
-**PR placement:** Can land with **Gap 2** ledger extract once **D22** approved; may be **follow-up** if Chris wants DONE scan shipping under interim **D2-B** grilling rule first.
+**PR placement:** Implement with **Gap 2** ledger extract per approved **D2-B** / **22-A**.
 
 ---
 
@@ -1575,7 +1579,6 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
-- **Decision 22:** Chris approve **decision blast-radius** scoring + **D2-B** refinement; `input_mode` on messages; **`decision-confirm-request`** fence.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
@@ -1584,4 +1587,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Decision 1-A** (blast radius: deterministic gate + cloud rating), **Decision 20-A′** (Qwen3.5-4B **invalidation** judge; supersedes **20-A**), judge telemetry, and **ORI-1** recorded **Dec 31, 2026**; remainder awaiting Chris approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **20-A′**, **22-A** (optional **22-D** shadow off by default), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build.*
