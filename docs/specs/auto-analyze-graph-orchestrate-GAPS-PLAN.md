@@ -17,11 +17,12 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |----|-----------------|------|-------|
 | **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
+| **3** | **A** — **`decision_conflict`** queue drives **supersede**; ledger panel **edit/revoke** for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **20**, and **22**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **20**, and **22**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -50,9 +51,10 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 3–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| 4–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
+| **3** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:50 PM ET**) — conflict queue → supersede; auto-dismiss on revoke/bulk invalidation |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
 | **22** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:49 PM ET**; **22-D** shadow optional, default **off**) |
@@ -458,15 +460,15 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ### Decision 3 — Resolving `decision_conflict` vs editing ledger directly?
 
-**Status:** Chris **leans toward Option A** (conflict queue drives supersede) — **not yet approved.**
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~4:50 PM ET**.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | Conflict queue drives **supersede**; direct edit/revoke available in ledger panel for proactive fixes | Clear audit trail; matches agent contract | Two UI surfaces to learn |
+| **A (APPROVED)** | Conflict queue drives **supersede**; direct **edit/revoke** in ledger panel for proactive fixes | Clear audit trail; matches agent contract | Two UI surfaces to learn |
 | **B** | Conflicts only informational; human must open ledger and edit manually | Minimal logic | Easy to ignore conflicts |
 | **C** | Auto-accept proposed_option after N days | Hands-off | Violates human-in-the-loop spirit |
 
-**Recommendation:** **A** — resolve actions call same `supersedeDecisionEntry` as manual edit. When Chris **revokes** or **bulk-invalidates** the ledger entry referenced by a pending conflict, **auto-dismiss** the conflict (no silent accept of proposed option). If an agent emits `decision_conflict` against an entry that is already `superseded`/`revoked`/`expired`, ingest treats it as **informational** or drops with trace — do not resurrect binding status without a new active entry (**Decision 9**).
+**Effective policy:** Resolve actions call same **`supersedeDecisionEntry`** as manual edit. When Chris **revokes** or **bulk-invalidates** the ledger entry referenced by a pending conflict, **auto-dismiss** the conflict (no silent accept of proposed option). If an agent emits `decision_conflict` against an entry that is already `superseded`/`revoked`/`expired`, ingest treats it as **informational** or drops with trace — do not resurrect binding status without a new active entry (**Decision 9**).
 
 **Vs Decision 13:** `decision_conflict` = “this **active** decision should be **replaced** with a **new chosen_option**” (human picks via queue). `decision-invalidations` = “this decision should **stop binding** because work made it obsolete” (threshold may auto-apply without a replacement). Same task may emit **both**; process **invalidations first** (stop binding), then enqueue **conflict** if a new option is proposed.
 
@@ -1587,4 +1589,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **20-A′**, **22-A** (optional **22-D** shadow off by default), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **20-A′**, **22-A** (optional **22-D** shadow off by default), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build. **Open:** how decisions surface in app UI — Chris reviewing (may follow up).*
