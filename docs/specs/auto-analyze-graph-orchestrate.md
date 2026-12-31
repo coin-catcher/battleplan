@@ -12,6 +12,7 @@ Task graphs are created early (brainstorm / research / Generate Tasks) with limi
 
 1. **Brief amendments** (finer details on the nine pstack brief fields; same task identity) → **auto-approved** when blast radius is **Low** or **Medium**, logged with revertible diff; **High** blast-radius changes to goal/scope/acceptance (and escalated verify/context) go to the human approval screen.
 2. **Structural changes** (new tasks, new edges, title/kind changes, splitting, dependency rewires) → **approval UI** with per-item accept/reject and rationale.
+3. **Decision propagation** — human/agent decisions recorded in a **git-synced decision ledger** and injected into downstream task prompts so the same questions are not re-asked (see § Decision ledger / decision propagation).
 
 ---
 
@@ -402,6 +403,202 @@ sequenceDiagram
 
 ---
 
+## Decision ledger / decision propagation
+
+### Symptom (orchestration today)
+
+Chris answers a decision on task **A** (grilling / chat). Task **A** runs and completes. Task **B** (dependent) starts in a **new** Cursor session and asks the **same** questions again. The decision never reached **B**’s prompt context, or it was never captured in durable form.
+
+### Investigation: how decisions are captured today
+
+| Mechanism | Where | What is stored | Reaches task N+1? |
+|-----------|--------|----------------|-------------------|
+| **Grilling Q&A in chat** | Agent emits `❓ **Qn**` blocks; parsed by `parseGrillingQuestions` (`agent-interaction-prompt.ts`) | Question ids are ephemeral (`q1`, `q2` from regex); human reply via Send or `formatGrillingReplyAcceptRecommendations` → **chat message only** (`local-engine.record` → local message store in `project_config` / task chat files, **not git**) | **No** — downstream `launchWithFirstMessage` does not load upstream chat transcripts |
+| **Grilling UI “accept recommendations”** | `store.acceptAgentGrillingRecommendations` → `sendTaskMessage` with formatted answers (`agent-interaction-prompt.ts`) | Same as chat; **no** write to `task.brief.context` or ledger | **No** |
+| **Target-project question ids (e.g. H1, G1–G6)** | May appear in agent text per **target repo** `AGENTS.md` rules; Battleplan does not assign or persist them | Not modeled in Battleplan types | **No** |
+| **REVIEW / plan approval** | `CURSOR_EXECUTE_PLAN_USER_MESSAGE`, merge approve (`agent-interaction-prompt.ts`, `local-engine` approve paths) | Recorded as user chat intent; plan markdown in assistant turn | **No** structured propagation; only if agent copies plan into artifacts |
+| **Cross-graph orchestration approval** | `approveOrchestrationCrossGraphPrerequisite` → `approved_external_prereq_ids` on run (`graph-orchestration.ts`, `orchestration-dispatch-diagnostics.ts`) | **Dependency unblock only** (task id approved), not semantic Q&A | **No** decision text |
+| **Task brief `context`** | `ProjectTask.brief` / git node in `task_graphs.json` | Static unless human edits or gap audit applies | **Only** what was already in brief at dispatch |
+| **Task completion handoff** | `buildTaskHandoff` on DONE (`task-handoff.ts`, set in `local-engine` merge / no-review complete paths) | `summary` ≈ PR title / `pr_message`, branch, sha, artifacts — **not** grilling decisions | **Partial** — `upstreamHandoffMarkdown` passes summary to **tree parents’ children only** |
+| **Upstream handoff injection** | `upstreamHandoffMarkdown` (`local-engine.ts`) | Iterates **`normalParentIds`** (tree child-link parents only), not full `task_graph_edges` prerequisites | **Misses** ordering/sibling upstream tasks; summary rarely contains decisions |
+| **Input documents** | `buildInputDocumentsSection` (`input-documents.ts`) | Folder paths + `output_manifest` entries from **graph prerequisites** | **No** decision semantics; files may exist but agents re-ask anyway |
+| **Sibling dependency hint** | `launchWithFirstMessage` | One line: completed task ids | **No** decision content |
+| **Output artifacts** | `repo_path`, staged `inputs/` on execute | Agent-written markdown in repo | **Maybe**, if downstream agent reads files — **not guaranteed** in prompt |
+| **Generate Tasks / discovery index** | `graph_discovery_index` (`graph-discovery.ts`, local `project_config`) | Partition summaries — not per-decision | **No** for execution tasks |
+
+### Root cause(s) (file-level)
+
+1. **No durable decision store** — human answers exist only in **local chat** (`local-engine.ts` `record` / `saveMessage`), which is explicitly excluded from git in `docs/BATTLEPLAN_STORAGE_V2.md`.
+2. **Dispatch context is launch-prompt-sized** — each task’s first run uses `launchWithFirstMessage` (`local-engine.ts` ~4525–4566): brief + `buildInputDocumentsSection` + `upstreamHandoffMarkdown` + DAR; **no** upstream transcript and **no** decision rollup.
+3. **Handoff does not capture decisions** — `task.handoff.summary` is set from PR message / title on complete (`local-engine.ts` ~2977, ~3946), not from parsed Q&A.
+4. **Narrow upstream linking** — `upstreamHandoffMarkdown` uses `normalParentIds` (`dependencies.ts`), not `collectUpstreamTaskIds` / full prerequisite edges (`input-documents.ts`), so many graph dependencies never contribute context.
+5. **Brief context not updated on answer** — `updateTask` brief patches are manual or gap-audit-driven; answering grilling does not append to `brief.context`.
+6. **Ephemeral question ids** — `parseGrillingQuestions` ids (`q1`) are not stable across tasks or aligned with project grilling registries (e.g. customer_app **H1/G1**).
+7. **Orchestration re-execute** tells the agent to “keep prior chat history” (`buildOrchestrationReExecuteMessage` in `agent-run-response.ts`) but **only for the same task’s agent** — task **B** still has a blank session.
+
+Auto gap audit without a ledger **helps** briefs but does not fix capture at the moment the human answers; propagation must be **first-class**.
+
+### Decision record (structured, git-synced)
+
+**Storage (recommended):** new document alongside task graphs, same sync/push/pull pipeline as `task_graphs.json`:
+
+| Location | Git path |
+|----------|-----------|
+| Local | `{BATTLEPLAN_ROOT}/projects/{project_id}/decision_ledger.json` |
+| Remote | `battleplan/projects/{project_id}/decision_ledger.json` on **Source Branch** |
+
+Mirror `TASK_GRAPHS_LOCAL_FILE` pattern in `task-graphs-document.ts` (`read` / `write` / `buildDecisionLedgerDocument` / `syncDecisionLedgerToGitMirror`). Optional `format_version` on project (`decision_ledger_format_version`).
+
+**Entry schema (`DecisionLedgerEntry`):**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `decision_id` | string | Stable id: `dec-{uuid}` or project-scoped slug (`H1`, `G3`) when agent/human supplies one |
+| `question` | string | Normalized question text (title + body) |
+| `chosen_option` | string | Selected answer / option label |
+| `rationale` | string? | Why (human or agent) |
+| `decided_by` | `'human' \| 'agent' \| 'system'` | Source |
+| `decided_at` | ISO string | Timestamp |
+| `source_task_id` | string | Task where decision was made |
+| `source_message_id` | string? | Chat message id |
+| `source_run_id` | string? | Cursor run id |
+| `scope` | object | Default `{ kind: 'graph', graph_id }`; also `project`, `cross_graph`, `subtree` (`root_task_id`) |
+| `status` | `'active' \| 'superseded' \| 'revoked'` | Lifecycle |
+| `superseded_by` | string? | `decision_id` |
+| `supersedes` | string? | Prior `decision_id` |
+| `affects_task_ids` | string[]? | Tasks whose briefs/behavior this decision is meant to guide |
+| `affects_brief_fields` | string[]? | e.g. `context`, `acceptance` |
+| `tags` | string[]? | e.g. `auth`, `partition:mds` |
+| `dedupe_key` | string? | Hash of `scope + normalized question` for merge |
+
+**Document envelope:**
+
+```json
+{
+  "project_id": "...",
+  "format_version": 1,
+  "updated_at": "...",
+  "git": { "source_branch": "..." },
+  "entries": [ /* DecisionLedgerEntry[] */ ]
+}
+```
+
+**Consumption audit (local + optional git):** on each dispatch, append to `ProjectTask.handoff.metadata.decision_ids_injected` or `task_config` `last_dispatch_decision_ids` so UI can show “consumed by task B at …”.
+
+### Capture (reliable at decision time)
+
+**Priority order (all dedupe on `dedupe_key` within scope):**
+
+1. **Human answer — structured UI (primary)**  
+   Extend grilling panel (`app.component.html` + `agent-interaction-prompt.ts`): when `resolveAgentInteractionPrompt` returns questions, optional per-question answer fields (default = recommended). On **Send** or **Accept recommendations**, before `sendTaskMessage`, call `recordDecisionsFromGrilling({ task, questions, answers, decided_by: 'human' })`.
+
+2. **Human answer — chat with pairing**  
+   If user sends freeform text while prior assistant turn had parsed questions, match `Q1 (title): answer` lines (`formatGrillingReplyAcceptRecommendations` shape) to questions and record.
+
+3. **Agent-emitted `decision` block (primary for agent-finalized decisions)**  
+   Parse fenced JSON from assistant markdown (same pattern as `graph-json-extract.ts`):
+
+   ````markdown
+   ```decision
+   { "decision_id": "G4", "question": "...", "chosen_option": "...", "rationale": "...", "scope": { "kind": "graph", "graph_id": "..." }, "affects_task_ids": [] }
+   ```
+   ````
+
+   On assistant message persist (engine poll / `onTaskConversation`), `tryParseDecisionBlocksFromAssistant` → upsert ledger entries (`decided_by: 'agent'`).
+
+4. **REVIEW / merge confirmations**  
+   Map high-signal intents (`CURSOR_EXECUTE_PLAN_USER_MESSAGE`, approve merge) to system decisions where the assistant turn included explicit decision ids in plan markdown (optional v1).
+
+5. **Fallback — extract from completed task**  
+   When task → `DONE`, scan last N assistant/user messages + `output_manifest` text for `decision` blocks or grilling Q&A; propose entries with `decided_by: 'system'` and `status: active` only if not duplicate. Lower trust — prefer flagging for human confirm in ledger UI.
+
+**Cross-graph orchestration approval:** record a synthetic decision entry `kind: prerequisite` linking `from_task_id` → approved downstream scope (metadata only); does not replace semantic Q&A.
+
+**Git:** `recordDecision*` updates local JSON + `buildTaskGraphsDocument`-style flush; **sync with same button/path as task graphs** (extend `syncTaskGraphsToGit` or parallel `syncDecisionLedgerToGit`).
+
+### Propagation (dispatch → prompt)
+
+**Resolver `decisionsForTask(task, project, tasks, edges, ledger)`:**
+
+- Collect prerequisite task ids: `collectUpstreamTaskIds(task, tasks, edges)` (`input-documents.ts`).
+- Include all **active** entries where:
+  - `scope.kind === 'project'`, or
+  - `scope.graph_id === task.graph_id` (default graph-scoped), or
+  - `scope.subtree` contains `task.task_id`, or
+  - `source_task_id` ∈ prerequisite set, or
+  - `affects_task_ids` includes `task.task_id`.
+- Exclude `superseded` / `revoked`.
+- Sort: project-wide first, then by `decided_at`, stable tie-break `decision_id`.
+
+**Injector `formatDecisionsAlreadyMadeBlock(entries)`** — appended in:
+
+- `launchWithFirstMessage` system section (`local-engine.ts`)
+- `buildOrchestrationReExecuteMessage` / orchestration execute (`agent-run-response.ts`)
+- `feedbackPrompt` for ongoing task chat (`local-engine.ts`)
+
+Example block:
+
+```markdown
+## Decisions already made — do not re-ask
+
+The following decisions are binding for this task. Before asking the human, check this list.
+If you need a different answer, emit a `decision_conflict` (see agent contract) — do not repeat the question.
+
+- **G4** (task auth-login, graph mds): Use session cookies, not JWT in localStorage. Rationale: …
+- **H2** (task auth-login): MFA deferred to phase 2.
+```
+
+**Agent contract** (append to execute preamble / `NO_HUMAN_REVIEW` neighborhood in `agent-run-response.ts`):
+
+- Before emitting `❓` grilling questions, search the **Decisions already made** block and brief `context`.
+- If covered → cite `decision_id` and proceed; do **not** ask the human.
+- To challenge → output fenced `decision_conflict` with `{ decision_id, proposed_option, reason }` → Battleplan surfaces in UI (and optional ledger supersede flow); **no** duplicate grilling.
+
+Record `decision_ids_injected` on dispatch for consumption UI.
+
+### Tie-in with auto analyze-graph
+
+Each post-completion gap audit (`§ Trigger and cadence`) also **reconciles the ledger**:
+
+1. Load `decision_ledger.json` + completed-task outputs listed in orchestration appendix.
+2. **Extract** new decisions (agent `decision` blocks, missed capture fallback).
+3. **Mark superseded** when audit finds conflicting brief patches or new `decision` with same `dedupe_key`.
+4. **Propose brief amendments** that fold active decisions into downstream `brief.context` / `acceptance` (blast-radius rubric applies).
+5. **Structural:** new tasks/edges to implement a decision → `structural-proposal`; revoked/supersede-all on graph partition → human approval if scope is `project` or affects many dependents.
+
+Prompt appendix for orchestration audit: include serialized active decisions for amend partitions.
+
+### Human UX
+
+- **Project → Decisions** (or Graph tab sidebar): filter by `graph_id`, status, source task.
+- **Actions:** edit `chosen_option` / rationale (writes new version via supersede chain), **revoke**, **supersede** manually.
+- **Consumption:** per decision, list tasks that injected it (`decision_ids_injected` on dispatch); per task, list decisions received on last execute.
+- **Conflicts:** queue from `decision_conflict` blocks with link to ledger entry.
+
+### Decision ledger — data model / files (additions)
+
+| File | Change |
+|------|--------|
+| `src/app/core/decision-ledger.ts` | **New** — types, validation, dedupe, scope matching, `decisionsForTask` |
+| `src/app/core/decision-ledger-document.ts` | **New** — JSON document build/parse (mirror `task-graphs-document.ts`) |
+| `src/app/core/decision-json-extract.ts` | **New** — `tryParseDecisionBlocksFromAssistant`, `decision_conflict` |
+| `src/app/core/decision-propagate.ts` | **New** — `formatDecisionsAlreadyMadeBlock`, agent contract markdown |
+| `src/app/data/local-engine.ts` | Record on Send/grill; inject on launch/re-execute/feedback; DONE fallback extract; sync git |
+| `src/app/data/repo*.ts` | read/write `decision_ledger.json` |
+| `src/app/state/battleplan-store.service.ts` | Ledger signals, CRUD, sync |
+| `src/app/app.component.html` | Decisions panel; conflict banner; grilling structured answers |
+
+### Decision ledger — tests
+
+| File | Focus |
+|------|--------|
+| `decision-ledger.test.ts` | Scope filter, supersede chain, dedupe |
+| `decision-propagate.test.ts` | Block formatting, prerequisite rollup |
+| `decision-json-extract.test.ts` | Parse `decision` / `decision_conflict` fences |
+| **`local-engine.decision-propagation.test.ts`** | **Regression:** record decision on task **A** → execute task **B** → launch prompt contains `decision_id` and “do not re-ask”; mock agent must not receive duplicate question text |
+
+---
+
 ## Data model / API / UI changes (by file)
 
 ### Core types
@@ -416,20 +613,24 @@ sequenceDiagram
 | `src/app/core/brainstorm-frontier-probe.ts` | `buildOrchestrationScopedGapAuditMarkdown(...)` wrapping scoped audit + orchestration appendix |
 | `src/app/core/gap-audit-host.ts` | **New** — `resolveGapAuditHostTask`, partition ids for scope |
 | `src/app/core/task-brief-diff.ts` | **New** — field-level diff for log / UI |
+| `src/app/core/decision-ledger.ts` | **New** — entry types, scope, dedupe, `decisionsForTask` |
+| `src/app/core/decision-ledger-document.ts` | **New** — git-synced `decision_ledger.json` |
+| `src/app/core/decision-json-extract.ts` | **New** — parse `decision` / `decision_conflict` blocks |
+| `src/app/core/decision-propagate.ts` | **New** — inject “Decisions already made” block + agent contract |
 
 ### Engine
 
 | File | Change |
 |------|--------|
-| `src/app/data/local-engine.ts` | `scheduleAutoGapAuditAfterCompletions`, `runOrchestrationGapAudit`, `onGapAuditAssistantReply`, `applyOrchestrationAutoAmendments`; gate `advanceGraphOrchestration`; hook in `autoDispatchReadyTasks` / completion path; host message via `sendTaskMessage` + watch completion (reuse agent comms polling) |
-| `src/app/api/battleplan-api.service.ts` | Expose approve/reject structural, list amendment log, revert amendment |
+| `src/app/data/local-engine.ts` | Gap audit: `scheduleAutoGapAuditAfterCompletions`, `runOrchestrationGapAudit`, `onGapAuditAssistantReply`, `applyOrchestrationAutoAmendments`, dispatch gates. **Decisions:** record on grill/Send, parse assistant blocks, DONE fallback, inject on `launchWithFirstMessage` / re-execute / `feedbackPrompt`, git sync |
+| `src/app/api/battleplan-api.service.ts` | Approve/reject structural, amendment log/revert; **ledger** list/upsert/revoke/supersede/sync |
 
 ### Store / UI
 
 | File | Change |
 |------|--------|
 | `src/app/state/battleplan-store.service.ts` | Signals: pending structural, amendment log, audit in flight; actions approve/reject/defer; orchestration start options for auto audit settings |
-| `src/app/app.component.html` | Orchestration toolbar badge; **Gap audit amendments** modal; **Structural proposal** approval modal; settings in orchestration start or project settings |
+| `src/app/app.component.html` | Orchestration toolbar badge; gap audit + structural modals; **Decisions** panel; grilling structured answers; decision conflict banner |
 | `src/app/app.component.ts` | Wire modals, labels |
 | `src/styles.scss` | Modal / list styles (mirror `orchestration-blockers-*`) |
 
@@ -437,8 +638,9 @@ sequenceDiagram
 
 | File | Change |
 |------|--------|
-| `docs/TASK_WORKFLOW_LIFECYCLES.md` | Section on orchestration auto gap audit |
-| `docs/GRAPH_OF_AGENTS.md` | Exception: brief-only auto amend under orchestration |
+| `docs/TASK_WORKFLOW_LIFECYCLES.md` | Orchestration auto gap audit + decision ledger |
+| `docs/GRAPH_OF_AGENTS.md` | Brief auto amend exception; canonical decisions in ledger |
+| `docs/BATTLEPLAN_STORAGE_V2.md` | `decision_ledger.json` local/git table |
 | `docs/specs/auto-analyze-graph-orchestrate.md` | This spec |
 
 ### Tests (new / extended)
@@ -451,16 +653,21 @@ sequenceDiagram
 | `gap-audit-host.test.ts` | Host resolution, partition ∩ scope |
 | `local-engine.orchestration-gap-audit.test.ts` | Trigger cadence, pause advance, apply + pending structural |
 | `graph-orchestration.test.ts` | `orchestrationGapAuditBlocksDispatch` |
+| `decision-ledger.test.ts` | Scope, supersede, dedupe |
+| `decision-propagate.test.ts` | Prompt block + prerequisite rollup |
+| `decision-json-extract.test.ts` | Fenced `decision` / `decision_conflict` |
+| `local-engine.decision-propagation.test.ts` | **Regression:** decision on task A → task B launch includes ledger |
 
 ---
 
 ## Testing plan
 
-1. **Unit:** Classifier, **brief blast-radius rubric** (deterministic + mocked LLM), parser, host resolution, brief merge/diff, rate limits.
-2. **Integration (local-engine):** Simulate completion → audit scheduled → mock assistant reply with dual proposals → auto patches on TODO + DOING tasks → structural pending blocks dispatch → approve → next task dispatches.
-3. **Regression:** Manual `runScopedGraphGapAudit` / `applyGapAuditFromLastAssistant` unchanged when orchestration idle.
-4. **Edge:** Completion during in-flight audit (deferred coalesce); git sync failure; empty structural ops; max amendments exceeded.
-5. **Verify:** Full `npm run verify` on implementation branch; target >80% coverage on new modules per `code-task-dod.ts`.
+1. **Unit:** Classifier, **brief blast-radius rubric**, gap-audit parsers, host resolution, brief merge/diff, **decision ledger** scope/dedupe/supersede, propagation block formatting, rate limits.
+2. **Integration (orchestration + gap audit):** Completion → audit → dual proposals → Low/Medium auto / High structural → dispatch pause → approve.
+3. **Integration (decision propagation):** Record decision when human answers grilling on task **A** → mark **A** DONE → orchestration dispatches **B** → assert `launchWithFirstMessage` / Cursor `createAgent` prompt contains decision id + “do not re-ask”; optional e2e with mock agent that would have re-asked without block.
+4. **Regression:** Manual gap audit unchanged when orchestration idle; decisions sync round-trip with git mirror mock.
+5. **Edge:** Audit in-flight defer; git sync failure; supersede chain; `decision_conflict` surfaced without duplicate question.
+6. **Verify:** Full `npm run verify`; >80% coverage on new modules per `code-task-dod.ts`.
 
 ---
 
@@ -468,18 +675,20 @@ sequenceDiagram
 
 Branch: `cursor/auto-analyze-graph-orchestrate-61b3` (implementation continues on same or stacked branch after spec approval).
 
-1. **docs:** This spec + lifecycle doc stub pointers (done in spec commit).
-2. **core types:** `OrchestrationGapAuditState`, transition kinds, settings defaults on `newGraphOrchestrationRun`.
-3. **classify + rubric + parse:** `graph-delta-classify.ts`, `brief-blast-radius.ts` (dependents, tiers, worked-example fixtures), `graph-delta-orchestration-parse.ts`, tests.
-4. **host + partitions:** `gap-audit-host.ts`, orchestration-scoped partition selection, tests.
-5. **prompt:** `buildOrchestrationScopedGapAuditMarkdown` + orchestration appendix in `brainstorm-frontier-probe.ts`, tests.
-6. **engine trigger:** Completion counter, schedule audit, in-flight mutex, pause `advanceGraphOrchestration` gate, trace events.
-7. **engine apply:** Auto-amend path (Low/Medium only) with brief merge, blast-radius metadata in amendment log, `cross_graph_edit_rationale`; route High brief ops into `pending_structural`.
-8. **engine structural queue:** Pending proposal persistence on run state; watch host task messages (hook into existing agent completion / message poll).
-9. **API surface:** approve/reject/revert endpoints on `BattleplanApiService` / `local-engine`.
-10. **store + UI:** Toolbar badges, structural approval modal, amendment log modal, optional cadence settings on orchestration start.
-11. **docs:** Update `TASK_WORKFLOW_LIFECYCLES.md`, `GRAPH_OF_AGENTS.md`.
-12. **hardening:** Rate limits, backoff, `npm run verify`, fix gaps.
+1. **docs:** This spec + storage doc pointers (ongoing on spec branch).
+2. **decision ledger core:** `decision-ledger.ts`, `decision-ledger-document.ts`, repo read/write, git sync hook (mirror task graphs), tests.
+3. **decision capture + propagate:** `decision-json-extract.ts`, `decision-propagate.ts`, record on grill/Send, inject `launchWithFirstMessage` / re-execute / `feedbackPrompt`, agent contract string, **regression test A→B**.
+4. **decision UX:** Decisions panel (view/edit/revoke/supersede), consumption display, optional structured grilling answers.
+5. **orchestration gap audit types:** `OrchestrationGapAuditState`, transition kinds, settings on `newGraphOrchestrationRun`.
+6. **classify + rubric + parse:** `graph-delta-classify.ts`, `brief-blast-radius.ts`, `graph-delta-orchestration-parse.ts`, tests.
+7. **host + partitions + audit prompt:** `gap-audit-host.ts`, `buildOrchestrationScopedGapAuditMarkdown` + ledger reconcile appendix, tests.
+8. **engine gap-audit trigger/apply:** Schedule, mutex, dispatch gate, auto-amend + structural queue, ledger reconcile in `onGapAuditAssistantReply`.
+9. **API surface:** Structural approve/revert + ledger CRUD/sync.
+10. **store + UI:** Orchestration badges, structural + amendment modals, cadence settings.
+11. **docs:** `TASK_WORKFLOW_LIFECYCLES.md`, `GRAPH_OF_AGENTS.md`, `BATTLEPLAN_STORAGE_V2.md`.
+12. **hardening:** DONE fallback extract, `decision_conflict` flow, rate limits, backoff, `npm run verify`.
+
+**Note:** Commits **2–4** (decision ledger) address Chris’s re-asking pain **before** or **in parallel with** gap-audit automation; gap audit then maintains ledger + briefs over time.
 
 End deliverable for Chris: short implementation summary report (what shipped, how to enable, known limits) in PR description or `docs/specs/auto-analyze-graph-orchestrate.md` “Implementation notes” section.
 
@@ -550,10 +759,46 @@ Chris chose a **blast-radius rubric** on **goal / scope / acceptance** (and esca
 
 **Recommendation:** B if completions can still occur; else A.
 
+### 8. Decision ledger file: separate vs embedded in `task_graphs.json`?
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A. `decision_ledger.json` sibling file (recommended)** | Clear ownership; smaller task graph diffs; independent sync/version | Second file to push/pull |
+| B. `task_graphs.json` top-level `decisions[]` | One artifact | Mixes graph layout with volatile decisions; larger merges |
+| C. Per-task files under `tasks/{slug}/decisions.json` | Localized | Harder graph-wide queries; more git noise |
+
+**Recommendation:** A — same git policy block pattern as `task_graphs.json`.
+
+### 9. When to record human decisions?
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A. On every grill/Send when questions were shown (recommended)** | Capture at answer time | Must detect Q&A pairing on freeform Send |
+| B. Only when user clicks “Save to ledger” | Explicit | Easy to forget; re-asking returns |
+| C. Only on task DONE extraction | Simple | Too late for task B if A and B overlap |
+
+**Recommendation:** A + agent `decision` blocks + DONE fallback.
+
+### 10. Project-wide (`scope.kind === 'project'`) decisions default?
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. Default graph-scoped only | Safer partition isolation | Cross-graph repeats until human marks project-wide |
+| **B. Agent may propose project scope; human approves in ledger UI (recommended)** | Handles true cross-cutting calls | Extra UI |
+| C. Auto project-wide for brainstorm host | Fewer clicks | Blast radius across partitions |
+
+**Recommendation:** B — default graph-scoped; promote via ledger edit or structural approval when audit proposes.
+
 ---
 
 ## Summary for review
 
-Automatic orchestration gap audit reuses the existing scoped GAP prompt and graph-delta machinery, triggered after each task completion (configurable), hosted on the brainstorm/discovery root. The new work is primarily: **orchestration scheduling + dual JSON contract**, **op classification**, **blast-radius rubric** for sensitive brief fields (nine-field schema from `task-brief.ts`), **auto brief merge with audit log** for Low/Medium, **structural approval UI** for graph ops and High blast-radius briefs, and **dispatch gating** while structural changes are pending. Manual analyze-tab flow stays intact when orchestration is not running.
+This plan adds two complementary mechanisms:
+
+1. **Decision ledger** — git-synced `decision_ledger.json`, capture at human/agent decision time, inject **Decisions already made — do not re-ask** at dispatch, agent contract + `decision_conflict`, UI to view/supersede/revoke and see consumption. Fixes today’s gap: answers live only in local chat and handoff summaries do not carry Q&A across **new** Cursor sessions on dependent tasks.
+
+2. **Auto orchestration gap audit** — scoped GAP prompt after each completion, dual JSON contract, **blast-radius rubric** on sensitive brief fields, structural approval UI, dispatch gating. Reconciles ledger and folds decisions into downstream briefs (Low/Medium auto).
+
+Manual analyze-tab flow stays intact when orchestration is not running.
 
 *Implementation waits on Chris’s approval of this plan.*
