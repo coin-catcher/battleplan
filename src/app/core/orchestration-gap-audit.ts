@@ -1,0 +1,108 @@
+import type { GraphDeltaProposal } from './graph-delta';
+import type { TaskBrief } from './task-brief';
+import type { BlastRadiusTier } from './brief-blast-radius';
+
+export const ORCHESTRATION_GAP_AUDIT_TRANSITION_KINDS = [
+  'gap_audit_start',
+  'gap_audit_complete',
+  'gap_audit_apply_structural',
+] as const;
+
+export interface OrchestrationGapAuditSettings {
+  auto_gap_audit_enabled: boolean;
+  auto_gap_audit_cadence_completions: number;
+  auto_gap_audit_max_amendments_per_run: number;
+  auto_gap_audit_max_runs_per_orchestration: number;
+  auto_gap_audit_notify: 'notice' | 'silent';
+}
+
+export const DEFAULT_ORCHESTRATION_GAP_AUDIT_SETTINGS: OrchestrationGapAuditSettings = {
+  auto_gap_audit_enabled: true,
+  auto_gap_audit_cadence_completions: 1,
+  auto_gap_audit_max_amendments_per_run: 25,
+  auto_gap_audit_max_runs_per_orchestration: 200,
+  auto_gap_audit_notify: 'notice',
+};
+
+export interface GapAuditAmendmentPatchLog {
+  task_id: string;
+  title: string;
+  fields_changed: string[];
+  before: TaskBrief;
+  after: TaskBrief;
+  blast_radius_tier: BlastRadiusTier;
+  deterministic_score?: number;
+  llm_tier?: BlastRadiusTier;
+  dependents_summary?: string;
+  rationale?: string;
+}
+
+export interface GapAuditAmendmentLogEntry {
+  audit_id: string;
+  at: string;
+  trigger_task_ids: string[];
+  proposal_id: string;
+  patches: GapAuditAmendmentPatchLog[];
+  reverted_at?: string;
+  revert_of?: string;
+}
+
+export interface PendingStructuralProposal {
+  proposal_id: string;
+  audit_id: string;
+  created_at: string;
+  summary_markdown?: string;
+  proposal: GraphDeltaProposal;
+  status: 'pending' | 'partially_applied' | 'rejected' | 'expired';
+}
+
+export interface OrchestrationGapAuditInFlight {
+  audit_id: string;
+  host_task_id: string;
+  started_at: string;
+  trigger_task_ids: string[];
+}
+
+export interface OrchestrationGapAuditState extends OrchestrationGapAuditSettings {
+  completions_since_last_audit: number;
+  audits_started: number;
+  consecutive_empty_amendments?: number;
+  in_flight?: OrchestrationGapAuditInFlight;
+  deferred_after_in_flight?: boolean;
+  pending_structural?: PendingStructuralProposal;
+  amendment_log: GapAuditAmendmentLogEntry[];
+}
+
+export interface GapAuditHistoryEntry {
+  audit_id: string;
+  at: string;
+  trigger_task_ids: string[];
+  auto_patch_count: number;
+  structural_op_count: number;
+  notice?: string;
+}
+
+export function defaultOrchestrationGapAuditState(): OrchestrationGapAuditState {
+  return {
+    ...DEFAULT_ORCHESTRATION_GAP_AUDIT_SETTINGS,
+    completions_since_last_audit: 0,
+    audits_started: 0,
+    amendment_log: [],
+  };
+}
+
+export function orchestrationGapAuditBlocksDispatch(
+  run: import('./graph-orchestration').GraphOrchestrationRunState | undefined,
+): boolean {
+  const gap = run?.gap_audit;
+  if (!gap) return false;
+  if (gap.in_flight) return true;
+  if (gap.pending_structural?.status === 'pending') return true;
+  return false;
+}
+
+const TIER_RANK: Record<BlastRadiusTier, number> = { low: 0, medium: 1, high: 2 };
+
+export function maxBlastRadiusTier(a: BlastRadiusTier, b: BlastRadiusTier): BlastRadiusTier {
+  return TIER_RANK[a] >= TIER_RANK[b] ? a : b;
+}
