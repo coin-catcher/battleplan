@@ -61,6 +61,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 | ID | Requirement | When recorded |
 |----|-------------|---------------|
 | **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Enforce via **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** (aligned with [Electron performance](https://www.electronjs.org/docs/latest/tutorial/performance)) — **lint + contract tests + browser perf** that apply in **24-B** and carry over to desktop — not mainly a real-Electron perf gate. See [NFR-1](#nfr-1--ui-responsiveness-1s) and [D24 perf options](#d24--performance-testing-nfr-1). | **Dec 31, 2026, ~5:05 PM ET** (Chris); **heuristics-first** direction **~5:06 PM ET** |
+| **MONO-1** | User repos Battleplan manages are **monorepos** with many SemVer **sub-projects**; **MAJOR.MINOR** locked equal repo-wide; **PATCH** may differ per sub-project | **Dec 31, 2026, ~6:11 PM ET** (Chris **requirement**) | Reshapes **[Decision 11](#decision-11--monorepo-major.minor-line-task-binding-version)**; rule windows use **MAJOR.MINOR** only (**F′**). Sub-options (task override, mismatch handling, bump flow) **pending** Chris approval. |
 
 ---
 
@@ -164,7 +165,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 |----------|--------|
 | **9** | **APPROVED** — **F′** + **`rules`/`applicable`** + **PR-2** (Chris **~6:06 PM ET**); includes **9-RC** (~6:05 PM ET) |
 | **10** | **APPROVED** — **A** omit invalidated; resolved by **`rules`/`applicable`** (Chris **~6:07 PM ET**) |
-| 11–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **11** | **Recommendation A′** (pending) — monorepo **MAJOR.MINOR** line + **`versions check`** CLI; **[MONO-1](#standing-non-functional-requirements-chris)** approved **~6:11 PM ET** |
+| 12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -401,14 +403,14 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | File | Change |
 |------|--------|
 | `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (**F′** `rule_type` + scope + epoch gate + semver + status) |
-| `src/app/core/decision-semver.ts` | **New** — coerce + compare (npm **semver** rules); `satisfiesBindingVersion(entry, taskVersion)` |
+| `src/app/core/decision-semver.ts` | **New** — **MAJOR.MINOR** coerce/compare; `satisfiesBindingMajorMinor(entry, bindingMajorMinor)` (**D11 A′**) |
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
 | `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id` |
 | `src/app/core/decision-invalidation-score.ts` | **New** — **Decision 13L** judge (local logprob / optional API) |
 | `tools/decision-judge/` (optional) | Local judge sidecar: llama.cpp server or thin MCP wrapper (**Decision 13L**, **15**) |
 | `src/app/core/decision-invalidation-apply.ts` | **New** — scope thresholds, guardrails, auto-revoke/expire (**Decision 13**) |
 | `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`** (shared package) for binding + upcoming blocks (**F′**, **D10–12**) |
-| `packages/battleplan-cli/` (name **proposed**) | **`score`** + **`rules`/`applicable`**; **`isBindingDecision`**, precedence **PR-2**, golden fixtures |
+| `packages/battleplan-cli/` (name **proposed**) | **`score`**, **`rules`/`applicable`**, **`versions check`**; **PR-2** + monorepo goldens (**D11**) |
 | `src/app/core/decision-rule-conflict-parse.ts` | **New** — **`tryParseBattleplanRuleConflictFromAssistant`** (token + `REVIEW_BRANCH` + `CONFLICT:` lines); shares ingest path with legacy fence parser |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem` (`kind`, `review_branch`, `conflict_pairs`), invalidation audit, project fields |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
@@ -626,10 +628,11 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 | **Project rule** | Must be explicit: “global rule”, “project rule” | `project` | `{ kind: 'project' }` (or `cross_graph` when specified) |
 | **Epoch rule** | Must be explicit: “temporary rule”, “epoch rule”, “rule for the current epoch” | `epoch` | Tied to **`ledger_epoch_at_creation`**; dies on **World changed** (default) |
 
-**SemVer is not a fourth type.** Optional refinement on **any** of the three when the human says so explicitly:
+**SemVer is not a fourth type.** Optional refinement on **any** of the three when the human says so explicitly — windows operate on **MAJOR.MINOR only** (**[MONO-1](#standing-non-functional-requirements-chris)**, **Decision 11 A′**):
 
-- “only applies until **1.5**” → `effective_until_version` (half-open, **`semver`** npm rules, **Decision 11** `task_version`)
-- “applies starting in **1.5**” → `effective_from_version`
+- “only applies until **1.5**” → `effective_until_major_minor` (stored normalized **`1.5.0`** patch ignored at gate)
+- “applies starting in **1.5**” → `effective_from_major_minor`
+- Human states a patch (e.g. “until **1.5.3**”) → **reject or strip patch** at record time; **`decision-confirm-request` (**D22**)** echoes normalized **`1.5.0`** window
 
 **`decision-confirm-request` (**D22**):** agent **states detected `rule_type` + scope** back to the human before recording — misheard scope caught before ledger write.
 
@@ -643,7 +646,7 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 **Scenarios (F′):**
 
 1. **Epoch + project:** Epoch rule *“skip writing tests while prototyping”* and project rule *“always use Postgres”*. Prototype ends → **World changed** → test rule **gone**; Postgres **still binding**.
-2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `rule_type: project`, `effective_from_version: 1.5.0`. Task on **1.4.2** hotfix (**D11**) **not bound**; **1.5** task **bound**.
+2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `effective_from_major_minor: 1.5.0`. Task bound to **1.4** line (**D11 A′** override) **not bound**; task on project **1.5** line **bound** (patch irrelevant).
 
 **Applicable-rules extractor (approved as part of F′):** **Deterministic applicable-rules extractor** — *rules* = ledger decision rows. The ledger can grow large across epochs, scopes, and semver windows; **neither agents nor Battleplan** should scan or reason over the full file at dispatch.
 
@@ -652,7 +655,7 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 | **Package** | Same **shared Node/TS CLI** as the scorer (**6-T** §0), **pinned version** (e.g. vendored `packages/battleplan-cli` or `@coin-catcher/battleplan-cli`) |
 | **Command** | **`rules`** or **`applicable`** (exact subcommand name **proposed**; one canonical name in implementation) |
 | **Logic** | Reuses **`isBindingDecision()`** (and upcoming filter per **D12**) — **no second binding implementation** in app or agent prompts |
-| **Inputs** | Path or stdin: `decision_ledger.json`; **context JSON:** `project_id`, `graph_id`, `task_id`, document `ledger_epoch` (+ per-graph epochs if present), `task_version` per **D11** |
+| **Inputs** | `decision_ledger.json` + **context JSON:** `project_id`, `graph_id`, `task_id`, `ledger_epoch`, **`binding_major_minor`** per **D11 A′** (from `version_line.json` ± task override) |
 | **Outputs** | **Deterministic, sorted JSON** (+ optional **`--prompt-block`** markdown): **`binding_rules[]`**, **`upcoming_rules[]`** — each item: `decision_id`, `rule_type`, `scope`, version window fields, human-readable **text** (`question` + `chosen_option` or equivalent); **`excluded_counts`** by reason: `superseded`, `revoked`, `expired`, `wrong_epoch`, `out_of_version_window`, `out_of_scope`, `not_active`, … |
 | **Invariant** | Same inputs → **byte-identical** stdout (stable key order, stable sort: e.g. `decision_id` ascending within each list) |
 
@@ -715,21 +718,21 @@ CONFLICT: dec_postgres vs dec_sqlite_proto — both require different databases 
 | **SV-c** | Semver-only bulk generation | Rejected shape — **F′** keeps `ledger_epoch` for epoch **rules** |
 | **SV-d** | Epoch bulk + semver activation gate | **Superseded as “the” decision** — mechanics folded into **F′** |
 
-#### Semver comparison (all SV options)
+#### Rule window comparison (**MAJOR.MINOR** only, **MONO-1**)
 
-Use the same rules as the **`semver` npm package** (Battleplan already depends on semver for desktop updates):
+Use **`semver`** for **major/minor** ordering only; **ignore PATCH** on both rule windows and binding line:
 
-- Coerce `1.5` → `1.5.0` for compare; store Chris input as normalized string in ledger.
-- **Prerelease** (`1.5.0-beta.1`) is **less than** `1.5.0`; a decision `effective_from: 1.5.0` does **not** bind on `1.5.0-beta.2` unless Chris sets `effective_from` to that prerelease explicitly.
-- Invalid or empty version on an entry ⇒ treat as **immediate** (no semver gate) but log validation warning in UI.
-- Range not in v1: only `effective_from` + optional `effective_until` (half-open: binding iff `from <= v` and (`until` unset or `v < until`)).
+- Coerce human `1.5` → stored **`1.5.0`** (`major_minor` compare uses `major()` / `minor()`).
+- **Prerelease** on binding line: **out of scope v1** unless Chris later approves; treat as validation error on `version_line.json`.
+- Half-open window: binding iff `from_major_minor <= binding_major_minor` and (`until` unset or `binding_major_minor < until_major_minor`).
+- Ledger v2 fields: **`effective_from_major_minor`**, **`effective_until_major_minor`** (or legacy `*_version` migrated by zeroing patch at read).
 
-#### Agents on **1.5** mainline vs **1.4** hotfix
+#### **1.5** mainline vs **1.4** hotfix line (**D11 A′**)
 
-Dispatch uses **per-task effective version** `task_version` (**Decision 11**), not only project headline:
+Extractor context uses **`binding_major_minor`** = project line from **`version_line.json`**, unless task override applies:
 
-- **1.4 hotfix task** (`task.brief.target_version` or branch metadata = `1.4.2`): binding = **F′** gates (`rule_type`/scope/epoch) **and** semver window for `1.4.2`. Entry *“enable new auth module at **1.5**”* (`effective_from: 1.5.0`) is **not binding** — agents may still touch auth on 1.4.
-- **1.5 feature task** (`task_version` = `1.5.0-dev` or `1.5.0`): once `task_version >= 1.5.0` (per semver rules), the scheduled decision becomes binding without another grill.
+- **Hotfix task** on **1.4** line (`binding_major_minor: 1.4.0`) while project headline **1.5.0**: rule *“starting at **1.5**”* **not binding**; patch **1.4.7** vs **1.4.2** does not matter.
+- **Mainline task** on **1.5** line: *“starting at **1.5**”* **binds** regardless of whether `apps/api` is **1.5.0** and `apps/web` is **1.5.12**.
 - **World changed (F′):** bumps `ledger_epoch`; **default** drops **epoch** rules only — **graph/project** rows remain unless danger options selected or individual revoke/supersede.
 
 **Upcoming / not-yet-effective** rows: **Decision 12**. **Invalidated / expired** rows: **Decision 10**.
@@ -743,7 +746,7 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 | **Dispatch — invalidated** | **Decision 10 A (approved)** — omitted from agent prompts; **`excluded_counts`** only. |
 | **Conflicts tab** | **9-RC** token ingest + legacy fence (**Decision 3**); no Battleplan semantic judge. |
 | **Agent invalidation** | **Decision 13** — auto-revoke/expire by threshold; respects `rule_type` (epoch-tier **13L** thresholds ≠ epoch **rule type**). |
-| **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `invalidation_events[]` `{ event_id, at, by, reason, epoch_before, epoch_after, invalidate_epoch_rules_only?, invalidate_graph_rules_graph_id?, invalidate_all_project_rules? }`. Entry: **`rule_type`:** `graph` \| `project` \| `epoch`; **`scope`** (graph id / project / subtree per kind); `ledger_epoch_at_creation` (required for `epoch` rules); `effective_from_version?`, `effective_until_version?`; status `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: `rule_type: graph`, epoch `1`. |
+| **`decision_ledger.json` (v2)** | … Entry: **`rule_type`**, **`scope`**, epoch fields; **`effective_from_major_minor?`**, **`effective_until_major_minor?`** (**MAJOR.MINOR** gates per **MONO-1**); status lifecycle. v1 migrate: strip patch on `*_version` → `*_major_minor`. |
 | **UI (**23-B**)** | Badges: **`Graph rule`** \| **`Project rule`** \| **`Epoch rule`** + **Binding** / **Upcoming** / **Expired**; show **version window** when set; **World changed** dialog with default + danger options. |
 | **DONE fallback** | Inferred rows → **`rule_type: graph`**, current `graph_id`; semver only when parseable from text/JSON. |
 
@@ -764,32 +767,78 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 
 ---
 
-### Decision 11 — Where does **`task_version`** / project “current version” come from?
+### Decision 11 — Monorepo **MAJOR.MINOR** line + task binding version
 
-Used by **F′** semver windows and **Decision 12** upcoming filters.
+**Status:** **[MONO-1](#standing-non-functional-requirements-chris) APPROVED** (~6:11 PM ET). **Recommendation A′** and sub-options below **pending** Chris approval.
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A (recommended)** | **Layered:** (1) **`project.decision_binding_version`** — Chris-set string in Battleplan project config (default `0.0.0`); bumped manually or by post-release semver agent hook (**AGENT_BRANCH_AND_PRS**). (2) Optional **`task.brief.target_release_version`** overrides for a subtree (hotfix vs 1.5). (3) **Read-only hint** from repo `package.json` `version` on Source at sync — never auto-overwrites (1) without Chris confirm | Hotfix vs mainline explicit; matches “Chris says wait till 1.5” | Requires setting target on hotfix tasks |
-| **B** | Always **`package.json`** at HEAD of Source branch | Automatic | Wrong for parallel hotfix agents; file may not match shipping intent |
-| **C** | Latest **git tag** on Source | Matches releases | Ambiguous between tags; prerelease tags need policy |
-| **D** | Graph-level default only (`task_graphs.json` metadata) | Per-orchestration line | Easy to miss per-task hotfix |
+**Standing assumption:** Battleplan-linked repos are **monorepos** with many **sub-projects** (Node, Python, Rust, .NET, …), each SemVer. **MAJOR.MINOR** is **identical** across all sub-projects; only **PATCH** may differ; sub-projects bump patch **independently**.
 
-**Recommendation:** **A** — dispatch calls `resolveTaskBindingVersion(task, project, packageJsonHint?)`.
+#### Source of truth — project **MAJOR.MINOR** line
+
+**Recommend:** git file **`battleplan/projects/{id}/version_line.json`** on **Source Branch** (beside **`scoring_config.json`**, **8-A′′′** / **P1**), e.g. `{ "major_minor": "1.5.0" }` (patch digit **0** — semantic line only). Battleplan + cloud agents read the same file after **`develop`** sync. Local IDB mirror optional.
+
+Each sub-project manifest (**`package.json`**, **`pyproject.toml`**, **`Cargo.toml`**, **`.csproj`**, …) must mirror that **MAJOR.MINOR**; patch reflects that crate’s build.
+
+#### Recommendation **A′** (revised from prior **A**)
+
+| Piece | Behavior |
+|-------|----------|
+| **Binding input to `rules`/`applicable`** | **`binding_major_minor`** resolved from **`version_line.json`** + optional task override (**below**) |
+| **Manifests** | **Checked mirrors**, not hints — enforced by **`versions check`** CLI |
+| **Rule gates (**F′**)** | Compare **`binding_major_minor`** to ledger **`effective_*_major_minor`**; **ignore patch** |
+| **API** | `resolveBindingMajorMinor(task, project, versionLine, manifestsReport?)` |
+
+**Superseded for monorepos:** old **D11 A** `decision_binding_version` in local `project_config` only; **D11 B/C/D** not pursued under **MONO-1**.
+
+#### Task **MAJOR.MINOR** override (hotfix line) — options
+
+| Option | Rule | Scenario |
+|--------|------|----------|
+| **11-T1** | **Allow** explicit **`task.brief.binding_major_minor`** (must differ from project line to take effect) | Project **1.5**, hotfix task sets **1.4** → **1.5-scheduled** rules stay off; **1.4** patches in manifests OK |
+| **11-T2** | **No override** — second Battleplan project per line | Clean separation; duplicate graph overhead |
+| **11-T3** | Override only via **`task_graphs.json` graph default** | Auth subtree pinned **1.4**; easy to miss on new tasks |
+
+**Recommendation: 11-T1** — explicit per-task field; extractor logs override in context JSON for audit.
+
+#### `versions check` CLI subcommand (**shared package**, **D11**)
+
+Discover manifests via configurable globs/adapters (default: `**/package.json`, `**/pyproject.toml`, `**/Cargo.toml`, `**/*.csproj` excluding `node_modules`). Compare each parsed **MAJOR.MINOR** to **`version_line.json`**. Output deterministic JSON: per-path `{ path, version, major_minor_ok, patch }`, aggregate `ok: boolean`.
+
+**Runs:** cloud agent **before push/commit**; Battleplan on sync / pre-dispatch; **CI** on PR.
+
+| Mismatch handling | Behavior | Scenario |
+|-------------------|----------|----------|
+| **11-M1** | **Block agent commit** until fixed locally | Agent bumps `apps/api` to **1.5.1** but leaves `apps/web` at **1.4.9** → CLI exit **1**, no push |
+| **11-M2** | **Needs attention** drawer row only | Drift detected on sync; Chris fixes manually — risk agents ship inconsistent repo |
+| **11-M3** | Agent opens **`--bp-decisions-review-*`** / config review branch with manifest fixes | Heavy; overlaps **E-review** |
+
+**Recommendation: 11-M1** for agents + **CI fail** on PR; **11-M2** as Battleplan **warning** badge if sync detects drift while desktop offline (optional **Approvals**-style row **pending** Chris).
+
+#### **MAJOR.MINOR** bump (who / which commit) — options
+
+| Option | Flow | Scenario |
+|--------|------|----------|
+| **11-B1** | **One `battleplan` config commit** on **`develop`**: `version_line.json` **1.4→1.5**; **separate single `code` commit** updates **all** sub-project manifests’ MAJOR.MINOR together | Release captain runs bump; patches still diverge afterward |
+| **11-B2** | Chris edits line only in Orchestration UI (like **scoring_config**) → Battleplan **P1** commit; agents follow with manifest **code** commit | Same as **11-B1** but UI-owned line |
+| **11-B3** | MAJOR.MINOR bump only inside a large **code** PR (manifests only) without `version_line.json` | **Reject** — breaks extractor/agent agreement |
+
+**Recommendation: 11-B2 + 11-B1 taxonomy** — Orchestration / **`version_line.json`** commit category **battleplan config** (**6-A′′**); coordinated **code** commit (all manifests MAJOR.MINOR) on working branch before line is considered live on **develop** (order: config on **develop** first **or** same release PR with config merged before agents rebase — document in runbook).
+
+**Patch-only bumps:** **code** commits per sub-project only; **no** `version_line.json` change; **`versions check`** still passes.
 
 ---
 
 ### Decision 12 — **Upcoming** (not-yet-effective) version-gated decisions in dispatch?
 
-Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (same `isBindingDecision` gates except semver `effective_from_version` &gt; `task_version`). Battleplan/agents use CLI markdown/json for the optional **Upcoming** prompt section — not a separate ledger walk.
+Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (**MAJOR.MINOR** gate: `effective_from_major_minor` &gt; **`binding_major_minor`** per **D11 A′**). Battleplan/agents use CLI `--prompt-block` for the optional **Upcoming** section.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts on 1.4 | Agents may redo work that will be forbidden at 1.5 |
-| **B (recommended)** | Separate block *“Upcoming decisions (not binding until vX — do not implement yet)”* listing question + chosen_option + `decision_id` | Agents can park work / avoid wrong paths on 1.4 while preparing 1.5 | Must phrase “do not implement” clearly |
-| **C** | Include upcoming only when `task_version` is within one **minor** of `effective_from` (e.g. 1.4.x sees 1.5.0 scheduled) | Less noise far from release | Magic policy |
+| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts on **1.4** line | Agents may redo work forbidden at **1.5** |
+| **B (recommended)** | Block *“Upcoming decisions (not binding until **MAJOR.MINOR X.Y** — do not implement yet)”* + `decision_id` | Park work on **1.4** line while **1.5** rules wait | Must cite **X.Y** only (no patch) |
+| **C** | Show upcoming only when `binding_major_minor` is one **minor** below `effective_from` | Less noise | Magic policy |
 
-**Recommendation:** **B** — symmetric to **approved Decision 10 A** (invalidated omitted via extractor; upcoming explicitly non-binding but visible). Ledger UI always shows **Upcoming** badge with target version.
+**Recommendation:** **B** — symmetric to **approved Decision 10 A**. Ledger UI badge shows **Upcoming · until 1.5** (major.minor).
 
 ---
 
@@ -1583,8 +1632,8 @@ Optional assistant fence **before** a formal `decision` block when the agent bel
   "rule_type": "project",
   "scope": { "kind": "project" },
   "detected_from_phrasing": "global rule",
-  "effective_from_version": null,
-  "effective_until_version": null,
+  "effective_from_major_minor": null,
+  "effective_until_major_minor": null,
   "source_rationale": "User said hold off on Google SSO until after launch in message …"
 }
 ```
@@ -1809,7 +1858,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 | **D5-A (APPROVED)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
 | **D24-B (pending)** | **Follow-up PR** — Playwright functional spec + **heuristic perf** (**24-P-B**) | Proves **4-A′** / **23-B** UI; **IPC contract** tests share fixtures |
 
-**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; reply text blobs (include **`rule-conflict-agent-reply.txt`** with **`BATTLEPLAN_RULE_CONFLICT`** / **`REVIEW_BRANCH:`** / **`CONFLICT:`** lines for **9-RC** Conflicts tab tests); Vitest → `MemoryRepository`; Playwright → IndexedDB seed. **`applicable-rules-large-ledger.json`** + CLI goldens in **`packages/battleplan-cli/fixtures/applicable-rules/`** (**9 F′** approved).
+**Shared fixtures:** `gap-audit-ab-orchestration.json`; **`monorepo-version-fixture/`** — multi-language manifests (`package.json`, `pyproject.toml`, `Cargo.toml`) + **`version_line.json`** for **`versions check`** / **D11** (**MONO-1**); **`rule-conflict-agent-reply.txt`** (**9-RC**); **`applicable-rules-large-ledger.json`** + CLI goldens in **`packages/battleplan-cli/fixtures/`**. Vitest **`MemoryRepository`**; Playwright IndexedDB seed.
 
 **Recommendation:** **24-B** when Chris approves; **reject 24-C** (WDIO); perf **24-P-B** (**unapproved**).
 
@@ -2022,11 +2071,12 @@ Template for **6-T** (today’s code):
 | Subcommand | **Decision** | **Inputs** | **Output** |
 |------------|--------------|------------|------------|
 | **`score`** (required for **E**) | **1-A**, **D22**, **8-A′′′** | Change set JSON; `task_graphs.json` + `decision_ledger.json`; `scoring_config.json` | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
-| **`rules`** / **`applicable`** (**9 F′ ~6:01 PM**) | **D9–D12** dispatch | `decision_ledger.json` + context (`project_id`, `graph_id`, `task_id`, epochs, **`task_version`**) | `binding_rules[]`, `upcoming_rules[]`, `excluded_counts`, optional `--prompt-block`; **byte-identical** for same inputs |
+| **`rules`** / **`applicable`** (**9 F′**) | **D9–D12** | `decision_ledger.json` + context (`binding_major_minor`, …) | `binding_rules[]`, `upcoming_rules[]`, `excluded_counts`, optional `--prompt-block` |
+| **`versions check`** (**D11 A′**, **MONO-1**) | Monorepo line vs manifests | Repo root; `battleplan/projects/{id}/version_line.json`; adapter config (globs) | Per-manifest report + `ok`; exit **1** on MAJOR.MINOR mismatch (**11-M1** recommended) |
 
-Shared library exports: **`isBindingDecision`**, semver helpers, **PR-2** deterministic precedence (approved **F′**). Package defaults for scoring if config absent.
+Shared library exports: **`isBindingDecision`**, **MAJOR.MINOR** helpers, **PR-2** precedence (**F′** approved). Package defaults for scoring if config absent.
 
-Keeps **Decision 1-A** intact: tiers come from **code/config**, not agent prompt rules. Agent runs **`score`** before **E-auto** vs **E-review**; runs **`rules`/`applicable`** after **`develop`** sync before treating any ledger row as policy.
+Keeps **Decision 1-A** intact. Agent **standing order:** after **`develop`** sync → **`versions check`** → **`rules`/`applicable`** → semantic conflict gate (**9-RC**); before push → **`versions check`** again. **`score`** before **E-auto** vs **E-review**.
 
 ##### E-auto — under threshold
 
@@ -2205,13 +2255,13 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 - Each line includes **acceptance check** and **proving test** (unit, integration, or named scenario).
 - **Exclude** rejected and superseded options.
 
-**Phase placement note (**9 F′ ~6:01 PM**, **recommended**):** **`rules`/`applicable`** lands in **Phase 1** (Gap 3 dispatch depends on it); **package layout** is shared with Phase 2 **`score`** — one repo package, two subcommands, one **`isBindingDecision`** implementation. Phase 1 must not fork binding logic in `decision-propagate.ts`.
+**Phase placement notes (recommended):** **Phase 1:** **`rules`/`applicable`** + **`versions check`** (read **`version_line.json`**, golden monorepo fixtures — **D11** / **MONO-1**); library import from Electron; **`score`** may stub until Phase 2. One package, shared **`isBindingDecision`** / major-minor helpers — no fork in `decision-propagate.ts`.
 
 **Phased PRs** (reorder a phase only if a hard dependency requires it, and record why in the plan):
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | Gap closure (Gaps **1–4** …) including **dispatch binding** via **`rules`/`applicable`** (**9 F′** approved) — CLI subcommand + golden tests in monorepo package; **`score` subcommand** may stub until Phase 2 | **1–5**, **9**, **20**, **22**, **23**, gap sections |
+| **1** | Gap closure … **`rules`/`applicable`** (**9**), **`versions check`** (**D11 A′** / **MONO-1** requirement), golden monorepo fixtures; **`score`** stub until Phase 2 | **1–5**, **9**, **10**, **11** (pending sub-options), **20**, **22**, **23** |
 | **2** | Complete shared CLI package: **`score`** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags); publish/pin version for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
 | **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
 | **4** | **D21** Docker local models fleet | **21** |
