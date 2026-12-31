@@ -121,6 +121,8 @@ export interface Project {
   template_instance_run?: TemplateInstanceRunState;
   /** Active task-graph orchestration run (dispatch, recovery, pause/stop). */
   graph_orchestration?: import('./graph-orchestration').GraphOrchestrationRunState;
+  /** Capped history of orchestration gap audits (local project_config). */
+  gap_audit_history?: import('./orchestration-gap-audit').GapAuditHistoryEntry[];
   created_at: string;
   updated_at: string;
 }
@@ -199,6 +201,8 @@ export interface ProjectTask {
   cross_graph_edit_rationale?: string;
   /** Last completion handoff for downstream tasks (local → cloud). */
   handoff?: TaskHandoff;
+  /** Decision ledger ids injected on the most recent Execute dispatch. */
+  last_dispatch_decision_ids?: string[];
   /** Explicit context inclusion (git + Mnemosyne pointers). */
   context_manifest?: TaskContextManifest;
   /** Canonical graph type (research | code | critique) for discovery / mindmap semantics. */
@@ -236,7 +240,7 @@ export interface ChatMessage {
   content: string;
   created_at: string;
   run_id?: string;
-  intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump';
+  intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump' | 'orchestration_gap_audit';
   cursor_agent_id?: string;
   /** Cursor Cloud Agent run mode used for this user message's run. */
   cursor_run_mode?: 'agent' | 'plan';
