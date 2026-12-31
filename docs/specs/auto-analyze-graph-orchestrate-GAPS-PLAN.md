@@ -652,6 +652,8 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 
 **API design note:** Return `{ likelihood, likelihood_source, raw_logprobs?, escalation_tier }` from `decision-invalidation-score.ts` so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
 
+**Future calibration:** See **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** (linked from **Decision 16**). v1 ships **uncalibrated** logprob scores + conservative scope thresholds.
+
 #### Apply pipeline (client-side)
 
 On assistant persist (all tasks) and on **gap-audit reconcile** (**Gap 2** §4): `recordAgentDecisionInvalidationsFromAssistant` → for each row:
@@ -698,7 +700,13 @@ Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`.
 
 #### Schema additions (`decision_ledger.json` v2)
 
-Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic`); extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**.
+Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic` \| `local_logprob`), **`raw_score`**, **`scope_tier`**, **`judge_model_id`**, **`judge_prompt_hash`**; extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**.
+
+**Calibration / training labels (capture in v2 — cheap now, use in v2/v3):**
+
+- `invalidation_label_records[]` on document (or nested in each audit row): `{ record_id, decision_id, source_task_id, source_message_id, scope_tier, raw_p_yes, calibrated_p_yes?, label?: 'invalidated' | 'still_binding', label_source: 'human_revert' | 'human_confirm' | 'human_dismiss' | 'dispatch_implicit' | 'synthetic' | 'conflict_resolution', labeled_at, labeled_by, export_opt_in }`.
+- `project_config.calibration`: `{ enabled, calibrator_version?, temperature?, platt_a?, platt_b?, last_fit_at?, label_count_at_fit? }` (optional; local only).
+- Do **not** store full repo diffs in git ledger by default — store **hashes** + truncated excerpts; full text stays local IDB unless user opts into export (**Decision 18**).
 
 **Commit plan:** Core scoring in Gap 3 commit **7**; optional `tools/decision-judge/` sidecar may be **follow-up** if Electron packaging exceeds gap scope — **no** extra commit row in main table until Chris approves bundling.
 
@@ -750,6 +758,119 @@ When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** huma
 | **C** | **OpenJev GGUF Q4_K_M** | System One–style readout | **~16.5 GB**, **NC licence**, GPU-biased |
 
 **Recommendation:** **A**, with **B** as optional preprocessor when text fits.
+
+**Calibration roadmap:** **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)**.
+
+---
+
+## Future path: calibrating the local judge
+
+*Post–gap-closure evolution for **Decision 13L** / **16**. Figures below mix **primary papers** and **secondary guides** — treat ranges as **uncertain** until Battleplan fits on real invalidation labels.*
+
+### 1. Post-hoc calibration (fit first)
+
+Apply a mapping from raw **P(yes)** (logprob-normalized or Noul-style) → **calibrated** probability using a **held-out labeled set** disjoint from the fit used for any later LoRA.
+
+| Method | Parameters | Typical labeled **n** (literature / guides) | Effect on discrimination | Sources |
+|--------|------------|-------------------------------------------|--------------------------|---------|
+| **Temperature scaling** | 1 scalar **T** on logits | **~100–500** often cited as enough; empirical post: **500 ≈ 5000** for fitting **T** ([measured blog](https://b1ackjack12.github.io/posts/temperature-scaling-measured/), **Oct 6, 2026**); survey table **100–500** ([CASRAI guide](https://casrai.org/guides/calibration-curve-machine-learning), **Nov 9, 2026**) | **Unchanged** — argmax / ranking preserved ([Guo et al., ICML 2017](https://proceedings.mlr.press/v70/guo17a/guo17a.pdf), **Jun 2017**) | Fixes **calibration**, not **AUROC** |
+| **Platt / logistic** | 2 scalars **A, B** on score | **~200–1,000** common rule ([CASRAI](https://casrai.org/guides/calibration-curve-machine-learning)); older work warns **1,000–2,000+** for stable non-parametric paths ([Niculescu-Mizil survey via arXiv:2002.10199v2](https://arxiv.org/html/2002.10199v2), **2002**) | Binary: monotone map; **AUROC unchanged** if fit on validation only | Good when distortion is sigmoid-shaped |
+| **Isotonic** | non-parametric steps | **1,000–5,000+** often recommended ([CASRAI](https://casrai.org/guides/calibration-curve-machine-learning); [Inferensys glossary](https://inferensys.com/glossary/evaluation-driven-development/model-calibration-techniques/calibration-set)) | Monotone; can overfit small **n** | Use only after **hundreds+** labels per scope tier |
+
+**Measuring ECE reliably:** detecting **~2%** miscalibration may need **>10,000** samples; with **<500** labels, apparent ECE can swing unless miscalibration is **>~10%** ([Kumar et al. / ECE measurement, arXiv:2012.08668v3](https://arxiv.org/html/2012.08668v3) — **uncertainty:** paper is image-classification focused; transfer to sparse invalidation events is **unknown**).
+
+**Battleplan default path:** **Platt (logistic) on scalar P(yes)** per **scope tier** once **≥200** human-derived labels exist for that tier; else **global** Platt; optionally **temperature** on the two logit masses (yes/no) when only raw logprobs are stored.
+
+### 2. Fine-tuning for discrimination (LoRA / QLoRA)
+
+When calibration cannot fix **wrong** invalidations (low AUROC), train a **low-rank adapter** on **Qwen2.5-3B-Instruct** (base aligns with **Decision 16**), then **merge → GGUF** for `node-llama-cpp` / Ollama.
+
+| Topic | Indicative figures | Uncertainty |
+|-------|-------------------|-------------|
+| **Tools** | [Hugging Face PEFT](https://huggingface.co/docs/peft), [TRL `SFTTrainer`](https://huggingface.co/docs/trl), [Unsloth](https://github.com/unslothai/unsloth), [Axolotl](https://github.com/axolotl-ai-cloud/axolotl); export via **llama.cpp** `convert_hf_to_gguf.py` ([llama.cpp repo](https://github.com/ggml-org/llama.cpp)) | Pin versions per training run |
+| **VRAM (3B QLoRA)** | **~3.5 GB** floor; **~4.5 GB** practical rank-16 batch-1 ([InsiderLLM PDF](https://insiderllm.com/pdfs/lora-training-consumer-hardware.pdf); [Atlabyte/Unsloth table](https://atlabyte.com/en/news/how-to-fine-tune-your-own-ai-model-lora-and-qlora-with-unsloth-axolotl-and-trl-data-prep-and-evaluation), **Dec 14, 2026**) | +30–60% without Unsloth opts (same PDF) |
+| **Wall time** | **~15–60 min** for **~1.5k** examples × 3 epochs on consumer GPUs ([blog](https://muhammadamal.my.id/blog/lora-fine-tuning-small-language-model/), **Jan 16, 2026**); **~47–50 min** for **5k** on RTX 4060 ([InSkillML](https://en.inskillml.com/docs/premium/28-slm/cheap-finetuning-small-model/), **Sep 6, 2026**) | CPU-only training **not** recommended |
+| **Dataset size** | **200–500** rows: format/small domain ([InsiderLLM PDF](https://insiderllm.com/pdfs/lora-training-consumer-hardware.pdf)); **1k–5k** strong for many tasks (same); **10k+** diminishing returns | Invalidation may need **more edge cases** than ticket-classification demos |
+
+**Example training row (JSONL chat):**
+
+```json
+{
+  "messages": [
+    { "role": "system", "content": "Answer with one word: yes or no. Question: does this completed work make the decision obsolete?" },
+    { "role": "user", "content": "DECISION:\n{question}\n{chosen_option}\n\nCONTEXT:\n{brief_excerpt}\n{diff_summary}\n{agent_rationale}" },
+    { "role": "assistant", "content": "yes" }
+  ]
+}
+```
+
+Label **`yes`** = should invalidate (obsolete); **`no`** = still binding. Keep **single-token** assistant tail for compatibility with logprob inference at runtime (same template as v1 judge).
+
+### 3. Evaluation
+
+Report on **held-out** human-labeled invalidation examples, **stratified by scope tier** (epoch / graph / project — same thresholds as **Decision 13**):
+
+| Metric | Role |
+|--------|------|
+| **AUROC / PR-AUC** | **Discrimination** — separates true invalidations from false |
+| **Brier score** | Proper scoring rule; penalizes both calibration and accuracy |
+| **ECE / reliability diagrams** | **Calibration** — bucket predicted **P(yes)** vs empirical frequency ([Guo et al. 2017](https://proceedings.mlr.press/v70/guo17a/guo17a.pdf)) |
+| **Per-tier ECE** | Separate curves for **60 / 70 / 80** threshold regimes — a global calibrator may lie on one tier |
+
+Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do not** tune scope thresholds and calibrator on the same slice.
+
+### 4. Feedback loop from Battleplan ledger
+
+| Event | Suggested label | Notes |
+|-------|-----------------|-------|
+| **Human Revert** on agent auto-invalidation (**13R**) | **negative** (`still_binding`) | Strong signal; decision was wrongly revoked |
+| **No revert** after auto-invalidate + **≥N** downstream dispatches (e.g. **N=3**) without conflict | **weak positive** | Noisy — agents may not re-test the decision |
+| **Chris confirms** informational audit row (below threshold) as “should have applied” | **positive** | UI action on `agent_invalidation_audit` |
+| **Chris dismisses** informational row as noise | **negative** | |
+| **`decision_conflict` resolved** with explicit “old decision wrong” | **positive** for targeted `decision_id` | Align with **Decision 3** |
+| **Human manual revoke** of binding entry (non-agent) | **not** automatically a training label | Different generative process |
+
+**Privacy:** Labels and excerpts **local by default**; **opt-in export** for training bundles (**Decision 18**). Git-synced `decision_ledger.json` carries **hashes** / short excerpts, not full monorepo diffs.
+
+**Label noise:** Reverts are high precision; dispatch-implicit positives are low precision — down-weight or delay until **N** dispatches.
+
+**Cold start:** (a) **Synthetic** pairs from a stronger **opt-in** teacher (hosted Jev / large model) on redacted fixtures; (b) **Bootstrap** positives from **deterministic signal** hits (path overlap) with human audit; (c) ship **v1** with **high** effective thresholds only.
+
+**Drift:** Refit calibrator when `label_count_at_fit` grows by **Δ** (e.g. **+100**) or quarterly; **LoRA** refresh only when AUROC stalls after recalibration.
+
+**Per-project vs global:** See **Decision 17**.
+
+### 5. Staged roadmap
+
+| Stage | Deliverable | Depends on |
+|-------|-------------|------------|
+| **v1** (gap closure) | Uncalibrated local **P(yes)** + scope thresholds **60/70/80** + conservative human **90%**; log **`raw_score`**, **`scope_tier`**, **`judge_model_id`** in audit | **Decision 13L-3** |
+| **v2** | **Platt / temperature** calibrator per **Decision 17**; UI “export labels” opt-in; reliability report in Analyze tab | **≥200** labels/tier (target; **uncertain**) |
+| **v3** | **QLoRA** adapter on Qwen2.5-3B → merged **GGUF**; versioned `judge_model_id`; optional A/B vs base | **≥1k–2k** clean labels (target per guides above) |
+
+---
+
+### Decision 17 — Calibrator scope (per-project vs global)?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Global default** calibrator shipped with Battleplan; **per-project override** when `project_config.calibration.label_count ≥ 200` | Works at cold start | Small projects share bias |
+| **B** | Per-project only | Tailored | No cold start |
+| **C** | Global only | Simplest | Ignores project-specific decision language |
+
+**Recommendation:** **A** — global **v2** Platt, project override when enough local labels.
+
+---
+
+### Decision 18 — Opt-in for using ledger labels in training/export?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Off by default**; project setting `calibration.allow_label_export` + per-event `export_opt_in` | Privacy-safe | Slower label accumulation |
+| **B** | On by default with anonymized excerpts | Faster ML loop | Code/decision text leaves machine if exported |
+| **C** | Never export; calibrate only inside app | Maximum privacy | No external LoRA tooling |
+
+**Recommendation:** **A** for commercial desktop.
 
 ---
 
@@ -834,6 +955,8 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 13L:** confirm **hybrid local-default** vs require **zero** bundled model (Ollama-only).
 - **Decision 15–16:** MCP vs HTTP; default GGUF URL pinning and **commercial** use of any NC-licensed artefact.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
+- **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
+- Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
 *Plan author: implementation agent. Awaiting Chris approval to build.*
