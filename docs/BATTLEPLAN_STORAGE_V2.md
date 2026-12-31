@@ -36,7 +36,7 @@ Git uses the same relative paths starting at `battleplan/projects/…` in the li
 |------|-------|----------|
 | `project_config.json` | Yes — secrets, chat, Cursor links, orchestration UI | No |
 | `task_graphs.json` | Yes — under `projects/{id}/` | Yes — `battleplan/projects/{id}/task_graphs.json` |
-| `decision_ledger.json` | Yes — under `projects/{id}/` | Yes — `battleplan/projects/{id}/decision_ledger.json` |
+| `decision_ledger.json` | Yes — under `projects/{id}/` | Yes — `battleplan/projects/{id}/decision_ledger.json` (**v2**, **Decision 9 F′** pending final yes): document `ledger_epoch`, `invalidation_events[]`; each entry `rule_type` (`graph` \| `project` \| `epoch`), `scope`, `ledger_epoch_at_creation` (epoch rules), optional `effective_from_version` / `effective_until_version`, status lifecycle |
 | `scoring_config.json` | Optional local mirror | Yes — `battleplan/projects/{id}/scoring_config.json` on **Source Branch** (**Decision 8-A′′′**): blast-radius + decision scoring tables, thresholds, `mandatory_review` flags; edited from Orchestration tab; read by shared scorer CLI (package defaults if absent) |
 
 `task_graphs.json` (v2+) includes a `git` block: `repository_url`, `source_branch`, `target_branch`, `project_working_branch` (no PAT). Per-task **working branches** live in `brief.git.working_branch` on each graph node and in `task-brief.json` under `battleplan/projects/{id}/tasks/{slug}/`.

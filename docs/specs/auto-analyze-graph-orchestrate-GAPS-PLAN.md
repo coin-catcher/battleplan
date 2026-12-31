@@ -26,11 +26,12 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **Build** | **Phased checklist-driven build** — generate `BUILD-CHECKLIST.md` after decisions settle; four implementation PR phases; verify between items | **Dec 31, 2026, ~5:36 PM ET** (Chris) | See [Build process (approved)](#build-process-approved). **Do not** generate the checklist until remaining decisions are settled. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
-| **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
+| **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. Echoes **`rule_type` + scope** per **9 F′** (pending). |
+| **9** | **F′** (Chris’s direction — **pending final yes**) — **`rule_type`:** graph (default) \| project \| epoch; semver as optional window on any type; **World changed** drops epoch rules only | **Dec 31, 2026, ~5:57–5:59 PM ET** (Chris direction) | **Not binding** until Chris confirms. **Supersedes** bulk-invalidate-all **F** default. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows). |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9** (**F′ pending final yes**), **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -159,7 +160,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 9–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| 9–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**9:** **F′** Chris direction ~5:57–5:59 PM ET, **pending final yes**; **24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -201,13 +202,13 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 ### Approach
 
-1. **Weighted signal engine (refactor `brief-blast-radius.ts`)** — flag **`mandatory_impact_analysis`** (**recommended** rename from **`mandatory_llm`**).
+1. **Weighted signal engine (refactor `brief-blast-radius.ts`)** — tables from **`scoring_config.json`** (**8-A′′′**); flag **`mandatory_review`** per signal.
    - Outputs: `weighted_sum`, `max_possible_sum`, `fired_signals`, `deterministic_tier` (heuristic band for UI), **`needs_impact_analysis`** (unified gate → **6-T E-review**).
    - **Threshold violation never auto-applies** to the working branch.
 
 2. **Impact-analysis trigger (client-side, both configurable)**
-   - **Threshold:** `weighted_sum / max_possible_sum > impact_trigger_ratio` (default **`0.5`**; code alias `llm_trigger_ratio` until rename).
-   - **Mandatory:** any signal with **`mandatory_impact_analysis: true`** that fired → impact path even below ratio.
+   - **Threshold:** `weighted_sum / max_possible_sum > impact_trigger_ratio` (default **`0.5`**).
+   - **Mandatory:** any signal with **`mandatory_review: true`** that fired → impact path even below ratio.
 
 3. **Orchestration / task apply (`onOrchestrationGapAuditReply`, **6-T**)**
    - Score proposed planning deltas → **E-auto** if clear, else **E-review** impact sub-branch with **full follow-on set** on branch(es) per **6-A′′**.
@@ -367,7 +368,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
    - `upsertDecisionEntry(projectId, entry)` — human edit creates **supersede** chain (`upsertDecisionEntry` with new `decision_id`, old → `superseded`).
    - `revokeDecisionEntry(projectId, decisionId, meta)` — sets `revoked`, records `invalidated_at`, `invalidated_by`, `invalidation_reason`
    - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch / version stamp)
-   - `invalidateDecisionLedgerBulk(projectId, scope, reason)` — **Decision 9**: bump scoped epoch and/or flip matching `active` rows; append document `invalidation_events[]`
+   - `invalidateDecisionLedgerBulk(projectId, opts, reason)` — **Decision 9 F′**: bump `ledger_epoch`; default expire **`rule_type: epoch`** only; optional danger flags for all graph rules (`graph_id`) or all project rules; append `invalidation_events[]`
    - `recordDecisionConflictsFromAssistant(taskId, content)` — on assistant persist (same hook as `captureAssistantDecisionBlocks`); merge into queue, dedupe by `decision_id` + `proposed_option` (**Decision 3** — not the same as **Decision 13** invalidation)
    - `recordAgentDecisionInvalidationsFromAssistant(taskId, content)` — parse **`decision-invalidations`** fence; apply threshold (**Decision 13**); append informational audit rows when below threshold
    - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
@@ -379,7 +380,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 4. **UI** (**approved Decision 23-B**, **amended ~4:56 PM ET** — three layers):
 
-   **Layer 1 — Project page → Decisions tab** (alongside Chat, Git, Prompts, Skills, Agents, Graph, proposed **Orchestration**): **primary** ledger surface (browse/edit history). Full list with **Edit**, **Revoke**, **Supersede** (**Decision 2**; version window **Decision 9**). Badges **Upcoming** | **Binding** | **Expired** | **Superseded** | **Revoked** | **Pending confirm** | **Inferred · score %** (**22-A**). **World changed** bulk invalidation; filters (tag, scope, status). **Action queues** for day-to-day triage live in the drawer (layer 3), not duplicated as separate modals.
+   **Layer 1 — Project page → Decisions tab** (alongside Chat, Git, Prompts, Skills, Agents, Graph, proposed **Orchestration**): **primary** ledger surface (browse/edit history). Full list with **Edit**, **Revoke**, **Supersede** (**Decision 2**; **`rule_type`** + version window **Decision 9 F′**). Badges **Graph rule** | **Project rule** | **Epoch rule**; **Upcoming** | **Binding** | **Expired** (+ version window text when set) | **Superseded** | **Revoked** | **Pending confirm** | **Inferred · score %** (**22-A**). **World changed** (**F′** default: epoch rules only; danger options for graph/project wipe); filters (tag, scope, status). **Action queues** for day-to-day triage live in the drawer (layer 3), not duplicated as separate modals.
 
    **Layer 2 — Task Analyze tab → Decisions (filtered):** binding/upcoming for **this task** + **Open full ledger** link; `last_dispatch_decision_ids` + dispatch warnings.
 
@@ -395,7 +396,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 | File | Change |
 |------|--------|
-| `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (epoch + semver + status) |
+| `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (**F′** `rule_type` + scope + epoch gate + semver + status) |
 | `src/app/core/decision-semver.ts` | **New** — coerce + compare (npm **semver** rules); `satisfiesBindingVersion(entry, taskVersion)` |
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
 | `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id` |
@@ -591,35 +592,65 @@ Prerequisite: **Scorer CLI** reads **`scoring_config.json`** (**8-A′′′**) 
 
 ---
 
-### Decision 9 — Temporal ledger: per-entry lifecycle + bulk “world has changed” (+ semver binding)
+### Decision 9 — Temporal ledger: rule types, “world has changed”, semver windows
 
-**Problem:** Decisions are **time-varying policy**. Chris must (1) **supersede** or **revoke** individual entries with full history (`who`/`when`/`why`), and (2) **invalidate all binding decisions** he cannot enumerate (project-wide or graph-scoped) so downstream agents stop treating old answers as settled. Separately, Chris wants **version-scheduled** policy: record now *“do X starting at **1.5**”* without that answer binding on **1.4** hotfix work.
+**Status: Chris’s direction — Option F′ — pending final yes** (**Dec 31, 2026, ~5:57–5:59 PM ET**).
 
-**Binding rule (all sub-options):** Only **`active`** entries that pass **scope match**, **epoch/generation gate** (where used), and **semver window** (where used) are **binding** and go in **`Decisions already made — do not re-ask`**. Non-binding rows stay in git for audit.
+**Problem:** Decisions are **time-varying policy**. Chris must supersede/revoke individuals, bulk-reset when assumptions change, and schedule rules across release lines — without semver being a fourth “rule type.”
 
-#### Part 1 — Bulk invalidation & per-entry lifecycle (unchanged choices)
+**Binding rule:** Only **`active`** rows that pass **`rule_type`**, **scope match**, **epoch gate** (epoch rules only), and optional **semver window** are **binding** in **`Decisions already made — do not re-ask`**.
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A** | **Ledger epoch** — `ledger_epoch` (+ optional per-`graph_id` map); entries stamped `ledger_epoch_at_creation`; bulk = bump epoch | O(1) bulk reset; catches forgotten rows | Epoch mental model |
-| **B** | **Bulk status flip** — matching `active` → `expired` | Readable JSON | Full scan; races |
-| **C** | **TTL** (`expires_at`) only | Auto time decay | No “world changed now” |
-| **D** | **Scoped-only** invalidation | Fine-grained | No project-wide catch-all |
-| **E** | **Re-confirmation queue** after bulk | Safest UX | Slow |
-| **F (recommended base)** | **Hybrid A + B:** scoped **epoch bump** primary; per-entry supersede / revoke / `expired`; optional TTL later | Meets bulk + individual reversal | `isBindingDecision()` required |
+#### Option F′ (Chris’s direction — pending final yes)
 
-**Part 1 recommendation:** **F** (epochs for bulk reset).
+**Three rule types** (chosen from **how the human phrases** the rule; **inferred** decisions default to **`graph`**):
 
-#### Part 2 — How semver integrates with **F**
+| Type | Human phrasing (examples) | `rule_type` | Scope |
+|------|---------------------------|-------------|--------|
+| **Graph rule** (**DEFAULT**) | “make a new rule”, “local rule”, “graph rule”, or unspecified / inferred | `graph` | **Graph** containing the **current task** (`graph_id` from task context) |
+| **Project rule** | Must be explicit: “global rule”, “project rule” | `project` | `{ kind: 'project' }` (or `cross_graph` when specified) |
+| **Epoch rule** | Must be explicit: “temporary rule”, “epoch rule”, “rule for the current epoch” | `epoch` | Tied to **`ledger_epoch_at_creation`**; dies on **World changed** (default) |
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **SV-a** | **Epoch ↔ release version** — each bulk bump sets document `binding_version_line` (e.g. `1.5.0`) from Chris’s release action; epoch and version move together; entries store `binding_version_at_creation` | One knob (“ship 1.5” invalidates old generation *and* documents version); aligns with release workflow | Couples invalidation to semver bumps Chris may not want every time; patch-only hotfix may not want epoch bump |
-| **SV-b** | **Parallel fields** — keep **F** epochs; each entry optional `effective_from_version`, `effective_until_version` (and/or `expires_at` wall clock); binding = epoch-valid **and** `effective_from <= task_version < effective_until` | “Wait till 1.5” without forcing a bulk reset; hotfix line stays on old epoch decisions | Two dimensions to reason about; UI must show both |
-| **SV-c** | **Semver only** — drop epoch; bulk invalidation = bump `binding_generation_version` or flip rows; binding purely version ranges | Single user-facing concept (version) | Hard O(1) “invalidate everything” without version bump semantics; ambiguous when repo is between tags |
-| **SV-d (recommended)** | **Epoch for bulk reset + semver as activation gate** — **F** unchanged for “world has changed”; optional per-entry **`effective_from_version`** / **`effective_until_version`**; no entry version fields ⇒ effective immediately once epoch-valid | Bulk reset independent of release train; forward-scheduled decisions without invalidating 1.4 work | Implement semver compare + version context (**Decision 11**) |
+**SemVer is not a fourth type.** Optional refinement on **any** of the three when the human says so explicitly:
 
-**Part 2 recommendation:** **SV-d** — epochs answer *“policy generation”*; semver answers *“when this row starts/stops within a generation”*.
+- “only applies until **1.5**” → `effective_until_version` (half-open, **`semver`** npm rules, **Decision 11** `task_version`)
+- “applies starting in **1.5**” → `effective_from_version`
+
+**`decision-confirm-request` (**D22**):** agent **states detected `rule_type` + scope** back to the human before recording — misheard scope caught before ledger write.
+
+**World changed** (epoch bump on project):
+
+- **Default:** invalidates **only `rule_type: epoch`** rows (mark `expired` / generation mismatch).
+- **Graph** and **project** rules **persist** until superseded / revoked / `expired` / semver window ends.
+- Reset dialog: optional **danger-styled** extras — “also invalidate **all graph rules**” (per selected `graph_id`) or “**all project rules**” (catch-all for unenumerated policy).
+- Project-level git: **decision commit** on **`git.source_branch`** (`develop`) per **P1** / **8-A′′′** → refresh-from-develop.
+
+**Scenarios (F′):**
+
+1. **Epoch + project:** Epoch rule *“skip writing tests while prototyping”* and project rule *“always use Postgres”*. Prototype ends → **World changed** → test rule **gone**; Postgres **still binding**.
+2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `rule_type: project`, `effective_from_version: 1.5.0`. Task on **1.4.2** hotfix (**D11**) **not bound**; **1.5** task **bound**.
+
+#### Alternatives / superseded (not approved)
+
+| Option | Status |
+|--------|--------|
+| **F** (hybrid epoch bump invalidates all generations) | **Superseded by F′** default World-changed behavior (epoch rules only) |
+| **A–E** (Part 1 table) | Alternatives for bulk mechanics; fold into F′ epoch bump + optional danger wipes |
+| **SV-a … SV-d** | Alternatives for semver vs epoch coupling; **F′** keeps **SV-d-style** optional `effective_from` / `effective_until` on any `rule_type`, not a separate type |
+
+**Reference — prior Part 1 options (A–E) and Part 2 (SV-a–SV-d)** retained for diff review only:
+
+| ID | One-line | vs **F′** |
+|----|----------|-----------|
+| **A** | Document `ledger_epoch` stamp per entry | **F′** uses epoch bump for **World changed**; default invalidates **epoch rules** only, not all generations |
+| **B** | Bulk flip `active` → `expired` | Optional danger wipes; primary path is epoch bump + `rule_type` filter |
+| **C** | TTL `expires_at` only | Still optional later on any `rule_type` |
+| **D** | Scoped-only invalidation | **F′** graph scope + danger “all graph rules” |
+| **E** | Re-confirmation queue after bulk | UI queue unchanged (**D2** / **23-B**) |
+| **F** | Hybrid **A + B** bulk | **Superseded** — World changed no longer invalidates graph/project by default |
+| **SV-a** | Epoch tied to release version line | **Not F′** — semver is per-entry window only |
+| **SV-b** | Parallel epoch + semver fields | **F′** semver shape matches **SV-b/SV-d** window fields |
+| **SV-c** | Semver-only bulk generation | Rejected shape — **F′** keeps `ledger_epoch` for epoch **rules** |
+| **SV-d** | Epoch bulk + semver activation gate | **Superseded as “the” decision** — mechanics folded into **F′** |
 
 #### Semver comparison (all SV options)
 
@@ -634,24 +665,24 @@ Use the same rules as the **`semver` npm package** (Battleplan already depends o
 
 Dispatch uses **per-task effective version** `task_version` (**Decision 11**), not only project headline:
 
-- **1.4 hotfix task** (`task.brief.target_version` or branch metadata = `1.4.2`): binding = epoch-valid **and** semver window satisfied for `1.4.2`. Entry *“enable new auth module at **1.5**”* (`effective_from: 1.5.0`) is **not binding** — agents may still touch auth on 1.4.
+- **1.4 hotfix task** (`task.brief.target_version` or branch metadata = `1.4.2`): binding = **F′** gates (`rule_type`/scope/epoch) **and** semver window for `1.4.2`. Entry *“enable new auth module at **1.5**”* (`effective_from: 1.5.0`) is **not binding** — agents may still touch auth on 1.4.
 - **1.5 feature task** (`task_version` = `1.5.0-dev` or `1.5.0`): once `task_version >= 1.5.0` (per semver rules), the scheduled decision becomes binding without another grill.
-- **Bulk epoch reset** on project invalidates **all** prior-generation rows for binding regardless of semver — Chris uses when assumptions change, not when scheduling future work.
+- **World changed (F′):** bumps `ledger_epoch`; **default** drops **epoch** rules only — **graph/project** rows remain unless danger options selected or individual revoke/supersede.
 
-**Upcoming / not-yet-effective** rows: **not** in the do-not-re-ask block; optional separate prompt section — **Decision 12**. **Invalidated / expired** rows: **Decision 10**.
+**Upcoming / not-yet-effective** rows: **Decision 12**. **Invalidated / expired** rows: **Decision 10**.
 
-#### Cross-cutting behavior (under **F + SV-d**)
+#### Cross-cutting behavior (under **F′**, semver per **SV-d** shape)
 
 | Concern | Behavior |
 |---------|----------|
-| **Dispatch — binding** | `decisionsForTask` → filter `isBindingDecision(entry, { epochs, task_version })`. Block: *“Decisions already made — do not re-ask”*. |
-| **Dispatch — upcoming** | **Decision 12** — optional second block for epoch-valid `active` entries whose `effective_from_version` &gt; `task_version`. |
-| **Dispatch — invalidated** | **Decision 10** — omit expired/revoked/superseded/wrong-epoch from binding; do not treat as soft constraints by default. |
-| **`decision_conflict`** | Binding-only conflicts; dismiss if entry fails epoch or semver gate (**Decision 3**). Distinct from agent **invalidation** (**Decision 13**). |
-| **Agent invalidation** | Thresholded auto-revoke/expire removes binding immediately; epoch/semver gates apply to **remaining** active rows only (**Decision 13**). |
-| **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `graph_epochs?`, `binding_version_line?` (informational last release line at bulk reset), `decision_policy_generation?` (optional mirror of epoch for UI), `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, binding_version_line?, tag_filter? }`. Entry: `ledger_epoch_at_creation`, `effective_from_version?`, `effective_until_version?`, invalidation audit fields, optional `expires_at?`. Status: `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: epoch `1`, no version fields. |
-| **UI** | Project **Decisions** tab (**23-B**): badges **Upcoming** / **Binding** / **Expired**; edit version window on create/supersede; **World changed** still bumps epoch (**F**), optional display of `binding_version_line` on event. |
-| **DONE fallback** | New rows stamped current epoch; semver only if agent/human supplied in fenced `decision` JSON extension field `effective_from_version`. |
+| **Dispatch — binding** | `isBindingDecision(entry, { rule_type, scope, ledger_epoch, task_version, graph_id })` — epoch rules require `ledger_epoch_at_creation === ledger_epoch`; graph/project match scope + semver window. |
+| **Dispatch — upcoming** | **Decision 12** — `active` + semver `effective_from_version` &gt; `task_version` (any `rule_type`). |
+| **Dispatch — invalidated** | **Decision 10** — omit `expired` / `revoked` / `superseded` / stale **epoch** rules after World changed; graph/project unchanged by default bump. |
+| **`decision_conflict`** | Binding-only (**Decision 3**); dismiss if row fails `rule_type`/epoch/semver gate. |
+| **Agent invalidation** | **Decision 13** — auto-revoke/expire by threshold; respects `rule_type` (epoch-tier **13L** thresholds ≠ epoch **rule type**). |
+| **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `invalidation_events[]` `{ event_id, at, by, reason, epoch_before, epoch_after, invalidate_epoch_rules_only?, invalidate_graph_rules_graph_id?, invalidate_all_project_rules? }`. Entry: **`rule_type`:** `graph` \| `project` \| `epoch`; **`scope`** (graph id / project / subtree per kind); `ledger_epoch_at_creation` (required for `epoch` rules); `effective_from_version?`, `effective_until_version?`; status `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: `rule_type: graph`, epoch `1`. |
+| **UI (**23-B**)** | Badges: **`Graph rule`** \| **`Project rule`** \| **`Epoch rule`** + **Binding** / **Upcoming** / **Expired**; show **version window** when set; **World changed** dialog with default + danger options. |
+| **DONE fallback** | Inferred rows → **`rule_type: graph`**, current `graph_id`; semver only when parseable from text/JSON. |
 
 **Commit plan:** No extra commit — semver gate + `decision-semver.ts` fold into existing Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; version fields on project **Decisions** tab UI fold into **23-B** layer-1 commit.
 
@@ -659,7 +690,7 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 
 ### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-Applies to rows failed by **epoch bulk reset**, **`expired`/`revoked`/`superseded`**, **`effective_until_version`** passed, or **agent auto-invalidation** (**Decision 13**) — **not** to **upcoming** rows (**Decision 12**). Right after auto-invalidation, the next dispatch on dependents **omits** that `decision_id` from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
+Applies to rows failed by **World changed** (epoch rules per **F′**), optional graph/project bulk wipes, **`expired`/`revoked`/`superseded`**, **`effective_until_version`** passed, or **agent auto-invalidation** (**Decision 13**) — **not** to **upcoming** rows (**Decision 12**). Right after auto-invalidation, the next dispatch on dependents **omits** that `decision_id` from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -673,7 +704,7 @@ Applies to rows failed by **epoch bulk reset**, **`expired`/`revoked`/`supersede
 
 ### Decision 11 — Where does **`task_version`** / project “current version” come from?
 
-Used by **SV-d** binding and upcoming filters.
+Used by **F′** semver windows and **Decision 12** upcoming filters.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -688,7 +719,7 @@ Used by **SV-d** binding and upcoming filters.
 
 ### Decision 12 — **Upcoming** (not-yet-effective) version-gated decisions in dispatch?
 
-Applies when `status === 'active'`, epoch-valid, and `effective_from_version` &gt; `task_version`.
+Applies when `status === 'active'`, binding gates pass (**F′** `rule_type`/epoch), and `effective_from_version` &gt; `task_version` (any rule type).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -863,7 +894,7 @@ HF states readout uses llama.cpp **`/completion`** top-64 probs, not the product
 
 #### Config — scope-based thresholds (Decision 8 layering)
 
-**Threshold tier** is derived from the **target entry’s ledger `scope`** (Decision 9 **SV-d** epoch is separate: epoch only affects *binding*, not which % bar applies).
+**Threshold tier** is derived from the **target entry’s ledger `scope`** (**F′** **`rule_type`** / scope width — distinct from **`rule_type: epoch`** rows, which use epoch gate on World changed, not threshold tier naming).
 
 | Tier | Applies when `entry.scope` is | Meaning | Code default threshold |
 |------|------------------------------|---------|--------------------------|
@@ -956,9 +987,9 @@ All auto-applied actions are **revertible** (**Decision 13R**).
 
 When `onOrchestrationGapAuditReply` processes the host message, run invalidation ingest **after** loading ledger appendix and **before** applying `auto-amendments` (so classify/dispatch sees updated binding). Idempotent per `source_message_id`. Does not replace gap-audit’s own `decision` extract — additive.
 
-#### Epoch / semver (**Decision 9 SV-d**)
+#### Epoch / semver (**Decision 9 F′**)
 
-Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`. Dependents on the same epoch generation stop seeing the row in the binding block. **Upcoming** semver-gated rows invalidation is allowed but rare; revert restores prior status + version window.
+Auto-invalidation (**D13**) changes **row status** only; does **not** bump `ledger_epoch` (unlike **World changed**). **Epoch rules** invalidated by World changed via epoch bump, not D13 tier naming. **Upcoming** semver-gated rows: rare invalidation; revert restores status + version window.
 
 #### Schema additions (`decision_ledger.json` v2)
 
@@ -1487,13 +1518,17 @@ Optional assistant fence **before** a formal `decision` block when the agent bel
 ```decision-confirm-request
 {
   "proposed_rule": "Do not ship Google sign-in until after public launch.",
-  "scope_suggestion": { "kind": "project" },
+  "rule_type": "project",
+  "scope": { "kind": "project" },
+  "detected_from_phrasing": "global rule",
+  "effective_from_version": null,
+  "effective_until_version": null,
   "source_rationale": "User said hold off on Google SSO until after launch in message …"
 }
 ```
 ````
 
-Battleplan (or UI) surfaces **Record / Dismiss**. On **Record**, user action creates a normal **`decision`** entry with **`decided_by: human`** (or promotes confirm → active row). **No D22 score** on that path.
+Agent **echoes** detected **`rule_type`** and **`scope`** (and optional version window) so Chris can correct before **Record**. On **Record** → **`decision`** row with **`decided_by: human`**, **`rule_type`** per **Decision 9 F′**. **No D22 score** on that path.
 
 **D22 scoring applies only to `decided_by: system`** rows from: DONE fallback scan, grilling Q&A pairing, free-text inference — not formal blocks or human-confirmed rules.
 
@@ -1536,7 +1571,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 | Mechanism | Interaction |
 |-----------|-------------|
-| **D9 epoch bulk reset** | Scoring runs **at extract time** on the **then-current** transcript. After epoch bump, **`pending_confirm`** rows from old generation should be **stale-dismissed** (same as D2). **Active** system rows in a new epoch may still be **invalidated** by agents via **D13** if work supersedes them — scanner false positives should be **reverted** before they affect dispatch for long. |
+| **D9 World changed (F′)** | Default clears **epoch** rules only; **`pending_confirm`** stale-dismiss (**D2**). **Graph/project** rules remain unless danger wipe or **D13** targets them. |
 | **D13 invalidation** | Applies to **binding** `active` rows (human or system). A **`pending_confirm`** inferred row is **not binding** until promoted — **D13** does not apply until **active**. Agent **`decision-invalidations`** can still target a wrongly **active** low-score row after the fact. |
 | **Human promotion** | User accepts **`pending_confirm`** → `active`, optionally `decided_by: human` on confirm — future changes require normal ledger edit / supersede. |
 
