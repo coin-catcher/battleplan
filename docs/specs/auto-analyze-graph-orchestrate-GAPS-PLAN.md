@@ -14,7 +14,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
 | **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** decides when to **request** an LLM rating; `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
-| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe |
+| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
@@ -151,7 +151,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Approve-merge / auto-complete to `DONE` paths (~3059, ~4038, orchestration auto-approve)
    - Ensure idempotent (no re-scan if already scanned: optional `task_config` flag `decision_fallback_scanned_at` or compare message ids)
 
-4. **Gap-audit reconcile** (spec § tie-in): optionally invoke same extract when `onOrchestrationGapAuditReply` runs (ledger appendix already loaded) — **second commit** or same commit if small.
+4. **Gap-audit reconcile** (spec § tie-in): optionally invoke same extract when `onOrchestrationGapAuditReply` runs (ledger appendix already loaded) — **second commit** or same commit if small. Run **`recordAgentDecisionInvalidationsFromAssistant`** here too when the host reply may cite stale ledger rows (**Decision 13**).
 
 ### Files touched
 
@@ -190,7 +190,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 ## Gap 3 — Ledger UI: edit / revoke / supersede + `decision_conflict` queue
 
-**Temporal model:** Ledger decisions are **not permanent law**. Chris may later reverse or supersede any entry (e.g. earlier “do not touch the auth module”, later “auth module is in scope”). Per-entry lifecycle and **bulk “world has changed”** invalidation are specified in **Decision 9** (cross-links **Decision 2** for `pending_confirm` after low-trust extract, **Decision 3** for conflict resolution when active decisions change).
+**Temporal model:** Ledger decisions are **not permanent law**. Chris may later reverse or supersede any entry (e.g. earlier “do not touch the auth module”, later “auth module is in scope”). Per-entry lifecycle and **bulk “world has changed”** invalidation are specified in **Decision 9**; agents may **report** stale decisions for thresholded auto-invalidation (**Decision 13**). Cross-links **Decision 2** (`pending_confirm`), **Decision 3** (`decision_conflict` vs invalidation).
 
 ### Approach
 
@@ -207,7 +207,8 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - `revokeDecisionEntry(projectId, decisionId, meta)` — sets `revoked`, records `invalidated_at`, `invalidated_by`, `invalidation_reason`
    - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch / version stamp)
    - `invalidateDecisionLedgerBulk(projectId, scope, reason)` — **Decision 9**: bump scoped epoch and/or flip matching `active` rows; append document `invalidation_events[]`
-   - `recordDecisionConflictsFromAssistant(taskId, content)` — on assistant persist (same hook as `captureAssistantDecisionBlocks`); merge into queue, dedupe by `decision_id` + `proposed_option`
+   - `recordDecisionConflictsFromAssistant(taskId, content)` — on assistant persist (same hook as `captureAssistantDecisionBlocks`); merge into queue, dedupe by `decision_id` + `proposed_option` (**Decision 3** — not the same as **Decision 13** invalidation)
+   - `recordAgentDecisionInvalidationsFromAssistant(taskId, content)` — parse **`decision-invalidations`** fence; apply threshold (**Decision 13**); append informational audit rows when below threshold
    - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
 
 3. **Store** (`battleplan-store.service.ts`):
@@ -218,6 +219,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 4. **UI** (`app.component.html` / `.ts`):
    - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **Decision 2**; optional **`effective_from_version`** / **`effective_until_version`** — **Decision 9**). Row shows status, epoch, version window, badge **Upcoming** | **Binding** | **Expired** | **Superseded** | **Revoked**, supersede chain, invalidation reason.
    - **Conflicts** sub-panel: list pending conflicts, link to ledger entry, actions above (**Decision 3**).
+   - **Agent invalidations** sub-panel / audit trail: applied vs informational-only rows, likelihood, rationale, **Revert** for auto-applied (**Decision 13**).
    - **Analyze tab → Decisions:** primary ledger surface; add **“World changed — invalidate binding decisions”** (danger-styled): scope = **project** | **current graph** | **subtree from selected task**; required reason text; confirm dialog listing approximate count. Optional filter: by **tag**.
    - Show `last_dispatch_decision_ids` on selected task (from `ProjectTask`) in task Details or Analyze; warn when any id is no longer binding at next dispatch.
 
@@ -230,9 +232,11 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 | `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (epoch + semver + status) |
 | `src/app/core/decision-semver.ts` | **New** — coerce + compare (npm **semver** rules); `satisfiesBindingVersion(entry, taskVersion)` |
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
-| `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**) |
-| `src/app/core/models.ts` | `DecisionConflictQueueItem`, project field |
-| `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict capture on assistant ingest |
+| `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id`, likelihood 0–100 |
+| `src/app/core/decision-invalidation-apply.ts` | **New** — threshold compare, guardrails, auto-revoke/expire (**Decision 13**) |
+| `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**); excludes agent-invalidated rows |
+| `src/app/core/models.ts` | `DecisionConflictQueueItem`, `AgentDecisionInvalidationAuditItem`, project fields |
+| `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
 | `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields |
 | `src/app/api/battleplan-api.service.ts` | Public methods |
 | `src/app/state/battleplan-store.service.ts` | Signals + actions |
@@ -242,7 +246,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 ### Commit breakdown (Gap 3)
 
-1. `feat(decision-ledger): persist decision_conflict queue and engine CRUD`
+1. `feat(decision-ledger): persist decision_conflict queue, agent invalidation parse/apply, and engine CRUD` (**Decisions 3**, **13**)
 2. `feat(decision-ledger): temporal epoch, bulk invalidation, and binding filter at dispatch` (**Decision 9**)
 3. `feat(decision-ledger): ledger edit/revoke/supersede, bulk reset UI, and conflict resolution` (Analyze tab)
 
@@ -253,6 +257,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 - Unit: dispatch prompt omits invalidated ids; `last_dispatch_decision_ids` mismatch handling.
 - Store: optional shallow test via engine public API.
 - Manual: agent emits `decision_conflict` → banner → resolve → ledger updates; bulk reset → next Execute lacks old “do not touch” line.
+- Unit: likelihood 74 → audit only; 75+ → target entry non-binding; guardrail blocks project-scope auto (**Decision 13**).
 
 ### Risks
 
@@ -336,7 +341,7 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 2 | Blast-radius signal table + LLM trigger gate (config) | 1 |
 | 3–4 | LLM ratings parse + targeted request + two-phase orchestration apply | 1 |
 | 5–6 | DONE extract + funnel | 2 |
-| 7 | Conflict queue + ledger CRUD | 3 |
+| 7 | Conflict queue + agent `decision-invalidations` + ledger CRUD | 3 |
 | 8 | Temporal epoch, bulk invalidation, binding filter at dispatch | 3 |
 | 9–10 | Ledger + bulk-reset + conflict UI (Analyze tab) | 3 |
 | 11–12 | Orchestration gap-audit integration test (includes gated LLM round-trip fixture) | 4 |
@@ -394,6 +399,8 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ### Decision 3 — Resolving `decision_conflict` vs editing ledger directly?
 
+**Status:** Chris **leans toward Option A** (conflict queue drives supersede) — **not yet approved.**
+
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A (recommended)** | Conflict queue drives **supersede**; direct edit/revoke available in ledger panel for proactive fixes | Clear audit trail; matches agent contract | Two UI surfaces to learn |
@@ -401,6 +408,8 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 | **C** | Auto-accept proposed_option after N days | Hands-off | Violates human-in-the-loop spirit |
 
 **Recommendation:** **A** — resolve actions call same `supersedeDecisionEntry` as manual edit. When Chris **revokes** or **bulk-invalidates** the ledger entry referenced by a pending conflict, **auto-dismiss** the conflict (no silent accept of proposed option). If an agent emits `decision_conflict` against an entry that is already `superseded`/`revoked`/`expired`, ingest treats it as **informational** or drops with trace — do not resurrect binding status without a new active entry (**Decision 9**).
+
+**Vs Decision 13:** `decision_conflict` = “this **active** decision should be **replaced** with a **new chosen_option**” (human picks via queue). `decision-invalidations` = “this decision should **stop binding** because work made it obsolete” (threshold may auto-apply without a replacement). Same task may emit **both**; process **invalidations first** (stop binding), then enqueue **conflict** if a new option is proposed.
 
 ---
 
@@ -460,7 +469,8 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 | **Dispatch — binding** | `decisionsForTask` → filter `isBindingDecision(entry, { epochs, task_version })`. Block: *“Decisions already made — do not re-ask”*. |
 | **Dispatch — upcoming** | **Decision 12** — optional second block for epoch-valid `active` entries whose `effective_from_version` &gt; `task_version`. |
 | **Dispatch — invalidated** | **Decision 10** — omit expired/revoked/superseded/wrong-epoch from binding; do not treat as soft constraints by default. |
-| **`decision_conflict`** | Binding-only conflicts; dismiss if entry fails epoch or semver gate (**Decision 3**). |
+| **`decision_conflict`** | Binding-only conflicts; dismiss if entry fails epoch or semver gate (**Decision 3**). Distinct from agent **invalidation** (**Decision 13**). |
+| **Agent invalidation** | Thresholded auto-revoke/expire removes binding immediately; epoch/semver gates apply to **remaining** active rows only (**Decision 13**). |
 | **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `graph_epochs?`, `binding_version_line?` (informational last release line at bulk reset), `decision_policy_generation?` (optional mirror of epoch for UI), `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, binding_version_line?, tag_filter? }`. Entry: `ledger_epoch_at_creation`, `effective_from_version?`, `effective_until_version?`, invalidation audit fields, optional `expires_at?`. Status: `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: epoch `1`, no version fields. |
 | **UI** | Analyze → Decisions: badges **Upcoming** / **Binding** / **Expired**; edit version window on create/supersede; **World changed** still bumps epoch (**F**), optional display of `binding_version_line` on event. |
 | **DONE fallback** | New rows stamped current epoch; semver only if agent/human supplied in fenced `decision` JSON extension field `effective_from_version`. |
@@ -471,7 +481,7 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 
 ### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-Applies to rows failed by **epoch bulk reset**, **`expired`/`revoked`/`superseded`**, or **`effective_until_version`** passed — **not** to **upcoming** rows (**Decision 12**).
+Applies to rows failed by **epoch bulk reset**, **`expired`/`revoked`/`superseded`**, **`effective_until_version`** passed, or **agent auto-invalidation** (**Decision 13**) — **not** to **upcoming** rows (**Decision 12**). Right after auto-invalidation, the next dispatch on dependents **omits** that `decision_id` from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -509,6 +519,102 @@ Applies when `status === 'active'`, epoch-valid, and `effective_from_version` &g
 | **C** | Include upcoming only when `task_version` is within one **minor** of `effective_from` (e.g. 1.4.x sees 1.5.0 scheduled) | Less noise far from release | Magic policy |
 
 **Recommendation:** **B** — symmetric to **Decision 10** (invalidated omitted by default; upcoming explicitly non-binding but visible). Ledger UI always shows **Upcoming** badge with target version.
+
+---
+
+### Decision 13 — Agent-reported decision invalidation (`decision-invalidations`)
+
+Agents may assert that **prior ledger decisions** are obsolete given work just completed. Battleplan owns **likelihood threshold** and **apply rules** (not prompt scoring).
+
+#### Agent contract (output)
+
+Optional fenced block in any assistant message (Execute, feedback, gap-audit host, DONE transcript):
+
+````markdown
+```decision-invalidations
+{
+  "invalidations": [
+    {
+      "decision_id": "dec-…",
+      "likelihood": 85,
+      "rationale": "Auth module was refactored; 'do not touch auth' no longer applies."
+    }
+  ]
+}
+```
+````
+
+- `likelihood`: integer **0–100** (Battleplan may clamp); compared to threshold in code.
+- Unknown `decision_id` → reject row + trace; no ledger mutation.
+- Duplicate rows same message → highest likelihood wins per `decision_id`.
+
+#### Config (Decision 8 layering)
+
+- **Code default:** `DEFAULT_AGENT_INVALIDATION_LIKELIHOOD_THRESHOLD = 75` (ratio `0.75` if stored as 0–1 internally).
+- **Per-project:** `orchestration_defaults.agent_invalidation_threshold` (0–100) in project config JSON.
+- **Per-run override (optional):** `gap_audit.agent_invalidation_threshold` for experiments.
+- Agent prompts only describe the **fence shape**; they do **not** embed the threshold number as policy.
+
+#### Apply pipeline (client-side)
+
+On assistant persist (all tasks) and on **gap-audit reconcile** (**Gap 2** §4): `recordAgentDecisionInvalidationsFromAssistant` → for each row:
+
+1. Resolve target entry; skip if already non-binding.
+2. Run **guardrails** (**Decision 13G**).
+3. If `likelihood >= threshold` → **auto-apply** mechanism (open question below) + full audit (`who` = agent via `source_task_id`, `when`, likelihood, rationale, message id).
+4. If below threshold → append **`agent_invalidation_audit[]`** (informational); show in Decisions panel; **no** ledger status change.
+
+All auto-applied actions are **revertible** in UI (restore binding per **Decision 13R**).
+
+#### OPEN QUESTION — Auto-apply mechanism when threshold met
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **13-A** | **`revoked`** — same as human revoke; audit fields `invalidated_by: 'agent'`, `agent_invalidation_likelihood`, `agent_invalidation_rationale` | Reuses status + `isBindingDecision`; clear “no longer binding” | Semantically “revoked” may imply human intent |
+| **13-B** | **`expired`** with `invalidation_source: 'agent'` | Distinguishes from human revoke in UI | Overloads `expired` (also used for bulk/TTL) |
+| **13-C** | **`pending_agent_invalidation`** — stays **`active`/binding** until Chris confirms | Safest | Defeats purpose of high-confidence auto; agents still blocked incorrectly |
+| **13-D** | **Supersede** — requires inline **`replacement_chosen_option`** in fence | New active row with explicit successor policy | Agents rarely know the “right” new answer; conflicts with **Decision 3** flow when they do |
+| **13-E (recommended)** | **`revoked`** (or **`expired`**) **immediately** when threshold + guardrails pass; parallel **`agent_invalidation_events[]`** on document for reversibility; **Revert** in UI creates a **new active** entry (supersede chain) copying prior `chosen_option` if Chris disagrees (**Decision 13R**) | Binding drops on next dispatch; full audit; no bogus replacement text | Two parallel audit structures unless folded into `invalidation_events[]` |
+
+**Recommendation:** **13-E** — treat auto-invalidation as **revoke** (preferred label) or **expired** if Chris wants UI color distinct from human revoke; store agent metadata on the entry + event log.
+
+#### Decision 13G — Guardrails (sub-options; combine)
+
+| Guardrail | Option | Recommendation |
+|-----------|--------|----------------|
+| **Per-task cap** | Max **N** auto-applied invalidations per assistant message (default **3**) | **Yes** — excess rows informational only |
+| **Project / cross_graph scope** | **G1:** never auto-apply | **G2:** auto only if likelihood ≥ **90** | **G3:** always allow if threshold met |
+| **Human-origin entries** | **H1:** never auto (`decided_by: human`) | **H2:** stricter threshold (+10 or min 90) | **H3:** same threshold |
+| **Unknown / wrong epoch** | Never auto; informational + trace | **Yes** | |
+| **Same-task author** | Allow invalidating upstream decisions | **Yes** — primary use case |
+
+**Guardrail recommendation:** Cap **3** auto/message; **G1 + H2** — no auto on `project` or `cross_graph` without likelihood ≥ **90**; no auto on `human` below **90**; graph/subtree/human-promoted-to-project follow normal threshold only if scope is graph/subtree and `decided_by !== 'human'`.
+
+#### Gap-audit reconciliation
+
+When `onOrchestrationGapAuditReply` processes the host message, run invalidation ingest **after** loading ledger appendix and **before** applying `auto-amendments` (so classify/dispatch sees updated binding). Idempotent per `source_message_id`. Does not replace gap-audit’s own `decision` extract — additive.
+
+#### Epoch / semver (**Decision 9 SV-d**)
+
+Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`. Dependents on the same epoch generation stop seeing the row in the binding block. **Upcoming** semver-gated rows invalidation is allowed but rare; revert restores prior status + version window.
+
+#### Schema additions (`decision_ledger.json` v2)
+
+Document: `agent_invalidation_audit[]` informational rows; extend `invalidation_events[]` or reuse for applied agent events with `source: 'agent'`, `likelihood`, `reverted_at?`. Entry: optional `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` enum add **`agent`**.
+
+**Commit plan:** Fold into Gap 3 commit **7** (parse + apply + tests); invalidation audit UI in commit **9–10** — **no** new commit row.
+
+---
+
+### Decision 13R — Revert agent auto-invalidation?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Reinstate** — new `active` entry via supersede chain (same `chosen_option` unless Chris edits in modal) | Restores binding for downstream | Must re-stamp epoch (`ledger_epoch_at_creation` = current) |
+| **B** | Flip status `active` on same row | Simple | Breaks audit-immutable history |
+| **C** | Revert disallowed; manual re-grill only | Safest | Friction |
+
+**Recommendation:** **A**.
 
 ---
 
@@ -588,5 +694,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 
 - Should target-repo `AGENTS.md` document how to respond to Battleplan’s **follow-up** `blast-radius-llm-ratings` request (not upfront scoring)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
+- Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
+- Whether **G1** (block all project-scope auto-invalidation) is too strict for gap-audit host agents.
 
 *Plan author: implementation agent. Awaiting Chris approval to build.*
