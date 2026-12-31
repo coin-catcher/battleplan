@@ -15,7 +15,8 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 
 | ID | Approved option | When | Notes |
 |----|-----------------|------|-------|
-| **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
+| **1** | **A (amended, APPROVED ~5:41 PM ET)** — heuristic gate → **impact analysis** on **6-T E-review** sub-branch (full follow-on planning set); **not** Low/Med/High rating fence | **Dec 31, 2026, ~4:25 PM ET** (Chris); amended **~5:40 PM ET**; **confirmed ~5:41 PM ET** | **Supersedes:** `blast-radius-llm-ratings`, **`final_tier = max(deterministic, llm)`**. [Decision 1](#decision-1--what-happens-when-battleplans-heuristic-gate-fires). |
+| **7** | **A (+ optional C)** — missing impact analysis → **never auto-apply**; drawer **“impact analysis missing”** (score + signals); optional **single steer retry** for analysis only | **Dec 31, 2026, ~5:41 PM ET** (Chris) | Pairs with **1-A** amended. [Decision 7](#decision-7--impact-analysis-missing-after-gate-fires). |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
@@ -28,7 +29,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -157,10 +158,11 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 7–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| 8–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
 | **6-T** | **APPROVED** — **Option E** (Chris **Dec 31, 2026 ~5:34 PM ET**). **Binding:** shared deterministic scorer CLI (agent VM / local / Battleplan); under threshold → agent **decision**/**config** commits on **working branch** + update tags; over threshold or `needs_cloud_rating` → separate **decision** + **graph** review sub-branches + review tag → drawer → approve = **merge into working** + refresh steer, reject = **delete sub-branch**; **code always on working branch**. **Not binding until Chris reviews:** naming, merge method, metadata sidecar vs trailers, M1/U1/A1 details, exact tag strings. **6-H** rejected; **~5:23–5:25 PM** flows superseded |
-| **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
+| **1** | **APPROVED** (Option **A** amended, Chris **~5:40–5:41 PM ET**) — heuristic gate → **impact analysis** / **6-T E-review** (supersedes `blast-radius-llm-ratings`) |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
@@ -176,69 +178,54 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
-| **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** (deterministic); when gate fires → **cloud** `blast-radius-llm-ratings` follow-up (**approved Decision 1-A**); `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
+| **1. Blast-radius gate + impact analysis** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | **Weighted signal engine** (heuristic pile); when gate fires → **impact analysis** sub-branch (**6-T E-review**, **Decision 1 amended ~5:40 PM ET**); drawer bundle approve/merge — **no** tier rating fence |
 | **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **approved Decision 22-A**; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | **Approved 23-B (amended):** project **Decisions** tab; task Analyze filtered view; **Needs attention** badge + **tabbed** drawer; edit/revoke/supersede; **3** conflicts in drawer; **9** epoch / bulk reset |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / **4-A′** approve in drawer **Approvals** tab / ledger at dispatch |
 
 ---
 
-## Gap 1 — LLM blast-radius tier (client-side gate + on-demand LLM)
+## Gap 1 — Blast-radius gate + impact analysis (client heuristics → **6-T E-review**)
 
 ### Design principle (Chris)
 
-All **deterministic** scoring — signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **mandatory_llm** flags — lives in **Battleplan code/config on the client**. Agents do **not** self-score blast radius in the main gap-audit prompt. When the gate requests a rating (**approved Decision 1-A**), Battleplan sends a **targeted cloud follow-up** to the gap-audit host; the **local Qwen judge** does **not** set blast-radius tier (**20-A′** is **invalidation-only** per Chris **Dec 31, 2026 ~4:25 PM ET**).
+**Amended Dec 31, 2026, ~5:40 PM ET** (Chris). The **deterministic score is a pile of heuristics** — our best guess, not authoritative. Signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **`mandatory_impact_analysis`** flags (renamed from **`mandatory_llm`** — **recommended** in **Decision 8**) live in **Battleplan code/config** and the **shared scorer CLI** (**6-T**). Agents do **not** self-apply heuristic outcomes to the **working branch** when the gate fires.
 
-Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium &lt; high). If deterministic tier is already **high**, never apply an LLM tier that would lower it (LLM may still raise medium→high).
+When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan does **not** ask the cloud agent for a **Low/Med/High** rating. It requires an **impact analysis**: *if we make this change, what additional planning changes are needed?* The agent uses the **same mechanism as 6-T E-review**: review sub-branch(es) off the **working branch**, commits the **full planning change set** (original change **plus** follow-ons to other briefs/goals/scope/acceptance, graph nodes/edges, ledger entries), split into **decision** vs **graph** commits per **6-A′′**, with **impact summary** in commit messages/metadata. **Code stays on working branch only** — implied code work is expressed as new/updated tasks/briefs on the sub-branch, not `src/` there.
+
+**Who triggers analysis?** (1) If the **authoring agent** ran the shared scorer (**6-T**), it goes straight to creating the impact sub-branch. (2) If **Battleplan re-score on refresh** finds a violation, Battleplan **steers** the agent to produce the impact sub-branch. **Over threshold** and **needs deeper look** are the **same path**: heuristic gate → **impact sub-branch** → **4-A′** drawer bundle (all commits on sub-branch, expandable diffs) → approve = merge to working + refresh steer; reject = delete sub-branch.
+
+**Superseded (~4:25 PM ET flow):** fenced **`blast-radius-llm-ratings`**, two-phase “send snippets then parse tiers”, **`final_tier = max(deterministic_tier, llm_tier)`**, separate `needs_cloud_rating` vs over-threshold paths. **Local Qwen judge** still **invalidation-only** (**20-A′**).
 
 ### Approach
 
-1. **Weighted signal engine (refactor `brief-blast-radius.ts`)**
-   - Replace ad-hoc point sums with a **signal table**: each row has `id`, `weight`, optional `cap`, `mandatory_llm` (boolean), and a pure `compute(ctx) → number` (or discrete bump) for that signal.
-   - For each sensitive brief-field diff, produce:
-     - `weighted_sum` = sum of applied signal contributions (respect per-signal caps, then global cap if any).
-     - `max_possible_sum` = sum of **maximum** contribution each signal could add for that evaluation context (fixed from table + field class).
-     - `fired_mandatory` = any signal with `mandatory_llm: true` that contributed &gt; 0.
-     - `deterministic_tier` = map `weighted_sum` to low/medium/high via configurable cutoffs (defaults aligned with spec: 0–24 low, 25–59 medium, ≥60 high).
+1. **Weighted signal engine (refactor `brief-blast-radius.ts`)** — flag **`mandatory_impact_analysis`** (**recommended** rename from **`mandatory_llm`**).
+   - Outputs: `weighted_sum`, `max_possible_sum`, `fired_signals`, `deterministic_tier` (heuristic band for UI), **`needs_impact_analysis`** (unified gate → **6-T E-review**).
+   - **Threshold violation never auto-applies** to the working branch.
 
-2. **LLM trigger rule (client-side, both configurable)**
-   - **Threshold:** request LLM when `weighted_sum / max_possible_sum > llm_trigger_ratio` (default **`0.5`** = 50% of max possible weighted score). Ratio and cutoffs are **not** sent to the agent as scoring rules.
-   - **Mandatory:** request LLM when **any** fired signal has `mandatory_llm: true`, **even if** ratio is below threshold.
+2. **Impact-analysis trigger (client-side, both configurable)**
+   - **Threshold:** `weighted_sum / max_possible_sum > impact_trigger_ratio` (default **`0.5`**; code alias `llm_trigger_ratio` until rename).
+   - **Mandatory:** any signal with **`mandatory_impact_analysis: true`** that fired → impact path even below ratio.
 
-3. **Orchestration apply pipeline (`onOrchestrationGapAuditReply`)**
-   - Parse `auto-amendments` / `structural-proposal` as today.
-   - For each candidate `patch_node.brief` op, run the signal engine per changed sensitive field; collect the set **`llm_requests`**: `{ task_id, field, deterministic_tier, weighted_sum, max_possible_sum, fired_signals[], mandatory_triggered }`.
-   - **If `llm_requests` is empty:** classify with deterministic tiers only.
-   - **If non-empty** (**approved Decision 1-A**): send a **targeted** host message (steer or follow-up run) containing **only** the listed fields, before/after snippets, dependent summary, and deterministic breakdown. Ask for fenced:
+3. **Orchestration / task apply (`onOrchestrationGapAuditReply`, **6-T**)**
+   - Score proposed planning deltas → **E-auto** if clear, else **E-review** impact sub-branch with **full follow-on set** on branch(es) per **6-A′′**.
+   - **Superseded:** `llm_requests`, **`blast-radius-llm-ratings`** fence, `scoreBriefFieldChange(..., llmTier)` merge.
+   - **Optional research:** `blast_radius_local_shadow` telemetry only (**Decision 8**) — must not change routing.
 
-     ````markdown
-     ```blast-radius-llm-ratings
-     { "ratings": [
-       { "request_id": "…", "task_id": "…", "field": "goal", "blast_radius": "low|medium|high", "rationale": "…" }
-     ]}
-     ```
-     ````
+4. **Missing impact analysis** — **Decision 7** (**APPROVED ~5:41 PM ET**): never auto-apply; drawer + optional single retry.
 
-     Battleplan generates stable `request_id` per row so parse can match replies.
-
-   - Parse ratings → merge into `classifyGraphDeltaOps` via `scoreBriefFieldChange(..., llmTier)`. Persist `llm_tier`, `rationale`, `likelihood_source: host`, and signal breakdown on amendment log / structural rows.
-
-   - **Optional research (not approved):** when `blast_radius_local_shadow: true` in config (**Decision 8**), run deferred **Option D** tier logprobs in parallel for telemetry only — **must not** change `llm_tier` or routing.
-
-4. **When LLM rating was required but missing** (see Decision **7**): do not silently treat as low; apply conservative policy (recommended: **hold** auto-apply for those ops → structural / approval queue + trace event).
-
-5. **Human review UI (approved Decision 4-A′ + 23-B):** Ops held for High blast-radius (and other structural proposals past threshold) enqueue rows consumed by the global **Needs attention** drawer **Approvals** tab — **not** a separate structural modal. One **collapsed row per proposed change**; **Approve** or **Reject** applies/rejects the **whole** change (no per-field checkboxes). Optional **reject note** is sent back to the gap-audit / agent thread. Collapsed summary: **where** (task name + fields touched), **what** (one-line), **consequence** (tier, score %, top fired signals, dependent-task count). Expanded: per-field before/after, cloud LLM rationale, full signal breakdown, dependent list.
+5. **Human review UI (4-A′ + 23-B):** **Approvals** shows impact **sub-branch bundle** (all commits, expandable diffs, scorer output, impact summary); approve = merge + refresh steer; reject = delete sub-branch.
 
 6. **Config location (defaults + overrides)**
    - **Defaults (code):** `src/app/core/brief-blast-radius-config.ts` — exported `DEFAULT_BLAST_RADIUS_SIGNAL_TABLE`, `DEFAULT_LLM_TRIGGER_RATIO` (`0.5`), tier cutoffs; optional **`blast_radius_local_shadow`** (default **false**).
    - **Per-run overrides (optional):** `GraphOrchestrationRunState.gap_audit.blast_radius_config?` — shallow merge over defaults when orchestration starts (advanced tuning without rebuild).
    - **Per-project defaults (optional, later UI):** `project_config.json` → `orchestration_defaults.gap_audit_blast_radius_config` merged when `newGraphOrchestrationRun` initializes `gap_audit` (Chris can tune threshold/flags per project without code change once UI exists; v1 can be code-only defaults + JSON hand-edit).
 
-7. **Main gap-audit prompt unchanged** for blast radius — no requirement for agents to emit assessments in the first reply. Optional one-line note: “Battleplan may send a follow-up requesting blast-radius JSON for specific brief edits.”
+7. **Prompts:** instruct impact-analysis sub-branch workflow (**6-T**); do **not** request Low/Med/High rating JSON.
 
 #### Signal table example (illustrative defaults)
 
-| Signal `id` | Weight | Cap | Mandatory LLM | Fires when (summary) |
+| Signal `id` | Weight | Cap | Mandatory impact analysis | Fires when (summary) |
 |-------------|--------|-----|-----------------|----------------------|
 | `dependent_count_tier` | 10–40 | 40 | no | 0 / 1–2 / 3–5 / ≥6 dependents (step function × weight) |
 | `dependent_depth` | 5 | 30 | no | BFS depth to non-DONE dependents × weight |
@@ -258,39 +245,37 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 | File | Change |
 |------|--------|
 | `src/app/core/brief-blast-radius-config.ts` | **New** — signal table, defaults, merge helpers |
-| `src/app/core/brief-blast-radius.ts` | Refactor to weighted engine + `needsLlmRating()` + `BlastRadiusEvaluation` breakdown |
-| `src/app/core/blast-radius-llm-parse.ts` | **New** — parse `blast-radius-llm-ratings` fence |
-| `src/app/core/blast-radius-llm-request.ts` | **New** — build targeted follow-up prompt from `llm_requests` |
-| `src/app/core/graph-delta-classify.ts` | Accept LLM ratings map; store breakdown on `ClassifiedBriefPatch` |
+| `src/app/core/brief-blast-radius.ts` | Refactor to weighted engine + `needsImpactAnalysis()` + `BlastRadiusEvaluation` breakdown |
+| `src/app/core/planning-impact-analysis.ts` | **New** — steer prompts, sub-branch binding, drawer rows (ties to **6-T E-review**) |
+| `src/app/core/graph-delta-classify.ts` | Heuristic tier + gate flags on `ClassifiedBriefPatch`; no `llmTier` merge |
 | `src/app/core/orchestration-gap-audit.ts` | Optional `blast_radius_config` on gap audit state |
 | `src/app/core/graph-orchestration.ts` | Initialize gap_audit config from project defaults |
-| `src/app/data/local-engine.ts` | Two-phase gap-audit apply: parse amendments → evaluate → conditional **cloud** LLM request → classify/apply; enqueue **approval rows** for held High/structural ops |
+| `src/app/data/local-engine.ts` | Gap-audit apply: parse → score → route **E-auto** / **E-review** / hold; enqueue **approval rows** for impact sub-branches |
 | `src/app/features/needs-attention-drawer/` | **Approvals** tab rows (**4-A′**); denormalized `highTierBriefPatches` / structural holds as collapsed cards |
 | `src/app/state/battleplan-store.service.ts` | `pendingGapAuditApprovals`, `needsAttentionCount`, tab sub-counts |
-| `brief-blast-radius.test.ts` | Threshold vs mandatory; max(det, llm); never downgrade high |
-| `blast-radius-llm-parse.test.ts` | **New** |
-| `graph-delta-classify.test.ts` | LLM raised tier routes to structural |
+| `brief-blast-radius.test.ts` | Threshold vs mandatory impact flags |
+| `planning-impact-analysis.test.ts` | **New** — gate → sub-branch routing |
+| `graph-delta-classify.test.ts` | Gate fired → E-review hold, no working-branch auto-apply |
 
 ### Commit breakdown (Gap 1)
 
-1. `feat(gap-audit): configurable blast-radius signal table and LLM trigger gate`
-2. `feat(gap-audit): blast-radius LLM request prompt, parse, and classify merge`
-3. `feat(gap-audit): orchestration two-phase apply with conditional cloud round-trip` (may fold 2+3 if small)
+1. `feat(gap-audit): configurable blast-radius signal table and impact-analysis trigger gate`
+2. `feat(gap-audit): impact-analysis sub-branch routing and Approvals bundle rows` (may fold with Phase 2 **6-T**)
+3. `feat(gap-audit): orchestration apply scored to E-auto / E-review` (may fold 2+3 if small)
 4. `feat(gap-audit): Approvals tab rows for high-tier brief/structural holds` (**4-A′**; may fold with Gap 3 drawer commit if shared component lands first)
 
 ### Tests
 
-- Unit: signal table — mandatory fires → `needsLlmRating` true below threshold; ratio above 0.5 → true without mandatory.
-- Unit: parser for `blast-radius-llm-ratings` partial/missing rows.
-- Unit: `max(det, llm)` and deterministic high floor.
-- Integration: mock host — first reply `auto-amendments` only; second message `blast-radius-llm-ratings` when gate triggers.
+- Unit: mandatory / ratio → `needs_impact_analysis` (unified).
+- Integration: gate fired → agent creates review sub-branch + `BATTLEPLAN_REVIEW_REQUIRED`; no working-branch planning commit.
+- Integration: missing sub-branch → Decision 7 drawer row (fixture).
 
 ### Risks
 
 | Risk | Mitigation |
 |------|------------|
 | Extra Cursor turn when gate triggers | Gate reduces LLM calls vs scoring every field; tune ratio |
-| Host omits ratings after mandatory trigger | Decision 7 — structural hold, no silent auto-apply |
+| Impact sub-branch missing after gate | Decision 7 — drawer, no auto-apply |
 | Wrong `max_possible_sum` math | Table-driven tests with fixed fixtures; document formula |
 | Config drift project vs code | Single merge function; defaults in one module |
 
@@ -553,20 +538,21 @@ Update `docs/specs/auto-analyze-graph-orchestrate-REPORT.md` § Deviations to ma
 
 Each item uses **numbered options** with pros, cons, and a recommendation.
 
-### Decision 1 — How to obtain the LLM blast-radius rating when Battleplan’s gate requests it?
+### Decision 1 — What happens when Battleplan’s heuristic gate fires?
 
-Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weighted signals, applies **threshold ratio** (default 50% of max possible sum) and **mandatory_llm** flags, then decides *whether* to ask for an LLM tier. Scoring rules are not delegated to the agent.
+**Status: APPROVED (Option A amended)** — Chris **Dec 31, 2026, ~4:25 PM ET** (client heuristic gate); **amended and confirmed ~5:40–5:41 PM ET** (impact analysis via **6-T E-review**, not tier rating).
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A (APPROVED)** | **Client deterministic gate** (signal table, threshold ratio, **mandatory_llm**) decides *whether* a cloud rating is needed; then **targeted follow-up** on the gap-audit host sends only `llm_requests` rows + snippets; agent returns **`blast-radius-llm-ratings`** fence | Deeper reasoning on brief-field significance and large diffs; natural-language rationale; gate limits when cloud runs | Second host turn when gate triggers; audit mutex extended; cloud token cost; snippets sent to host |
-| **B** | **Same first reply** optionally includes ratings **if** Battleplan pre-pended a “pending requests” section (not possible without first-pass scores — **reject** for v1) | — | Requires scoring before agent edits; circular |
-| **C** | **Bundled in first reply**: always ask for `blast-radius-llm-ratings` for every sensitive field in `auto-amendments` | One parse | Wastes tokens when ratio low and no mandatory; violates “only when requested” spirit |
-| **D (rejected / deferred)** | **Local judge** blast-radius tier via **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** tier-token logprobs (same stack as invalidation) | Lower latency; on-device snippets; shared telemetry | **Chris (Dec 31, 2026 ~4:25 PM ET):** a **4B** local model with generic rules cannot reliably judge significance of a **single brief field**; blast radius needs **deeper reasoning** than invalidation’s narrow yes/no. **Not chosen.** Optional **`blast_radius_local_shadow`** may log tier logprobs for research — **never** affects outcomes (**Decision 8**). |
+Prerequisite: Battleplan’s **client-side** / **scorer CLI** engine computes weighted **heuristics** (our best guess), applies **threshold ratio** (default 50%) and **`mandatory_impact_analysis`** flags (**recommended** rename from **`mandatory_llm`**). Agents do **not** compute the gate.
 
-**Recommendation:** **A** — two-phase host interaction: (1) `auto-amendments` / `structural-proposal` + **client deterministic** scores; (2) conditional **`blast-radius-llm-ratings`** cloud follow-up only when `needsLlmRating` is true. Never ask the agent to compute deterministic weights. **Local Qwen3.5-4B** (**20-A′**) serves **invalidation only** (**Decision 13 / 13L**). **Status: APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**).
+| Option | Description | Status |
+|--------|-------------|--------|
+| **A (APPROVED, amended ~5:40 PM ET)** | Gate fired → **impact analysis** via **6-T E-review** sub-branch: cloud agent commits **original + all follow-on planning changes** on review branch(es); **impact summary** in messages/metadata; drawer **4-A′** bundle → merge or delete | **Binding** |
+| **A₀ (superseded ~5:40 PM ET)** | Gate fired → **`blast-radius-llm-ratings`** Low/Med/High fence + **`final_tier = max(deterministic, llm)`** | **Superseded** |
+| **D (rejected / deferred)** | Local judge blast-radius tier | Unchanged — **invalidation-only** local judge (**20-A′**) |
 
-**When LLM was required but missing** (partial reply / timeout): see **Decision 7**.
+**When impact analysis is missing:** **Decision 7-A** (**APPROVED ~5:41 PM ET**).
+
+**Invariant:** threshold / mandatory gate → **never** auto-apply planning to **working branch** without **E-auto** pass or human merge of impact sub-branch.
 
 ---
 
@@ -2061,17 +2047,19 @@ Each scored unit carries (**proposed** field names):
 
 ---
 
-### Decision 7 — Required LLM rating missing after follow-up?
+### Decision 7 — Impact analysis missing after gate fires?
 
-Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but the host reply has no matching **`blast-radius-llm-ratings`** row (**approved Decision 1-A**).
+**Status: APPROVED** — Chris **Option A** (+ optional **C**), **Dec 31, 2026, ~5:41 PM ET**. **Supersedes** prior Decision 7 (`blast-radius-llm-ratings` missing).
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A (recommended)** | **Do not auto-apply** affected brief ops; add ops to **structural / approval** queue with reason `llm_rating_required`; deterministic tier still shown | Safe; matches mandatory intent | More human clicks when host fails |
-| **B** | Fall back to **deterministic tier only** for that field | Keeps automation moving | Ignores mandatory_llm; may auto-apply risky edits |
-| **C** | **Retry once** with steer, then A if still missing | Recovers transient omissions | Up to two extra host turns; fuse required |
+Applies when the heuristic gate required **impact analysis** (**6-T E-review** sub-branch + review tag) but none arrived (agent forgot, run errored, malformed, empty sub-branch).
 
-**Recommendation:** **A**, with **optional C** (single retry) if audits often omit the fence in practice.
+| Option | Description | Status |
+|--------|-------------|--------|
+| **A (APPROVED)** | **Never auto-apply**; drawer **“impact analysis missing”** with deterministic **score** and **fired signals** (tier hint optional in UI) | **Binding** |
+| **B** | Deterministic-only fallback | **Rejected** |
+| **C (optional, approved with A)** | **One steer retry** requesting **impact analysis only**, then **A** if still missing | **Binding** when enabled in implementation |
+
+**Scenario:** Gate fires on goal patch; agent ends turn with no review branch → drawer shows score 68% + `dependent_count_tier` → optional steer → still missing → row remains, working branch unchanged.
 
 ---
 
@@ -2083,7 +2071,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 | **B** | Code defaults only until UI exists | Simplest ship | Retune requires release |
 | **C** | App-wide `app_config.json` only | One knob for all projects | No per-project tuning |
 
-**Recommendation:** **A** — defaults in code (threshold **0.5**, mandatory flags as in signal table example); project JSON optional for v1 (hand-edited); document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented. **Blast-radius:** gate table + ratio only (**Decision 1-A**). **Invalidation judge:** separate keys — **`invalidation_evidence_target_tokens`** (working target, few-k class), **`invalidation_max_input_tokens`** (default **100_000** hard ceiling per Chris), **`invalidation_shadow_mode`** per scope tier (**13L**). Optional **`blast_radius_local_shadow`** (default **false**) for deferred **Option D** research logs only.
+**Recommendation:** **A** — defaults in code (threshold **0.5**); rename signal flag **`mandatory_impact_analysis`** (**recommended**, supersedes **`mandatory_llm`** in docs/config); project JSON optional for v1; document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented. **Blast-radius / D22:** gate table + ratio in **scorer CLI** + synced `battleplan/projects/{id}/` config (**Decision 1 amended**, **6-T**). **Invalidation judge:** separate keys — **`invalidation_evidence_target_tokens`**, **`invalidation_max_input_tokens`** (default **100_000**), **`invalidation_shadow_mode`** per scope tier (**13L**). Optional **`blast_radius_local_shadow`** (default **false**) — research only, no routing.
 
 ---
 
