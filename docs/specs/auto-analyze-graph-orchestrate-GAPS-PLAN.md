@@ -524,7 +524,9 @@ Applies when `status === 'active'`, epoch-valid, and `effective_from_version` &g
 
 ### Decision 13 — Agent-reported decision invalidation (`decision-invalidations`)
 
-Agents may assert that **prior ledger decisions** are obsolete given work just completed. Battleplan owns **likelihood threshold** and **apply rules** (not prompt scoring).
+Agents may assert that **prior ledger decisions** are obsolete given work just completed. Battleplan owns **scope-based likelihood thresholds**, **how likelihood is scored** (**Decision 13L**), and **apply rules** — not the executing Cursor agent’s self-rated percentages as policy.
+
+**Assumption on “JEV-style”:** Chris likely meant **TypeSafe [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev)** (“System One” **judge / evaluator** with calibrated probabilities), not a **JEPA**-style world model. This plan treats **Jev-like** as: a **separate, cheap decision specialist** that returns a **float probability** for a typed yes/no or choice — not free-form percentages from the task agent.
 
 #### Agent contract (output)
 
@@ -536,7 +538,6 @@ Optional fenced block in any assistant message (Execute, feedback, gap-audit hos
   "invalidations": [
     {
       "decision_id": "dec-…",
-      "likelihood": 85,
       "rationale": "Auth module was refactored; 'do not touch auth' no longer applies."
     }
   ]
@@ -544,27 +545,70 @@ Optional fenced block in any assistant message (Execute, feedback, gap-audit hos
 ```
 ````
 
-- `likelihood`: integer **0–100** (Battleplan may clamp); compared to threshold in code.
+- **`decision_id`** + **`rationale`** (required). Optional legacy **`likelihood` 0–100** — **ignored for auto-apply** when **Decision 13L** judge path is enabled (informational only).
 - Unknown `decision_id` → reject row + trace; no ledger mutation.
-- Duplicate rows same message → highest likelihood wins per `decision_id`.
+- Duplicate rows same message → merge rationale; one judge call per `decision_id`.
 
-#### Config (Decision 8 layering)
+Battleplan then computes **`likelihood` 0–100** per row (**Decision 13L**) before threshold compare.
 
-- **Code default:** `DEFAULT_AGENT_INVALIDATION_LIKELIHOOD_THRESHOLD = 75` (ratio `0.75` if stored as 0–1 internally).
-- **Per-project:** `orchestration_defaults.agent_invalidation_threshold` (0–100) in project config JSON.
-- **Per-run override (optional):** `gap_audit.agent_invalidation_threshold` for experiments.
-- Agent prompts only describe the **fence shape**; they do **not** embed the threshold number as policy.
+#### Research — calibrated likelihood via Cursor vs xAI (Dec 2026)
+
+| Provider / surface | Fit for P(invalidate)? | Notes (sourced) |
+|--------------------|------------------------|-----------------|
+| **Cursor Cloud Agent API** (`api.cursor.com/v1`, task runs) | **No token logprobs** | Runs return assistant **text** (`result`); no documented probability API on create run ([OpenCursor Cloud REST summary](https://raw.githubusercontent.com/matu6968/opencursor/refs/heads/main/docs/cloud-rest-api.md)). Community `cursor-sdk` docs list **`logprobs` as not applicable** to Cursor models ([cursorpipe SDK limitations](https://abhi5h3k.github.io/cursorpipe/v2/limitations/)). |
+| **xAI Grok Chat Completions** | **`logprobs` / `top_logprobs` not usable on current Grok 4.x** | Official REST reference: on models **grok-4.20 and newer**, `logprobs` and `top_logprobs` are **silently ignored** ([xAI Chat Completions](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions), last updated **Oct 20, 2026**). Third-party verification reports accepted-but-null on grok-4.3 ([xAI chat-completions live notes](https://git.spboucher.ai/doc-api/blob/main/docs/xai/chat-completions.md), verified **2026-09-19**). **Structured outputs** (`json_schema`) are supported but a model-supplied `confidence` field is **not** calibration. |
+| **xAI cheap models** | **Cost-attractive inference, not calibrated scores** | **Grok 4 Fast** was marketed ~**$0.20 / $0.50 per M** tokens ([model card](https://data.x.ai/2025-09-19-grok-4-fast-model-card.pdf), **Sep 19, 2025**); API slugs later **redirected to grok-4.3** per deprecation notices (**May 15, 2026** — [catalog note](https://cch-plus.com/models-catalog/xai/grok-4-fast)). Use for short judge prompts, not logprob calibration on current ids. |
+| **OpenAI Chat Completions** (Battleplan already integrates OpenAI research agents) | **`logprobs` + `top_logprobs` (0–20)** on chat models | Documented on [`POST /v1/chat/completions`](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) (e.g. **`gpt-4o-mini`** example with logprobs in [OpenAPI samples](https://raw.githubusercontent.com/openai/openai-openapi/refs/heads/manual_spec/openapi.yaml)). Standard pattern: force single-token **Yes/No** (or logit bias), derive **P(yes) ∝ exp(logprob)** within `top_logprobs` — **heuristic**, not vendor-calibrated. |
+| **TypeSafe Jev** (external) | **Purpose-built calibrated P(yes) / Choice** | **System One** model: no long-form generation; returns **Noul** / **Choice** with **probabilities** tuned for calibration ([System One docs](https://docs.typesafe.ai/concepts/system-one), [confidence](https://docs.typesafe.ai/confidence)). Independent benchmark reports pooled ECE **0.028** on Choice tasks ([arXiv:2609.37647v1](https://arxiv.org/abs/2609.37647v1), **Sep 29, 2026**); binary Noul may need **threshold tuning** on training data (same paper). Separate API / billing from Cursor and xAI. |
+
+**Conclusion:** Neither **Cursor agents** nor **current xAI Grok 4.x** expose a dependable **calibrated float** for invalidation. Practical paths: **OpenAI logprob yes/no** (cheap, uncached), **xAI structured short judge** (uncalibrated number in JSON), or **Jev Noul** (calibrated if Chris adds TypeSafe).
+
+#### Config — scope-based thresholds (Decision 8 layering)
+
+**Threshold tier** is derived from the **target entry’s ledger `scope`** (Decision 9 **SV-d** epoch is separate: epoch only affects *binding*, not which % bar applies).
+
+| Tier | Applies when `entry.scope` is | Meaning | Code default threshold |
+|------|------------------------------|---------|--------------------------|
+| **Epoch-tier** | `{ kind: 'subtree', … }` **or** `{ kind: 'graph', … }` **and** `decided_by` ∈ `{ agent, system }` | Policy captured for a **branch / graph slice** during the current **ledger epoch**; narrowest blast radius; dies on scoped epoch bump anyway | **60** |
+| **Graph-tier** | `{ kind: 'graph', … }` **and** `decided_by === 'human'` **or** human-confirmed extract | **Graph-wide** human policy on this `graph_id` | **70** |
+| **Project-tier** | `{ kind: 'project' }` **or** `{ kind: 'cross_graph' }` | **Widest** binding — affects multiple graphs / whole project | **80** |
+
+- **Epoch vs graph (Decision 9):** **Ledger epoch** (`ledger_epoch`, `ledger_epoch_at_creation`) decides *whether the row is still in the current policy generation*. **Epoch-tier** here is a **threshold class name** for **narrow, agent/system graph or subtree** entries — not “one epoch counter per row.”
+- **Graph-tier** = human (or promoted) **graph** scope. **Project-tier** = `project` / `cross_graph`.
+
+**Overrides (same layering as Decision 8):**
+
+- **Code:** `DEFAULT_AGENT_INVALIDATION_THRESHOLDS = { epoch: 60, graph: 70, project: 80 }`.
+- **Per-project:** `orchestration_defaults.agent_invalidation_thresholds: { epoch?, graph?, project? }`.
+- **Per-run (optional):** `gap_audit.agent_invalidation_thresholds`.
+
+Agent prompts describe the **fence** and that Battleplan scores likelihood; they **do not** embed threshold numbers.
+
+#### Decision 13L — How is `likelihood` (0–100) produced?
+
+| Option | Description | Pros | Cons | Cost note |
+|--------|-------------|------|------|-----------|
+| **L1** | **Task agent self-reported `%`** in fence | Zero extra calls | Poorly calibrated; Chris concern | Included in Cursor run |
+| **L2** | **Battleplan → xAI** short judge; `json_schema` `{ "invalidate": boolean, "confidence": number }` | Same vendor family as Grok agents; fast non-reasoning | **Not** calibrated; grok-4.x **ignores logprobs** | ~1 small completion per candidate; see xAI model pricing on [console.x.ai](https://console.x.ai/) |
+| **L3** | **Battleplan → OpenAI** `gpt-4o-mini` (or similar): **Yes/No** single-token + **`logprobs`/`top_logprobs`** → map to % | Documented logprobs API; easy batching | Heuristic calibration; reasoning-model quirks | ~$0.15/M in class; tiny prompts |
+| **L4 (recommended v1)** | **L3 judge** for likelihood; fence **without** trusted `likelihood`; optional blend: `max(judge, deterministic_signals)` where signals = touched paths overlap `affects_brief_fields` / keyword match | Keeps scoring in Battleplan; cheap | Needs key + offline threshold tune | One mini call × candidates (cap **Decision 13G**) |
+| **L5** | **TypeSafe Jev Noul:** “Given task diff + decision text, is the decision obsolete?” → **P(yes)** | **Calibrated** per vendor benchmarks | Extra vendor, MCP/API wiring, not in Cursor/xAI | Vendor pricing; very small payloads |
+| **L6** | **Deterministic signals only** (diff paths, status transitions) — no LLM | Free, reproducible | Misses semantic invalidation | None |
+
+**Recommendation:** **L4** for gap-closure PR (OpenAI mini + logprob yes/no + rationales from task agent fence). Offer **L5** behind config flag when Chris adds TypeSafe credentials. **Deprecate L1** for auto-apply (audit-only if present).
 
 #### Apply pipeline (client-side)
 
 On assistant persist (all tasks) and on **gap-audit reconcile** (**Gap 2** §4): `recordAgentDecisionInvalidationsFromAssistant` → for each row:
 
 1. Resolve target entry; skip if already non-binding.
-2. Run **guardrails** (**Decision 13G**).
-3. If `likelihood >= threshold` → **auto-apply** mechanism (open question below) + full audit (`who` = agent via `source_task_id`, `when`, likelihood, rationale, message id).
-4. If below threshold → append **`agent_invalidation_audit[]`** (informational); show in Decisions panel; **no** ledger status change.
+2. Compute **`likelihood`** (**Decision 13L**).
+3. Resolve **scope tier** → **required threshold** (config table above).
+4. Run **guardrails** (**Decision 13G**).
+5. If `likelihood >= effective_threshold` → **auto-apply** (**13-E**) + audit (`who` = agent task, `when`, **likelihood**, **likelihood_source**, rationale, message id).
+6. If below → **`agent_invalidation_audit[]`** informational only.
 
-All auto-applied actions are **revertible** in UI (restore binding per **Decision 13R**).
+All auto-applied actions are **revertible** (**Decision 13R**).
 
 #### OPEN QUESTION — Auto-apply mechanism when threshold met
 
@@ -578,17 +622,16 @@ All auto-applied actions are **revertible** in UI (restore binding per **Decisio
 
 **Recommendation:** **13-E** — treat auto-invalidation as **revoke** (preferred label) or **expired** if Chris wants UI color distinct from human revoke; store agent metadata on the entry + event log.
 
-#### Decision 13G — Guardrails (sub-options; combine)
+#### Decision 13G — Guardrails (reconciled with scope thresholds)
 
-| Guardrail | Option | Recommendation |
-|-----------|--------|----------------|
-| **Per-task cap** | Max **N** auto-applied invalidations per assistant message (default **3**) | **Yes** — excess rows informational only |
-| **Project / cross_graph scope** | **G1:** never auto-apply | **G2:** auto only if likelihood ≥ **90** | **G3:** always allow if threshold met |
-| **Human-origin entries** | **H1:** never auto (`decided_by: human`) | **H2:** stricter threshold (+10 or min 90) | **H3:** same threshold |
-| **Unknown / wrong epoch** | Never auto; informational + trace | **Yes** | |
-| **Same-task author** | Allow invalidating upstream decisions | **Yes** — primary use case |
+| Guardrail | Options | Recommendation |
+|-----------|---------|----------------|
+| **Per-message cap** | Max **N** auto-applies per assistant message | **N = 3**; additional rows informational |
+| **Unknown id / already non-binding** | Never auto | **Yes** |
+| **Human `decided_by`** | **H-fold-A:** use scope table only (graph human → 70%) | **H-fold-B:** `effective_threshold = max(scope_threshold, 90)` | **H-fold-C:** never auto human |
+| **Project / cross_graph** | **P-fold-A:** project-tier **80%** only | **P-fold-B:** keep extra **min 90%** on top of 80% | **P-fold-C:** never auto — human confirm only |
 
-**Guardrail recommendation:** Cap **3** auto/message; **G1 + H2** — no auto on `project` or `cross_graph` without likelihood ≥ **90**; no auto on `human` below **90**; graph/subtree/human-promoted-to-project follow normal threshold only if scope is graph/subtree and `decided_by !== 'human'`.
+**Recommendation:** **H-fold-B** + **P-fold-A** — scope table is primary (**60 / 70 / 80**); any **`decided_by: human`** entry also requires **`likelihood >= 90`** regardless of tier (folds old **H2** into one rule). **Drop** separate **G1** “never auto project” in favor of **80% + human min 90%** on project-tier human rows; **project-tier agent/system** entries still auto at **80%**. Optional **P-fold-B** if Chris wants project-tier agent invalidations held to **90%** too (**Decision 14**).
 
 #### Gap-audit reconciliation
 
@@ -600,7 +643,7 @@ Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`.
 
 #### Schema additions (`decision_ledger.json` v2)
 
-Document: `agent_invalidation_audit[]` informational rows; extend `invalidation_events[]` or reuse for applied agent events with `source: 'agent'`, `likelihood`, `reverted_at?`. Entry: optional `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` enum add **`agent`**.
+Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic`); extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**.
 
 **Commit plan:** Fold into Gap 3 commit **7** (parse + apply + tests); invalidation audit UI in commit **9–10** — **no** new commit row.
 
@@ -615,6 +658,19 @@ Document: `agent_invalidation_audit[]` informational rows; extend `invalidation_
 | **C** | Revert disallowed; manual re-grill only | Safest | Friction |
 
 **Recommendation:** **A**.
+
+---
+
+### Decision 14 — Project-tier **agent/system** invalidations: cap at 80% or min 90%?
+
+When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** human:
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | Use **project-tier 80%** only | Consistent table | Broader auto on project agent captures |
+| **B** | Require **`max(80, 90) = 90%`** for all project/cross_graph | Safer for wide policy | Negates 80% default for project-tier |
+
+**Recommendation:** **A** unless Chris enables **P-fold-B** in **Decision 13G**.
 
 ---
 
@@ -695,6 +751,8 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Should target-repo `AGENTS.md` document how to respond to Battleplan’s **follow-up** `blast-radius-llm-ratings` request (not upfront scoring)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 - Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
-- Whether **G1** (block all project-scope auto-invalidation) is too strict for gap-audit host agents.
+- **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
+- **Decision 13L:** adopt **TypeSafe Jev** (L5) in v1 vs post-PR — requires API/MCP and threshold tuning on Battleplan fixtures.
+- Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
 *Plan author: implementation agent. Awaiting Chris approval to build.*
