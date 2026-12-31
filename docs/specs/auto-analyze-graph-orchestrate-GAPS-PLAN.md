@@ -15,31 +15,32 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 
 | ID | Approved option | When | Notes |
 |----|-----------------|------|-------|
-| **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. |
+| **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
+| **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1** and **20**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
-Every **local logprob judge call** — **invalidation** scoring and, when **Decision 1-D** is implemented, **blast-radius tier** ratings (**Decision 20-A′** default) — plus OpenJev readout or escalation backends that expose token-level scores **must** persist, for each scored row:
+Every **invalidation** local logprob judge call (**Decision 13L**, **20-A′** default) plus OpenJev readout or escalation backends that expose token-level scores **must** persist, for each scored row:
 
 | Field | Purpose |
 |-------|---------|
-| **`judge_call_kind`** | `invalidation` \| `blast_radius_tier` (etc.) — same pipeline, different prompt template |
-| **`logprob_yes`**, **`logprob_no`** | Invalidation: raw next-token logprobs for canonical **Yes/No** tokens |
-| **`logprob_low`**, **`logprob_medium`**, **`logprob_high`** | Blast-radius (**1-D**): raw logprobs for canonical **Low/Medium/High** tier tokens on the first rating token |
-| **`raw_p_yes`** | Invalidation: normalized **P(yes)** (v1 **`likelihood`** before Platt) |
-| **`raw_p_low`**, **`raw_p_medium`**, **`raw_p_high`** | Blast-radius: normalized **P(low/med/high)** from tier-token logprobs |
-| **`llm_tier`**, **`tier_margin`** | Blast-radius: argmax tier and gap vs runner-up (or entropy — implementation choice) |
-| **`scope_tier`** | Invalidation: `epoch` \| `graph` \| `project` for threshold compare; blast-radius: optional field class / `request_id` linkage |
+| **`judge_call_kind`** | `invalidation` (production); optional `blast_radius_tier_shadow` — **research only**, **Decision 1-D deferred** — must **not** affect gap-audit outcomes |
+| **`evidence_card_hash`** | SHA-256 of structured evidence card bytes (cache key; see **13L** input discipline) |
+| **`input_token_count`** | Tokens fed to judge after cap/truncation |
+| **`logprob_yes`**, **`logprob_no`** | Raw next-token logprobs for canonical **Yes/No** tokens |
+| **`raw_p_yes`** | Normalized **P(yes)** (v1 **`likelihood`** before Platt) |
+| **`shadow_mode`** | `true` while invalidation auto-apply disabled pending ORI-1 / per-scope promotion |
+| **`scope_tier`** | `epoch` \| `graph` \| `project` for threshold compare |
 | **`judge_model_id`** | Registry id / HF repo id (e.g. `Qwen/Qwen3.5-4B`; fallback `Qwen/Qwen2.5-1.5B-Instruct`) |
 | **`judge_model_version`** | Pin when known (revision, GGUF release tag) |
 | **`judge_model_quant_hash`** | SHA-256 of the artefact file used (GGUF path or bundle hash) |
-| **`judge_prompt_template_version`** | Semver or hash of the Battleplan prompt template (yes/no **or** tier) |
+| **`judge_prompt_template_version`** | Semver or hash of the Battleplan yes/no prompt template |
 | **`judged_at`** | ISO-8601 timestamp |
 
-Store invalidation rows on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalidation_label_records[]`** when labels are derived). Store blast-radius rows on amendment log / gap-audit trace (and optionally mirror into a shared **`local_judge_telemetry[]`** export for **v2** calibration). Feeds **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** — **v1** ships logging + conservative thresholds; **v2** fits Platt/temperature (invalidation) and **per-scope tier** calibrators (blast-radius).
+Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalidation_label_records[]`** when labels are derived). Feeds **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** — **v1** ships logging + conservative thresholds; **v2** fits Platt/temperature per **scope tier**.
 
 ---
 
@@ -47,8 +48,9 @@ Store invalidation rows on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`*
 
 | Decision | Status |
 |----------|--------|
-| 1–19, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
-| **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′**; option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
+| 2–19, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
+| **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
 
 ---
@@ -57,7 +59,7 @@ Store invalidation rows on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`*
 
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
-| **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** decides when a rating is needed; **local Qwen3.5-4B tier logprobs** (**Decision 1-D**) by default, **cloud follow-up** on escalation; `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
+| **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** (deterministic); when gate fires → **cloud** `blast-radius-llm-ratings` follow-up (**approved Decision 1-A**); `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
 | **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
@@ -68,7 +70,7 @@ Store invalidation rows on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`*
 
 ### Design principle (Chris)
 
-All **deterministic** scoring — signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **mandatory_llm** flags — lives in **Battleplan code/config on the client**. Agents do **not** self-score blast radius in the main gap-audit prompt. When the gate requests a rating, Battleplan may obtain it via the **local judge** (**Decision 1-D**, recommended default) or a **targeted cloud follow-up** (**Decision 1-A**); the host is not required to score unless escalation chooses **A**.
+All **deterministic** scoring — signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **mandatory_llm** flags — lives in **Battleplan code/config on the client**. Agents do **not** self-score blast radius in the main gap-audit prompt. When the gate requests a rating (**approved Decision 1-A**), Battleplan sends a **targeted cloud follow-up** to the gap-audit host; the **local Qwen judge** does **not** set blast-radius tier (**20-A′** is **invalidation-only** per Chris **Dec 31, 2026 ~4:25 PM ET**).
 
 Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium &lt; high). If deterministic tier is already **high**, never apply an LLM tier that would lower it (LLM may still raise medium→high).
 
@@ -90,9 +92,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Parse `auto-amendments` / `structural-proposal` as today.
    - For each candidate `patch_node.brief` op, run the signal engine per changed sensitive field; collect the set **`llm_requests`**: `{ task_id, field, deterministic_tier, weighted_sum, max_possible_sum, fired_signals[], mandatory_triggered }`.
    - **If `llm_requests` is empty:** classify with deterministic tiers only.
-   - **If non-empty** (see **Decision 1**):
-     - **D (recommended default):** run **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**20-A′**, **`enable_thinking: false`**) per `request_id` — **single-token tier** prompt constrained to **Low / Medium / High**, read **logprob** masses on those three tokens → **`P(low/med/high)`**, argmax (or expected) **`llm_tier`**, **`tier_margin`** / uncertainty; optionally a **short structured rationale** in a **second** generation step **after** the tier token (does not change tier logprobs). Merge via `scoreBriefFieldChange(..., llmTier)`; **`final_tier = max(deterministic_tier, llm_tier)`**. Log [tier logprob telemetry](#approved-requirement--judge-call-telemetry-calibration-v1). **Escalate to A** when rules fail (below).
-     - **A (escalation / fallback):** send a **targeted** host message containing **only** the listed fields, snippets, dependent summary, and deterministic breakdown. Ask for fenced:
+   - **If non-empty** (**approved Decision 1-A**): send a **targeted** host message (steer or follow-up run) containing **only** the listed fields, before/after snippets, dependent summary, and deterministic breakdown. Ask for fenced:
 
      ````markdown
      ```blast-radius-llm-ratings
@@ -102,20 +102,20 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
      ```
      ````
 
-     Battleplan generates stable `request_id` per row so parse can match replies. Parse → merge as above.
+     Battleplan generates stable `request_id` per row so parse can match replies.
 
-   - **Escalation to A** (configurable with gate settings — **Decision 8**): local **top-tier probability** below **`local_tier_confidence_margin`**; **snippet/diff** over **`local_judge_max_chars`** (or token budget); signal **`mandatory_llm: true`** with **`cloud_required`** (or equivalent flag); local runtime **unavailable** → **Decision 7** conservative hold if neither path scores.
+   - Parse ratings → merge into `classifyGraphDeltaOps` via `scoreBriefFieldChange(..., llmTier)`. Persist `llm_tier`, `rationale`, `likelihood_source: host`, and signal breakdown on amendment log / structural rows.
 
-   - Persist `llm_tier`, `rationale`, signal breakdown, `likelihood_source: local|host`, and tier logprobs on amendment log / structural rows.
+   - **Optional research (not approved):** when `blast_radius_local_shadow: true` in config (**Decision 8**), run deferred **Option D** tier logprobs in parallel for telemetry only — **must not** change `llm_tier` or routing.
 
 4. **When LLM rating was required but missing** (see Decision **7**): do not silently treat as low; apply conservative policy (recommended: **hold** auto-apply for those ops → structural queue + trace event).
 
 5. **Config location (defaults + overrides)**
-   - **Defaults (code):** `src/app/core/brief-blast-radius-config.ts` — exported `DEFAULT_BLAST_RADIUS_SIGNAL_TABLE`, `DEFAULT_LLM_TRIGGER_RATIO` (`0.5`), tier cutoffs, **Decision 1-D** escalation defaults (`local_tier_confidence_margin`, `local_judge_max_chars`, `prefer_local_blast_radius_judge`, optional per-signal **`cloud_required`**).
+   - **Defaults (code):** `src/app/core/brief-blast-radius-config.ts` — exported `DEFAULT_BLAST_RADIUS_SIGNAL_TABLE`, `DEFAULT_LLM_TRIGGER_RATIO` (`0.5`), tier cutoffs; optional **`blast_radius_local_shadow`** (default **false**).
    - **Per-run overrides (optional):** `GraphOrchestrationRunState.gap_audit.blast_radius_config?` — shallow merge over defaults when orchestration starts (advanced tuning without rebuild).
    - **Per-project defaults (optional, later UI):** `project_config.json` → `orchestration_defaults.gap_audit_blast_radius_config` merged when `newGraphOrchestrationRun` initializes `gap_audit` (Chris can tune threshold/flags per project without code change once UI exists; v1 can be code-only defaults + JSON hand-edit).
 
-6. **Main gap-audit prompt unchanged** for blast radius — no requirement for agents to emit assessments in the first reply. Optional one-line note: “Battleplan may rate blast radius locally or send a follow-up requesting blast-radius JSON for specific brief edits.”
+6. **Main gap-audit prompt unchanged** for blast radius — no requirement for agents to emit assessments in the first reply. Optional one-line note: “Battleplan may send a follow-up requesting blast-radius JSON for specific brief edits.”
 
 #### Signal table example (illustrative defaults)
 
@@ -140,47 +140,42 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 |------|--------|
 | `src/app/core/brief-blast-radius-config.ts` | **New** — signal table, defaults, merge helpers |
 | `src/app/core/brief-blast-radius.ts` | Refactor to weighted engine + `needsLlmRating()` + `BlastRadiusEvaluation` breakdown |
-| `src/app/core/blast-radius-local-judge.ts` | **New** — tier-token logprob rating per `llm_requests` (**Decision 1-D**); shares judge runtime with invalidation |
-| `src/app/core/blast-radius-llm-parse.ts` | **New** — parse `blast-radius-llm-ratings` fence (**Decision 1-A** escalation) |
+| `src/app/core/blast-radius-llm-parse.ts` | **New** — parse `blast-radius-llm-ratings` fence |
 | `src/app/core/blast-radius-llm-request.ts` | **New** — build targeted follow-up prompt from `llm_requests` |
 | `src/app/core/graph-delta-classify.ts` | Accept LLM ratings map; store breakdown on `ClassifiedBriefPatch` |
 | `src/app/core/orchestration-gap-audit.ts` | Optional `blast_radius_config` on gap audit state |
 | `src/app/core/graph-orchestration.ts` | Initialize gap_audit config from project defaults |
-| `src/app/data/local-engine.ts` | Gap-audit apply: parse amendments → evaluate → **local tier judge (D)** or **conditional host follow-up (A)** → classify/apply |
+| `src/app/data/local-engine.ts` | Two-phase gap-audit apply: parse amendments → evaluate → conditional **cloud** LLM request → classify/apply |
 | `src/app/app.component.html` | Structural modal: det breakdown + LLM rationale when present |
 | `brief-blast-radius.test.ts` | Threshold vs mandatory; max(det, llm); never downgrade high |
-| `blast-radius-local-judge.test.ts` | **New** — tier logprobs + escalation |
 | `blast-radius-llm-parse.test.ts` | **New** |
 | `graph-delta-classify.test.ts` | LLM raised tier routes to structural |
 
 ### Commit breakdown (Gap 1)
 
 1. `feat(gap-audit): configurable blast-radius signal table and LLM trigger gate`
-2. `feat(gap-audit): local blast-radius tier judge via logprobs (Decision 1-D)`
-3. `feat(gap-audit): blast-radius cloud escalation prompt, parse, and classify merge` (**1-A** fallback)
-4. `feat(gap-audit): orchestration apply with local-first rating and conditional host round-trip` (may fold 3+4 if small)
+2. `feat(gap-audit): blast-radius LLM request prompt, parse, and classify merge`
+3. `feat(gap-audit): orchestration two-phase apply with conditional cloud round-trip` (may fold 2+3 if small)
 
 ### Tests
 
 - Unit: signal table — mandatory fires → `needsLlmRating` true below threshold; ratio above 0.5 → true without mandatory.
 - Unit: parser for `blast-radius-llm-ratings` partial/missing rows.
 - Unit: `max(det, llm)` and deterministic high floor.
-- Unit: tier-token logprobs → `P(low/med/high)`, `max(det, llm)`, escalation when margin below config.
-- Integration: mock host — **D** path classifies without second turn; **A** escalation only when rules fire.
+- Integration: mock host — first reply `auto-amendments` only; second message `blast-radius-llm-ratings` when gate triggers.
 
 ### Risks
 
 | Risk | Mitigation |
 |------|------------|
-| Extra Cursor turn when gate triggers | **1-D** default avoids second turn; **A** only on escalation; tune ratio |
-| Local 4B weaker on huge diffs | Snippet caps; escalate to **A**; optional rationale pass does not block tier |
+| Extra Cursor turn when gate triggers | Gate reduces LLM calls vs scoring every field; tune ratio |
 | Host omits ratings after mandatory trigger | Decision 7 — structural hold, no silent auto-apply |
 | Wrong `max_possible_sum` math | Table-driven tests with fixed fixtures; document formula |
 | Config drift project vs code | Single merge function; defaults in one module |
 
 ### Rough size
 
-**Medium–large** — ~6–7 core modules (incl. **local tier judge**), engine local-first apply with optional cloud escalation, ~300–450 LOC production + tests.
+**Medium–large** — ~5–6 core modules, engine two-phase cloud follow-up when gate triggers, ~250–400 LOC production + tests.
 
 ---
 
@@ -365,7 +360,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 1. `refactor(test): extract MemoryRepository for isolated engine tests`
 2. `test(gap-audit): local-engine orchestration gap-audit integration`
 
-(Gap 1 E2E: **D** — single host reply `auto-amendments` then local tier rating when gate triggers; **A** — second reply `blast-radius-llm-ratings` only on escalation fixture.)
+(Gap 1 E2E: first host reply `auto-amendments` only; second reply `blast-radius-llm-ratings` when gate triggers.)
 
 ### Tests
 
@@ -394,12 +389,12 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 |-------|---------|-----|
 | 1 | MemoryRepository extract | 4 (prep) |
 | 2 | Blast-radius signal table + LLM trigger gate (config) | 1 |
-| 3–5 | Local tier judge + cloud escalation parse/request + orchestration apply | 1 |
+| 3–4 | LLM ratings parse + targeted request + two-phase orchestration apply | 1 |
 | 5–6 | DONE extract + funnel | 2 |
 | 7 | Conflict queue + agent `decision-invalidations` + ledger CRUD | 3 |
 | 8 | Temporal epoch, bulk invalidation, binding filter at dispatch | 3 |
 | 9–10 | Ledger + bulk-reset + conflict UI (Analyze tab) | 3 |
-| 11–12 | Orchestration gap-audit integration test (local tier judge + optional cloud escalation fixture) | 4 |
+| 11–12 | Orchestration gap-audit integration test (gated cloud LLM round-trip fixture) | 4 |
 | 13–14 | `docs: update REPORT.md` + storage notes | — |
 
 **Total:** ~13–14 commits on top of `887d990` (report). Alternative: **4 commits** (one per gap) if Chris prefers fewer, larger reviews.
@@ -430,12 +425,12 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A** | **Targeted follow-up** on the gap-audit host after first reply: Battleplan sends only `llm_requests` rows + snippets; agent returns **`blast-radius-llm-ratings`** fence | Stronger reasoning on large diffs; full natural-language rationale in one contract | Second host turn; audit mutex extended; cloud token cost; code snippets leave the machine |
+| **A (APPROVED)** | **Client deterministic gate** (signal table, threshold ratio, **mandatory_llm**) decides *whether* a cloud rating is needed; then **targeted follow-up** on the gap-audit host sends only `llm_requests` rows + snippets; agent returns **`blast-radius-llm-ratings`** fence | Deeper reasoning on brief-field significance and large diffs; natural-language rationale; gate limits when cloud runs | Second host turn when gate triggers; audit mutex extended; cloud token cost; snippets sent to host |
 | **B** | **Same first reply** optionally includes ratings **if** Battleplan pre-pended a “pending requests” section (not possible without first-pass scores — **reject** for v1) | — | Requires scoring before agent edits; circular |
 | **C** | **Bundled in first reply**: always ask for `blast-radius-llm-ratings` for every sensitive field in `auto-amendments` | One parse | Wastes tokens when ratio low and no mandatory; violates “only when requested” spirit |
-| **D (recommended default)** | **Local judge** — no second gap-audit round-trip. When the gate fires, **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Decision 20-A′**, **`enable_thinking: false`**) emits the blast-radius rating with the **same logprob stack** as invalidation: **single-token tier** answer constrained to **Low / Medium / High**, read logprobs over the three tier tokens → **P(low/med/high)**, argmax (or expected) tier, **uncertainty** (margin / entropy); optional **short structured rationale** generated **after** the tier token. **`final_tier = max(deterministic_tier, llm_tier)`** unchanged. | (1) No second cloud round-trip — lower latency, audit lock released faster; (2) no cloud token cost for ratings; (3) snippets stay on-device; (4) one judge + one calibration/telemetry schema for invalidation and blast radius; (5) gate already narrowed work — model only emits a compact rating | Weaker than cloud agent on large diffs; three-way tier + rationale is harder than yes/no; context truncation; requires local runtime (else **A** or **Decision 7**) |
+| **D (rejected / deferred)** | **Local judge** blast-radius tier via **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** tier-token logprobs (same stack as invalidation) | Lower latency; on-device snippets; shared telemetry | **Chris (Dec 31, 2026 ~4:25 PM ET):** a **4B** local model with generic rules cannot reliably judge significance of a **single brief field**; blast radius needs **deeper reasoning** than invalidation’s narrow yes/no. **Not chosen.** Optional **`blast_radius_local_shadow`** may log tier logprobs for research — **never** affects outcomes (**Decision 8**). |
 
-**Recommendation:** **D** as the **default path** alongside **A** — when `needsLlmRating` is true, score with the **local tier judge** first. **Escalate to A** when configurable rules fire (merge with **[Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags)** blast-radius config): **top-tier probability** below **`local_tier_confidence_margin`**; diff/snippet over **`local_judge_max_chars`** (or token budget); any fired signal with **`mandatory_llm` + `cloud_required`**; local judge runtime **unavailable** (then **Decision 7** if cloud also fails). Never ask the agent to compute deterministic weights. **Status: not approved** — pending Chris vote on **Decision 1**.
+**Recommendation:** **A** — two-phase host interaction: (1) `auto-amendments` / `structural-proposal` + **client deterministic** scores; (2) conditional **`blast-radius-llm-ratings`** cloud follow-up only when `needsLlmRating` is true. Never ask the agent to compute deterministic weights. **Local Qwen3.5-4B** (**20-A′**) serves **invalidation only** (**Decision 13 / 13L**). **Status: APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**).
 
 **When LLM was required but missing** (partial reply / timeout): see **Decision 7**.
 
@@ -605,7 +600,29 @@ Optional fenced block in any assistant message (Execute, feedback, gap-audit hos
 - Unknown `decision_id` → reject row + trace; no ledger mutation.
 - Duplicate rows same message → merge rationale; one judge call per `decision_id`.
 
-Battleplan then computes **`likelihood` 0–100** per row (**Decision 13L**) before threshold compare.
+Battleplan then computes **`likelihood` 0–100** per row (**Decision 13L** — **local Qwen3.5-4B**, invalidation-only) before threshold compare. Blast-radius tier is **not** scored by this judge (**Decision 1-A**).
+
+##### Local invalidation judge — input discipline (**Chris, Dec 31, 2026**)
+
+Battleplan **pre-distills** evidence programmatically; the model **never** opens files or browses the repo.
+
+| Piece | Rule |
+|-------|------|
+| **Evidence card** | Structured blob: target **decision** text (`question`, `chosen_option`), **changed fields / diff hunks**, **file paths**, **grep hits** for symbols referenced in the decision, **dependent tasks** summary |
+| **Question** | Narrow **yes/no**: “Does this evidence make the decision obsolete?” (one continuation token) |
+| **Runtime** | Pinned **`judge_model_id`** / quant hash; **`enable_thinking: false`**; **no sampling** (greedy / temp 0) for logprob readout |
+| **Cache** | Hash card bytes → reuse judge result for identical inputs |
+| **Rollout** | **Shadow mode** first: log likelihood + telemetry, **no auto-apply** until **ORI-1** shows reliable agreement with Chris; then **promote auto-apply per scope tier** (epoch → graph → project) |
+
+##### Context budget (**Qwen3.5-4B**)
+
+| Limit | Value | Notes |
+|-------|--------|--------|
+| **Native context** | **262,144** tokens | [Qwen3.5-4B card](https://huggingface.co/Qwen/Qwen3.5-4B) |
+| **Trustworthy ceiling (Chris)** | **~100k** input tokens | Config **`invalidation_max_input_tokens`** default **100_000** — hard cap before judge call |
+| **Working target** | **Few thousand** tokens | **`invalidation_evidence_target_tokens`** — keeps laptop CPU latency acceptable and reduces small-model long-context accuracy decay (*figures **to-be-measured** in **ORI-1***) |
+
+**ORI-1** should sweep card sizes (**~2k, 8k, 32k, 100k**) for **accuracy** (AUROC/ECE/Brier vs labels) and **latency** (p50/p95) to set the practical default evidence budget.
 
 #### Research — hosted APIs (Cursor / xAI / OpenAI) — Dec 2026
 
@@ -744,7 +761,7 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 
 | # | Option | Description | Pros | Cons | Rough cost / resources |
 |---|--------|-------------|------|------|-------------------------|
-| **1** | **Local judge** (default path) — **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**`enable_thinking: false`**) or **finecat-nli** for narrow pairs via **`node-llama-cpp`**, **llama.cpp server**, or **Ollama**; **1-token Yes/No** with **logprobs** → map to 0–100 — see **[plain-language judge](#how-the-local-judge-model-works-plain-language)** | **No OpenAI credits**; **Apache 2.0** default weights; on-device; **llama.cpp** already returns **logprobs** (server / OAI-compatible APIs) | Logprobs **not calibrated**; [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) confirms **Qwen3.5** first-token Yes/No mass; optional **2B / 1.5B fallback / 7B / MoE** (**Decision 16**, **20**) | **$0**; **~4 GB** RAM class for 4B Q4 |
+| **1** | **Local invalidation judge** (default path) — **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**`enable_thinking: false`**) on **evidence cards** only (**not** blast radius); or **finecat-nli** for narrow pairs via **`node-llama-cpp`** / **llama.cpp** / **Ollama**; **1-token Yes/No** + **logprobs** → 0–100 — see **[plain-language judge](#how-the-local-judge-model-works-plain-language)** | **No OpenAI credits**; **Apache 2.0**; narrow yes/no fits 4B; evidence card + cap discipline | Logprobs **not calibrated**; **shadow → promote** per scope; [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work); optional **2B / 1.5B fallback** (**Decision 16**, **20**) | **$0**; **~4 GB** RAM class for 4B Q4 |
 | **2** | **OpenAI** `gpt-4o-mini` (or similar) **Yes/No + logprobs** | Best-documented API; strong on messy code context | **Requires credits** Chris wants to avoid; same calibration caveats as local logprobs; **privacy** (decision text + diff sent to OpenAI) | **~$0.0001–0.001**/call order-of-magnitude (tiny prompts) — *estimate, verify pricing* |
 | **3 (recommended)** | **Tiered hybrid** — **Qwen (1)** default on all machines; if user configures **`openjev` GGUF path** + **VRAM/RAM gate** passes → use **OpenJev readout** for invalidation judge; optional **escalation** to **(2) OpenAI** or **hosted TypeSafe Jev** in gray band; fence self-`likelihood` **ignored** | **No OpenAI** by default; **calibrated** path for **24 GB** workstations without waiting for label Platt; Qwen fallback on laptops | Multiple backends; OpenJev **NC** — **never bundle** weights (**Decision 19**); 27B **CPU** impractical | **$0** + user hardware |
 | **3b** | Same as **3** but **OpenJev-only** when configured (no Qwen download) | One judge on beefy PCs | No laptop fallback unless separate install | |
@@ -771,7 +788,7 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 
 *Status:* **13L not approved** — hybrid shape above aligns with **approved 20-A′** until Chris votes on **13L** explicitly.
 
-**API design note:** Return `{ likelihood, likelihood_source, logprob_yes, logprob_no, raw_p_yes, scope_tier, judge_model_id, judge_model_version, judge_model_quant_hash, judge_prompt_template_version, judged_at, escalation_tier? }` from `decision-invalidation-score.ts` (see [approved judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1)) so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
+**API design note:** Return `{ likelihood, likelihood_source, logprob_yes, logprob_no, raw_p_yes, scope_tier, evidence_card_hash, input_token_count, shadow_mode, judge_model_id, judge_model_version, judge_model_quant_hash, judge_prompt_template_version, judged_at, escalation_tier? }` from `decision-invalidation-score.ts` (see [approved judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1)) so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
 
 **Future calibration:** See **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** (linked from **Decision 16**). v1 ships **uncalibrated** logprob scores + conservative scope thresholds.
 
@@ -780,11 +797,12 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 On assistant persist (all tasks) and on **gap-audit reconcile** (**Gap 2** §4): `recordAgentDecisionInvalidationsFromAssistant` → for each row:
 
 1. Resolve target entry; skip if already non-binding.
-2. Compute **`likelihood`** (**Decision 13L**).
+2. Build **evidence card** + compute **`likelihood`** (**Decision 13L**); respect **`invalidation_max_input_tokens`** cap.
 3. Resolve **scope tier** → **required threshold** (config table above).
 4. Run **guardrails** (**Decision 13G**).
-5. If `likelihood >= effective_threshold` → **auto-apply** (**13-E**) + audit (`who` = agent task, `when`, **likelihood**, **likelihood_source**, rationale, message id).
-6. If below → **`agent_invalidation_audit[]`** informational only.
+5. Always append **`agent_invalidation_audit[]`** with telemetry (`shadow_mode` when auto-apply disabled).
+6. If **not shadow** and `likelihood >= effective_threshold` → **auto-apply** (**13-E**) + audit (`who` = agent task, `when`, **likelihood**, **likelihood_source**, rationale, message id).
+7. If below threshold or **shadow** → informational only (labels still collected for **ORI-1**).
 
 All auto-applied actions are **revertible** (**Decision 13R**).
 
@@ -874,7 +892,9 @@ When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** huma
 
 *Explains **Decision 13L** / **16** scoring. Not legal advice on model licenses — see **Decision 20** and the [Qwen2.5 license matrix](https://openweightlicenses.com/family/qwen) (third-party summary, verify `LICENSE` on HF).*
 
-Battleplan’s default invalidation judge is **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (hybrid **Gated DeltaNet**, **`enable_thinking: false`**) run through **llama.cpp** (or Ollama / `node-llama-cpp`). **Qwen3.5-2B** is the lighter tier; **Qwen2.5-1.5B-Instruct** is the approved fallback if the **ORI-1** gate fails or on low-RAM machines. The model does **not** train on your ledger at install time. It answers a framed **yes/no question** about whether a past decision is obsolete; the app turns that answer into a **0–100 likelihood** using **logprobs** (below). **llama.cpp** already exposes **logprobs** on completion APIs (including OAI-compatible server modes) — the open question is whether **this checkpoint + chat template** yields well-formed single-token **Yes/No** with sensible mass in Battleplan’s **pinned** runtime build ([ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work)).
+Battleplan’s **local** judge is **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (hybrid **Gated DeltaNet**, **`enable_thinking: false`**) for **decision invalidation only** (**Decision 13 / 13L**, **20-A′**). It does **not** rate gap-audit **blast radius** — that uses deterministic signals + **cloud** follow-up (**approved Decision 1-A**). **Qwen3.5-2B** is the lighter tier; **Qwen2.5-1.5B-Instruct** is the fallback if **ORI-1** fails or on low-RAM machines.
+
+Battleplan builds a structured **evidence card** (decision text, diffs, paths, grep hits, dependents) and asks a **narrow yes/no** question; the model **never** opens files. Results are **cached** by card hash; **shadow mode** logs scores without auto-apply until **ORI-1** supports promotion per scope tier. The app turns the answer into **0–100 likelihood** via **logprobs** (below). Input caps: **100k** token hard ceiling (default), **few-k** working target — see **Context budget** under [Decision 13](#decision-13--agent-reported-decision-invalidation-decision-invalidations). **llama.cpp** already exposes **logprobs**; **ORI-1** confirms well-formed **Yes/No** mass on the pinned build.
 
 ### 1. What is Qwen2.5 (and how is it different from MoE / encoders)?
 
@@ -999,8 +1019,6 @@ Apply a mapping from raw **P(yes)** (logprob-normalized or Noul-style) → **cal
 
 **Battleplan default path:** **Platt (logistic) on scalar P(yes)** per **scope tier** once **≥200** human-derived labels exist for that tier; else **global** Platt; optionally **temperature** on the two logit masses (yes/no) when only raw logprobs are stored.
 
-**Blast-radius tier calibration (**Decision 1-D**):** Reuse the same checkpoint and telemetry pipeline with **`judge_call_kind: blast_radius_tier`**. Fit **three-way** (or one-vs-rest) calibrators on **`raw_p_low/med/high`** **per brief field class** (goal / scope / acceptance) or per **`scope_tier`** when labels exist — analogous to invalidation scope tiers. Compare argmax tier vs human structural approvals for **AUROC** (high vs not-high) and **multiclass ECE** on held-out gap-audit rows. **v2** may share one **`judge_prompt_template_version`** lineage for yes/no and tier templates; **LoRA v3** may multitask only if labels justify it.
-
 ### 2. Fine-tuning for discrimination (LoRA / QLoRA)
 
 When calibration cannot fix **wrong** invalidations (low AUROC), train a **low-rank adapter** on the **same Instruct checkpoint as Decision 16** (default **Qwen/Qwen3.5-4B** or user-pinned **7B** / fallback **1.5B**), then **merge → GGUF** for `node-llama-cpp` / Ollama.
@@ -1064,7 +1082,7 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 | Stage | Deliverable | Depends on |
 |-------|-------------|------------|
-| **v1** (gap closure) | Uncalibrated local **P(yes)** + scope thresholds **60/70/80** + conservative human **90%**; log full [judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1) on every call; **`enable_thinking: false`** on Qwen3.5 judge calls | **Approved 20-A′** + **13L** hybrid (13L not yet approved as a vote); **ORI-1** before shipping **4B** bundle |
+| **v1** (gap closure) | Uncalibrated local **P(yes)** + scope thresholds **60/70/80** + conservative human **90%**; **shadow mode** then per-tier promotion; log full [judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1); **`enable_thinking: false`**; evidence card + **100k** cap | **Approved 20-A′** (invalidation) + **1-A** (blast radius cloud); **13L** hybrid (13L not yet approved); **ORI-1** before shipping **4B** bundle |
 | **v2** | **Platt / temperature** calibrator per **Decision 17**; UI “export labels” opt-in; reliability report in Analyze tab | **≥200** labels/tier (target; **uncertain**) |
 | **v3** | **QLoRA** adapter on **Decision 16** judge base → merged **GGUF**; versioned `judge_model_id`; optional A/B vs base | **≥1k–2k** clean labels (target per guides above) |
 
@@ -1247,7 +1265,7 @@ Battleplan will eventually act as a **registry and runtime coordinator** for **s
 
 ### Decision 7 — Required LLM rating missing after follow-up?
 
-Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but neither **Decision 1-D** produced a tier (local runtime down / below margin without escalation) nor **Decision 1-A** returned a matching `blast-radius-llm-ratings` row.
+Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but the host reply has no matching **`blast-radius-llm-ratings`** row (**approved Decision 1-A**).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -1267,7 +1285,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 | **B** | Code defaults only until UI exists | Simplest ship | Retune requires release |
 | **C** | App-wide `app_config.json` only | One knob for all projects | No per-project tuning |
 
-**Recommendation:** **A** — defaults in code (threshold **0.5**, mandatory flags as in signal table example); project JSON optional for v1 (hand-edited); document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented. Include **Decision 1-D** escalation knobs in the same merge surface: **`local_tier_confidence_margin`**, **`local_judge_max_chars`**, **`prefer_local_blast_radius_judge`** (default **true**), and per-signal **`cloud_required`** on `mandatory_llm` rows.
+**Recommendation:** **A** — defaults in code (threshold **0.5**, mandatory flags as in signal table example); project JSON optional for v1 (hand-edited); document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented. **Blast-radius:** gate table + ratio only (**Decision 1-A**). **Invalidation judge:** separate keys — **`invalidation_evidence_target_tokens`** (working target, few-k class), **`invalidation_max_input_tokens`** (default **100_000** hard ceiling per Chris), **`invalidation_shadow_mode`** per scope tier (**13L**). Optional **`blast_radius_local_shadow`** (default **false**) for deferred **Option D** research logs only.
 
 ---
 
@@ -1287,14 +1305,13 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 
 **Desk research completed** **Dec 31, 2026** → [Open research: benchmark comparison](#open-research-benchmark-comparison-invalidation-judge-candidates) under **Decision 20**.
 
-**Gate before shipping the approved default (`Qwen3.5-4B` bundle):** On Battleplan’s **pinned** **llama.cpp** / **node-llama-cpp** build, confirm **`Qwen/Qwen3.5-4B`** with **`enable_thinking: false`** and the **Battleplan yes/no chat template** yields **well-formed single-token `Yes` / `No`** continuations with **sensible logprob mass** on those tokens (not whether the runtime supports logprobs — it does). Run labelled **Battleplan invalidation** fixtures on a **reference Windows laptop** for **`Qwen2.5-1.5B`**, **`Qwen3.5-2B`**, and **`Qwen3.5-4B`** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM**. **Pass** → ship **20-A′** default. **Fail** on **4B** Yes/No mass or invalidation metrics → **fallback bundle `Qwen2.5-1.5B`** (**F0**) until remediated. (**Chris approved 20-A′** policy regardless; ORI-1 controls **which artefact** ships first.)
+**Gate before shipping the approved default (`Qwen3.5-4B` bundle)** for **invalidation** (not blast radius): On Battleplan’s **pinned** **llama.cpp** / **node-llama-cpp** build, confirm **`Qwen/Qwen3.5-4B`** with **`enable_thinking: false`** and the **Battleplan yes/no chat template** on **evidence cards** yields **well-formed single-token `Yes` / `No`** with **sensible logprob mass** (runtime logprobs are assumed — **Chris**). Run labelled **invalidation** fixtures for **`Qwen2.5-1.5B`**, **`Qwen3.5-2B`**, **`Qwen3.5-4B`** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM** at card sizes **~2k, 8k, 32k, 100k** input tokens (*accuracy/latency targets **to-be-measured***). **Pass** → ship **20-A′** bundle + begin **per-scope-tier** shadow→promote. **Fail** → **fallback bundle `Qwen2.5-1.5B`** (**F0**) until remediated.
 
 ---
 
 ## Open questions (non-blocking)
 
-- Should target-repo `AGENTS.md` document how to respond to Battleplan’s **escalation** `blast-radius-llm-ratings` follow-up (**Decision 1-A** only; not needed for **1-D** local path)? (Doc-only follow-up if desired.)
-- **Decision 1:** Chris vote on **D + A escalation** vs cloud-only default.
+- Should target-repo `AGENTS.md` document how to respond to Battleplan’s **`blast-radius-llm-ratings`** follow-up (**approved Decision 1-A**)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 - Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
 - **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
@@ -1309,4 +1326,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Decision 20-A′** (Qwen3.5-4B default; supersedes **20-A**), judge telemetry, and **ORI-1** ship gate recorded **Dec 31, 2026**; remainder awaiting Chris approval to build.*
+*Plan author: implementation agent. **Decision 1-A** (blast radius: deterministic gate + cloud rating), **Decision 20-A′** (Qwen3.5-4B **invalidation** judge; supersedes **20-A**), judge telemetry, and **ORI-1** recorded **Dec 31, 2026**; remainder awaiting Chris approval to build.*
