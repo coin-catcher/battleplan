@@ -13,74 +13,121 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
-| **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | `final_tier = max(deterministic_tier, llm_tier)` per field/op |
+| **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** decides when to **request** an LLM rating; `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
 | **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe |
 | **3. Ledger UI + conflicts** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced | Edit / revoke / supersede; queue `decision_conflict` for human resolution |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
 ---
 
-## Gap 1 — LLM blast-radius tier
+## Gap 1 — LLM blast-radius tier (client-side gate + on-demand LLM)
+
+### Design principle (Chris)
+
+All **deterministic** scoring — signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **mandatory_llm** flags — lives in **Battleplan code/config on the client**. Agents do **not** self-score blast radius in the main gap-audit prompt. The host agent returns an LLM rating **only when Battleplan explicitly requests one** after reviewing `auto-amendments` (and optional first-pass reply).
+
+Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium &lt; high). If deterministic tier is already **high**, never apply an LLM tier that would lower it (LLM may still raise medium→high).
 
 ### Approach
 
-1. **Extend the orchestration machine-output contract** in `buildOrchestrationScopedGapAuditMarkdown` (wrapper in `brainstorm-frontier-probe.ts`) with a third fenced JSON block:
+1. **Weighted signal engine (refactor `brief-blast-radius.ts`)**
+   - Replace ad-hoc point sums with a **signal table**: each row has `id`, `weight`, optional `cap`, `mandatory_llm` (boolean), and a pure `compute(ctx) → number` (or discrete bump) for that signal.
+   - For each sensitive brief-field diff, produce:
+     - `weighted_sum` = sum of applied signal contributions (respect per-signal caps, then global cap if any).
+     - `max_possible_sum` = sum of **maximum** contribution each signal could add for that evaluation context (fixed from table + field class).
+     - `fired_mandatory` = any signal with `mandatory_llm: true` that contributed &gt; 0.
+     - `deterministic_tier` = map `weighted_sum` to low/medium/high via configurable cutoffs (defaults aligned with spec: 0–24 low, 25–59 medium, ≥60 high).
 
-   ````markdown
-   ```blast-radius-assessments
-   { "assessments": [
-     { "task_id": "…", "field": "goal", "blast_radius": "low|medium|high", "rationale": "…" }
-   ]}
-   ```
-   ````
+2. **LLM trigger rule (client-side, both configurable)**
+   - **Threshold:** request LLM when `weighted_sum / max_possible_sum > llm_trigger_ratio` (default **`0.5`** = 50% of max possible weighted score). Ratio and cutoffs are **not** sent to the agent as scoring rules.
+   - **Mandatory:** request LLM when **any** fired signal has `mandatory_llm: true`, **even if** ratio is below threshold.
 
-   One assessment per **sensitive field** that appears in `auto-amendments` `patch_node.brief` (goal, scope, acceptance, and escalated verify/context/forbidden per spec table). The audit host already has graph + orchestration appendix context; this avoids a **second** Cursor turn in the common case.
+3. **Orchestration apply pipeline (`onOrchestrationGapAuditReply`)**
+   - Parse `auto-amendments` / `structural-proposal` as today.
+   - For each candidate `patch_node.brief` op, run the signal engine per changed sensitive field; collect the set **`llm_requests`**: `{ task_id, field, deterministic_tier, weighted_sum, max_possible_sum, fired_signals[], mandatory_triggered }`.
+   - **If `llm_requests` is empty:** classify with deterministic tiers only.
+   - **If non-empty:** send a **targeted** host message (steer or follow-up run — see Decision 1) containing **only** the listed fields, before/after snippets, dependent summary, and deterministic breakdown. Ask for fenced:
 
-2. **Parse** assessments in new `src/app/core/blast-radius-assessments-parse.ts` (mirror `graph-delta-orchestration-parse.ts`), with tests in `blast-radius-assessments-parse.test.ts`.
+     ````markdown
+     ```blast-radius-llm-ratings
+     { "ratings": [
+       { "request_id": "…", "task_id": "…", "field": "goal", "blast_radius": "low|medium|high", "rationale": "…" }
+     ]}
+     ```
+     ````
 
-3. **Plumb into classification** — extend `classifyPatchNodeOp` / `classifyGraphDeltaOps` to accept `Map<string, BlastRadiusTier>` keyed by `task_id|field` (or pass assessment list). For each changed sensitive field, call `scoreBriefFieldChange(..., llmTier)` so `combineBlastRadiusTiers` runs. Store `llm_tier` and `rationale` on `ClassifiedBriefPatch` and on amendment log patches (types already allow optional `llm_tier` on log entries in spirit; extend `ClassifiedBriefPatch` explicitly).
+     Battleplan generates stable `request_id` per row so parse can match replies.
 
-4. **Apply path** — in `onOrchestrationGapAuditReply` (`local-engine.ts`), parse assessments before `classifyGraphDeltaOps`. On parse failure or empty assessments: **deterministic only** (spec failure mode). Never downgrade deterministic **high**.
+   - Parse ratings → merge into `classifyGraphDeltaOps` via `scoreBriefFieldChange(..., llmTier)`. Persist `llm_tier`, `rationale`, and signal breakdown on amendment log / structural rows.
 
-5. **Optional follow-up steer** (only if Chris chooses Option B below): if assessments block missing and `auto-amendments` contains sensitive-field patches, single steer on host: “emit `blast-radius-assessments` only” — gated by fuse to avoid audit loops.
+4. **When LLM rating was required but missing** (see Decision **7**): do not silently treat as low; apply conservative policy (recommended: **hold** auto-apply for those ops → structural queue + trace event).
+
+5. **Config location (defaults + overrides)**
+   - **Defaults (code):** `src/app/core/brief-blast-radius-config.ts` — exported `DEFAULT_BLAST_RADIUS_SIGNAL_TABLE`, `DEFAULT_LLM_TRIGGER_RATIO` (`0.5`), tier cutoffs.
+   - **Per-run overrides (optional):** `GraphOrchestrationRunState.gap_audit.blast_radius_config?` — shallow merge over defaults when orchestration starts (advanced tuning without rebuild).
+   - **Per-project defaults (optional, later UI):** `project_config.json` → `orchestration_defaults.gap_audit_blast_radius_config` merged when `newGraphOrchestrationRun` initializes `gap_audit` (Chris can tune threshold/flags per project without code change once UI exists; v1 can be code-only defaults + JSON hand-edit).
+
+6. **Main gap-audit prompt unchanged** for blast radius — no requirement for agents to emit assessments in the first reply. Optional one-line note: “Battleplan may send a follow-up requesting blast-radius JSON for specific brief edits.”
+
+#### Signal table example (illustrative defaults)
+
+| Signal `id` | Weight | Cap | Mandatory LLM | Fires when (summary) |
+|-------------|--------|-----|-----------------|----------------------|
+| `dependent_count_tier` | 10–40 | 40 | no | 0 / 1–2 / 3–5 / ≥6 dependents (step function × weight) |
+| `dependent_depth` | 5 | 30 | no | BFS depth to non-DONE dependents × weight |
+| `cross_partition_dependent` | 20 | 20 | **yes** | Dependent with different `graph_id` |
+| `task_status_doing_review` | 20 | 20 | no | Patched task `DOING` or `REVIEW` |
+| `task_status_done` | 25 | 25 | **yes** | Patched task `DONE` |
+| `task_status_blocked_abandoned` | — | — | **yes** | Forces high deterministic + mandatory LLM review (or immediate structural) |
+| `deliverable_add_remove` | 35 | 35 | **yes** | Bullet count change on goal/scope/acceptance |
+| `deliverable_edit` | 15 | 15 | no | Same bullet count, large line edits |
+| `new_path_or_command_token` | 10 | 30 | no | New `src/…`, `faas/`, `` `npm …` `` in diff |
+| `textual_delta_ratio` | 15–40 | 40 | no | Token change ratio bands |
+
+`max_possible_sum` for a field evaluation = sum of (weight × cap) or documented max step for capped signals. **Threshold example:** weighted_sum **32**, max_possible **80** → ratio **0.4** → no LLM unless `cross_partition_dependent` fired (mandatory).
 
 ### Files touched
 
 | File | Change |
 |------|--------|
-| `src/app/core/brainstorm-frontier-probe.ts` | Document third JSON block in orchestration appendix |
-| `src/app/core/blast-radius-assessments-parse.ts` | **New** — parse + validate assessments |
-| `src/app/core/graph-delta-classify.ts` | Accept LLM map; populate `llm_tier` on classified patches |
-| `src/app/core/brief-blast-radius.ts` | Export helper to key assessments; ensure `llm_tier` on result type |
-| `src/app/core/orchestration-gap-audit.ts` | Optional: type for assessment row on `GapAuditAmendmentPatchLog` |
-| `src/app/data/local-engine.ts` | Wire parse → classify in `onOrchestrationGapAuditReply` |
-| `src/app/app.component.html` | Structural modal: show deterministic score + LLM rationale when present (ties to Gap 3/4 UX) |
-| `brainstorm-frontier-probe.test.ts` | Assert orchestration prompt mentions `blast-radius-assessments` |
-| `brief-blast-radius.test.ts` | Example 4 style: disagree → max tier |
-| `graph-delta-classify.test.ts` | Patch classified high when LLM says high even if deterministic medium |
+| `src/app/core/brief-blast-radius-config.ts` | **New** — signal table, defaults, merge helpers |
+| `src/app/core/brief-blast-radius.ts` | Refactor to weighted engine + `needsLlmRating()` + `BlastRadiusEvaluation` breakdown |
+| `src/app/core/blast-radius-llm-parse.ts` | **New** — parse `blast-radius-llm-ratings` fence |
+| `src/app/core/blast-radius-llm-request.ts` | **New** — build targeted follow-up prompt from `llm_requests` |
+| `src/app/core/graph-delta-classify.ts` | Accept LLM ratings map; store breakdown on `ClassifiedBriefPatch` |
+| `src/app/core/orchestration-gap-audit.ts` | Optional `blast_radius_config` on gap audit state |
+| `src/app/core/graph-orchestration.ts` | Initialize gap_audit config from project defaults |
+| `src/app/data/local-engine.ts` | Two-phase gap-audit apply: parse amendments → evaluate → conditional LLM request → classify/apply |
+| `src/app/app.component.html` | Structural modal: det breakdown + LLM rationale when present |
+| `brief-blast-radius.test.ts` | Threshold vs mandatory; max(det, llm); never downgrade high |
+| `blast-radius-llm-parse.test.ts` | **New** |
+| `graph-delta-classify.test.ts` | LLM raised tier routes to structural |
 
 ### Commit breakdown (Gap 1)
 
-1. `feat(gap-audit): blast-radius-assessments parse and prompt contract`
-2. `feat(gap-audit): merge LLM tier in classify and orchestration apply path`
+1. `feat(gap-audit): configurable blast-radius signal table and LLM trigger gate`
+2. `feat(gap-audit): blast-radius LLM request prompt, parse, and classify merge`
+3. `feat(gap-audit): orchestration two-phase apply with conditional LLM round-trip` (may fold 2+3 if small)
 
 ### Tests
 
-- Unit: parser fixtures (valid / malformed / partial).
-- Unit: `classifyGraphDeltaOps` with assessment map — **High** routes to structural bundle (existing behavior) when `max(det, llm)` is high.
-- Extend `brief-blast-radius.test.ts` Example 4 (DOING + scope expand, LLM high).
+- Unit: signal table — mandatory fires → `needsLlmRating` true below threshold; ratio above 0.5 → true without mandatory.
+- Unit: parser for `blast-radius-llm-ratings` partial/missing rows.
+- Unit: `max(det, llm)` and deterministic high floor.
+- Integration: mock host — first reply only `auto-amendments`; second message only when gate triggers.
 
 ### Risks
 
 | Risk | Mitigation |
 |------|------------|
-| Host omits assessments block | Deterministic-only fallback; log `orchTrace` detail |
-| Host hallucinates wrong `task_id`/`field` | Validate keys against actual patch ops; ignore unknown rows |
-| Extra prompt tokens / cost | Same turn only; assessments are small JSON |
+| Extra Cursor turn when gate triggers | Gate reduces LLM calls vs scoring every field; tune ratio |
+| Host omits ratings after mandatory trigger | Decision 7 — structural hold, no silent auto-apply |
+| Wrong `max_possible_sum` math | Table-driven tests with fixed fixtures; document formula |
+| Config drift project vs code | Single merge function; defaults in one module |
 
 ### Rough size
 
-**Medium** — ~4 new/edited core modules, ~1 engine hook, ~150–250 LOC production + tests.
+**Medium–large** — ~5–6 core modules, engine two-phase flow, ~250–400 LOC production + tests (larger than always-same-turn block because of gate + follow-up).
 
 ---
 
@@ -247,7 +294,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 1. `refactor(test): extract MemoryRepository for isolated engine tests`
 2. `test(gap-audit): local-engine orchestration gap-audit integration`
 
-(Gap 1 LLM assessments fixture can be added to the same E2E reply once Gap 1 lands.)
+(Gap 1 E2E: first host reply `auto-amendments` only; second reply `blast-radius-llm-ratings` when gate triggers; or single-reply test when ratio stays low.)
 
 ### Tests
 
@@ -275,14 +322,15 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | Order | Commits | Gap |
 |-------|---------|-----|
 | 1 | MemoryRepository extract | 4 (prep) |
-| 2–3 | Blast-radius assessments parse + wire | 1 |
-| 4–5 | DONE extract + funnel | 2 |
-| 6–7 | Conflict queue + ledger CRUD | 3 |
-| 8–9 | Ledger + conflict UI | 3 |
-| 10–11 | Orchestration gap-audit integration test | 4 |
-| 12 | `docs: update REPORT.md` + spec implementation notes | — |
+| 2 | Blast-radius signal table + LLM trigger gate (config) | 1 |
+| 3–4 | LLM ratings parse + targeted request + two-phase orchestration apply | 1 |
+| 5–6 | DONE extract + funnel | 2 |
+| 7–8 | Conflict queue + ledger CRUD | 3 |
+| 9–10 | Ledger + conflict UI | 3 |
+| 11–12 | Orchestration gap-audit integration test (includes gated LLM round-trip fixture) | 4 |
+| 13 | `docs: update REPORT.md` + spec implementation notes | — |
 
-**Total:** ~11–12 commits on top of `887d990` (report). Alternative: **4 commits** (one per gap) if Chris prefers fewer, larger reviews.
+**Total:** ~12–13 commits on top of `887d990` (report). Alternative: **4 commits** (one per gap) if Chris prefers fewer, larger reviews.
 
 ---
 
@@ -304,15 +352,19 @@ Update `docs/specs/auto-analyze-graph-orchestrate-REPORT.md` § Deviations to ma
 
 Each item uses **numbered options** with pros, cons, and a recommendation.
 
-### Decision 1 — How to obtain LLM blast-radius tier?
+### Decision 1 — How to obtain the LLM blast-radius rating when Battleplan’s gate requests it?
+
+Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weighted signals, applies **threshold ratio** (default 50% of max possible sum) and **mandatory_llm** flags, then decides *whether* to ask for an LLM tier. Scoring rules are not delegated to the agent.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | **Same audit turn**: require fenced `blast-radius-assessments` JSON alongside `auto-amendments` / `structural-proposal` | Matches spec “structured JSON”; no extra latency/cost; single parse path | Model may omit block → deterministic-only fallback |
-| **B** | **Follow-up steer** on host when assessments missing | Higher chance of LLM tier when first reply incomplete | Extra Cursor turn; audit mutex longer; more failure modes |
-| **C** | **Embedded per-op meta** inside each `patch_node` in `auto-amendments` | One block only | Extends graph-delta schema; validators must ignore unknown keys |
+| **A (recommended)** | **Targeted follow-up** on the gap-audit host after first reply: Battleplan sends only `llm_requests` rows + snippets; agent returns **`blast-radius-llm-ratings`** fence | LLM runs only when gate says so; small, focused prompt; clear parse contract | Second host turn when gate triggers; audit mutex extended |
+| **B** | **Same first reply** optionally includes ratings **if** Battleplan pre-pended a “pending requests” section (not possible without first-pass scores — **reject** for v1) | — | Requires scoring before agent edits; circular |
+| **C** | **Bundled in first reply**: always ask for `blast-radius-llm-ratings` for every sensitive field in `auto-amendments` | One parse | Wastes tokens when ratio low and no mandatory; violates “only when requested” spirit |
 
-**Recommendation:** **A** — extend prompt + parse third fence; optional B as fuse-limited fallback only if audits often omit assessments in practice.
+**Recommendation:** **A** — two-phase host interaction: (1) `auto-amendments` / `structural-proposal`, (2) conditional `blast-radius-llm-ratings` only when `needsLlmRating` is true for any field. Never ask the agent to compute deterministic weights.
+
+**When LLM was required but missing** (partial reply / timeout): see **Decision 7**.
 
 ---
 
@@ -368,7 +420,7 @@ Each item uses **numbered options** with pros, cons, and a recommendation.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | ~11–12 small commits per table above | Reviewable diffs | More SHAs |
+| **A (recommended)** | ~12–13 small commits per table above | Reviewable diffs | More SHAs |
 | **B** | 4 commits (one per gap) | Faster review batches | Larger diffs |
 | **C** | 1 squash commit | Single changelog entry | Hard to review |
 
