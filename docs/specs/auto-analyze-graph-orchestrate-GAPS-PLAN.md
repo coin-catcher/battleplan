@@ -19,8 +19,8 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
-| **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **[6-T](#decision-6-t--planning-mixture-approved-in-principle)** mixture; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still not Chris-approved. |
-| **6-T** | **Mixture model** — Path **1** agent commits planning files then emits tags; Path **2** Battleplan commits then **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** to agent | **Dec 31, 2026, ~5:25 PM ET** (Chris; supersedes ~5:23 semantics) | Token spellings pending confirm; **6-H** fence rejected (~5:23 ET). |
+| **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
+| **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
@@ -158,7 +158,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 |----------|--------|
 | 7–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
-| **6-T** | **APPROVED in principle** (Chris **~5:25 PM ET** mixture model; **~5:23 ET** plain-token direction) — **token spellings** pending; **6-H** **rejected** |
+| **6-T** | **APPROVED** — **Option E** (Chris **Dec 31, 2026 ~5:34 PM ET**). **Binding:** shared deterministic scorer CLI (agent VM / local / Battleplan); under threshold → agent **decision**/**config** commits on **working branch** + update tags; over threshold or `needs_cloud_rating` → separate **decision** + **graph** review sub-branches + review tag → drawer → approve = **merge into working** + refresh steer, reject = **delete sub-branch**; **code always on working branch**. **Not binding until Chris reviews:** naming, merge method, metadata sidecar vs trailers, M1/U1/A1 details, exact tag strings. **6-H** rejected; **~5:23–5:25 PM** flows superseded |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -1857,25 +1857,17 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 
 **Does Battleplan need info back from the cloud agent?** **Yes, for branch truth:** the API launch does not persist a guaranteed branch name on the task until **run completion** (unless **B1** pre-assigns and agent obeys prompt). Planning commits must target the **resolved working branch**, not Source branch.
 
-##### (a) Commit / refresh **triggers** (**6-T** mixture)
+##### (a) Planning-change **triggers** (**6-T Option E**)
 
-| Path | Who commits `decision_ledger.json` / `task_graphs.json` on working branch | Battleplan trigger |
-|------|---------------------------------------------------------------------------|-------------------|
-| **1 — Agent-authored** (no human approval) | **Cloud agent** — separate SHAs per **A′′** (`decisions(…)` / `battleplan(…)` messages); then tags at end of reply | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → **fetch** files at branch head → refresh local state + downstream effects (no Battleplan-authored planning commit for that change) |
-| **2 — Human-approved** | **Battleplan** after drawer / Decisions tab / **D9** / **4-A′** / revert | **`PendingPlanningCommit`** queue → flush per **R1** (when approved) → notify agent **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** + commit SHAs |
+**Invariant (Chris):** a **threshold violation must never be auto-applied** to the **working branch**; scoring is **mechanical** (shared CLI, not prompt rules).
 
-**Path 2 queue** (Battleplan-owned git writes) on durable human/system apply:
+| Lane | When | Git | Battleplan trigger |
+|------|------|-----|-------------------|
+| **E-auto** | Scorer: all changes `needs_review: false` and `needs_cloud_rating: false` | Agent commits **decision** / **battleplan** SHAs on **working branch** per **A′′**; **code** always on working branch | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → fetch + refresh + **re-score (trust but verify)**; mismatch → revert + drawer |
+| **E-review** | Any change `needs_review: true` **or** `needs_cloud_rating: true` | Agent **must not** commit planning to working branch; pushes **review sub-branches** only | **`BATTLEPLAN_REVIEW_REQUIRED`** (proposed) + sub-branch names → drawer **4-A′** rows; approve → merge to working; reject → delete branch |
+| **E-human** | Chris / drawer / **D9** / **4-A′** (UI) | **Battleplan** commits on working (**R1** when approved) or **P1** branch for project-scope | **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer ( **`createRun` `delivery: 'steer'`** ) |
 
-| Event | Category |
-|-------|----------|
-| Drawer supersede/revoke/**13R**/**D23**, Decisions tab edit | **decision** |
-| **D9** epoch / **World changed** | **decision** (target branch per **P1** when approved) |
-| **4-A′** approve gap-audit / analyze-graph apply | **battleplan** (± **decision** if formal blocks) |
-| Mindmap pin / graph-only edit (git-synced) | **battleplan** |
-
-**Path 2 flush (recommended R1):** when run **FINISHED/idle** on branch; atomic commit + 409 retry; then **refresh signal** to agent (below).
-
-**Path 1:** no queue for agent-originated planning SHAs; tag on **terminal** ingest triggers **refresh** immediately (may overlap active run — refresh is read-only client-side until scoring gates fire).
+**E-human queue** (unchanged intent): drawer supersede/revoke/**13R**/**D23**, Decisions tab, **D9**, **4-A′** gap-audit approve, mindmap pin → **`PendingPlanningCommit`** → **R1** flush when approved.
 
 ##### (b) **Branch** for planning commits — options
 
@@ -1883,9 +1875,9 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 |--------|------------|------|------|
 | **B1** | Battleplan sets branch at launch: persist `task.brief.git.working_branch` (pattern `cursor/<slug>-<id>`) **before** `createAgent`; prompt + future API `branchName` when supported | Deterministic tip; no wait for FINISHED | Agent may still push a different branch if prompt ignored |
 | **B2** | Read `run.git.branches` only after **FINISHED**; planning commits use last picked branch | Matches actual agent behavior today | Ledger/config during run lack git target until done |
-| **B3 (recommended, not approved)** | **B1 assign + store** at dispatch; on **FINISHED** compare to `run.git.branches`; mismatch → **Needs attention** drawer row; planning flush uses stored branch only if verified or idle | Safety + early branch id | Extra UI on mismatch |
+| **B3 (recommended, not approved; extended by 6-T-E)** | **B1 assign + store** at dispatch; on **FINISHED** compare API **`run.git.branches`** to stored **working** branch; also track **review sub-branches** (from **`BATTLEPLAN_REVIEW_REQUIRED`** or `refs/heads/*--bp-*-review-*` convention); unexpected refs → drawer | Safety + early branch id | Extra UI on mismatch |
 
-**Scenario (B3):** Dispatch stores `cursor/auth-oauth-a1b2c3d4`. Agent pushes `cursor/auth-oauth-9f8e7d6c` → drawer shows **branch mismatch**; planning commits held until Chris picks canonical branch.
+**Scenario (B3):** Working branch `cursor/auth-a1b2c3d4`; agent also pushes `cursor/auth-a1b2c3d4--bp-graph-review-1` → API lists both; Battleplan binds review branch to pending approval row.
 
 ##### Race / consistency — same branch as agent
 
@@ -1928,80 +1920,115 @@ Template for **6-T** (today’s code):
 
 **Not** used for ledger/git pushes today — only human-review bypass and merge automation.
 
-#### Decision 6-T — Planning mixture (**approved in principle**) {#decision-6-t--planning-mixture-approved-in-principle}
+#### Decision 6-T — Option E: scorer + review sub-branches (**APPROVED**) {#decision-6-t--planning-mixture-approved-in-principle}
 
-Chris **Dec 31, 2026, ~5:25 PM ET** — corrects **~5:23 PM** semantics. **Rejected:** fenced **`battleplan-handoff`** (**6-H**). **Two paths** share **A′′** commit taxonomy on the **task working branch** (branch from API **`run.git.branches`**, **B3** when approved).
+**Status: APPROVED** — Chris **Dec 31, 2026, ~5:34 PM ET** (flow enumerated in [decision register](#decision-register)). Earlier draft **~5:29–5:33 PM ET** preserved below as implementation spec; **supersedes** **~5:25 PM** no-sub-branch mixture, **~5:23 PM** tokens-without-scorer, **6-H** fence (**rejected**).
 
-##### Path 1 — Agent-authored (no human approval)
+**Recommendations pending Chris review (not part of 5:34 approval):** exact tag spellings (`BATTLEPLAN_DECISIONS_UPDATED`, `BATTLEPLAN_GRAPH_UPDATED`, `BATTLEPLAN_REVIEW_REQUIRED`, `BATTLEPLAN_BRANCH_REFRESH_REQUIRED`); sub-branch patterns (`--bp-decisions-review-`, `--bp-graph-review-`); approve = **merge** vs cherry-pick; metadata in trailers vs `reviews/{change_id}.json`; stale/conflict/TTL options **M1**/**U1**/**A1**; scorer package name/path; **B3**/**R1**/**P1**/**`pushPlanningFilesToBranch`**.
 
-1. Agent edits `battleplan/projects/{projectId}/decision_ledger.json` and/or `task_graphs.json` on the **working branch**.
-2. Agent pushes **separate** git commits per **A′′** — **decision** commit(s), **battleplan** config commit(s), **code** commit(s); never mixed paths in one commit.
-3. **Only after** those commits are on the remote branch, agent ends the reply with plain tokens on **separate final lines** (spellings **proposed**, pending Chris):
-   - **`BATTLEPLAN_DECISIONS_UPDATED`** — agent pushed a **decision**-category planning commit in this turn.
-   - **`BATTLEPLAN_GRAPH_UPDATED`** — agent pushed a **battleplan** config commit in this turn.
-4. **Distinct signals, same Battleplan handler:** either token (or both) triggers **`refreshPlanningFromWorkingBranch`** — fetch `decision_ledger.json` + `task_graphs.json` at branch head (GitHub Contents/API), then **all downstream effects**: merge into local store, binding filter, blast-radius / **22-A** re-score, dispatch re-evaluation, drawer/badge updates, orchestration appendix refresh.
+**Retained guardrails:** **S1**, **V1**, **C1**, **F1** under Option E; **S2**/**S3**/**F2** superseded.
 
-**Prompt (Path 1):** **`BATTLEPLAN_PLANNING_TAG_INSTRUCTION`** + **planning file schemas** (document versions, required fields, paths) + **commit message rules** (`decisions(…)` / `battleplan(…)` + trailers). **Do not** forbid planning paths on code commits — instead require **taxonomy** (planning edits only in dedicated planning commits). Code-only turns: no planning tags.
+##### 0 — Shared deterministic scorer CLI (required for E)
 
-**Parser:** `agentDeclaresBattleplanDecisionsUpdated` / `agentDeclaresBattleplanGraphUpdated` on `mergeAgentTurnText(assistant, run.result)` — same style as `agentDeclaresNoHumanReviewNeeded`. Evaluated on **every** task run ingest; orchestration still uses **`NO_HUMAN_REVIEW_NEEDED`** for auto-merge separately.
+Extract **D1** brief/config blast-radius and **D22** decision scoring into a **standalone** Node/TS package with a thin bash entry, e.g. **`npx @coin-catcher/battleplan-score`** or a **pinned vendored** script in repo (exact package name **proposed**).
 
-##### Path 2 — Human-approved (Battleplan commits)
+| | |
+|--|--|
+| **Inputs** | Proposed **change set JSON**; current `battleplan/projects/{id}/task_graphs.json` + `decision_ledger.json`; **scoring config** under `battleplan/projects/{id}/` (signal tables/thresholds synced from Battleplan orchestration settings) |
+| **Output** | Per-change: `score`, `tier`, `fired_signals[]`, `needs_review`, `needs_cloud_rating`, `scorer_version` |
+| **Invariant** | Same inputs → same output everywhere (agent VM, local shell, Battleplan Electron); **`scorer_version`** pinned in repo (e.g. `battleplan/projects/{id}/scoring/scorer-version.json` — **proposed** path) |
 
-When Chris (or **4-A′** / **D9** / drawer) approves a planning change:
+Keeps **Decision 1-A** intact: tiers come from **code/config**, not agent prompt rules. Agent runs CLI **before** choosing **E-auto** vs **E-review**.
 
-1. Battleplan writes local state, then commits to **working branch** via **`pushPlanningFilesToBranch`** (recommended, not approved) — **R1** atomic per category, retry on conflict.
-2. Battleplan signals the task’s cloud agent to **pull/rebase** before further work:
-   - **Message (proposed):** lines include **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`**, branch name, and `decision_sha` / `battleplan_sha` (full SHAs).
-   - **Delivery:** if agent has **active run** → `POST /v1/agents/{id}/runs` with **`delivery: 'steer'`** ([`createCursorRunWithBusySteer`](../../src/app/data/local-engine.ts) — retries **409 agent_busy** with steer); if **idle** → prepend same block to next `launchWithFirstMessage` / `createRun` prompt.
-   - **Verified today:** Battleplan already uses **`delivery: 'steer'`** for mid-run injection (`cursor-browser.ts` omits `mode` on steer per API rules).
+##### E-auto — under threshold
 
-**Gap-audit host** (`onOrchestrationGapAuditReply`): treat as **Path 2–like** — Battleplan applies approved amendments and owns git writes; host reply fences remain for **parse/audit** until host also commits on branch (future alignment optional).
+1. Agent runs scorer → all targeted changes pass (`needs_review: false`, `needs_cloud_rating: false`).
+2. Agent commits on **working branch** only: separate **decision** / **battleplan** commits per **A′′**; **code** commits separate; never mixed paths.
+3. After push, final lines: **`BATTLEPLAN_DECISIONS_UPDATED`** and/or **`BATTLEPLAN_GRAPH_UPDATED`** (**spellings proposed**).
+4. Battleplan **`refreshPlanningFromWorkingBranch`** + runs **same CLI** on imported state; if re-score disagrees with agent’s claimed pass → **`git revert`** planning SHA(s) on working branch (or Battleplan revert commit) + **drawer** item — **never** leave violating state binding.
 
-##### Guardrails / open issues (options)
+**Scenario (E-auto):** Low-tier ledger append → agent `decisions(…)` SHA + `BATTLEPLAN_DECISIONS_UPDATED` → refresh + verify passes → dispatch rebinding.
 
-**(a) Scoring authority** — **D1** blast-radius and **22-A** are Battleplan-side; agent may self-commit planning changes that would have required **4-A′** / confirm.
+##### E-review — over threshold or needs cloud rating
 
-| Option | On refresh, if committed diff fails scoring gate | Scenario |
-|--------|--------------------------------------------------|----------|
-| **S1 Hold (recommended)** | Do **not** treat as binding; enqueue **Approvals** / **Pending decisions** drawer; optional Battleplan **hold commit** on branch reverting planning SHAs or marking entries `pending_confirm` | Agent bumps **goal** in `task_graphs.json`; refresh detects **high** tier → row in **Approvals** until Chris approves |
-| **S2 Accept + notify** | Apply locally; drawer **notice** only | Fast but violates **4-A′** spirit |
-| **S3 Agent forbid list** | Prompt forbids agent committing sensitive fields (`goal`, `scope`, `acceptance`, project-scope decisions) | Reduces risk; agent may still violate — needs S1 backup |
+Agent **must not** write planning files on **working branch**. For decision vs graph intents, optional **two** review refs branched from **current working tip**:
 
-**(b) Schema validation on refresh**
+| Kind | Proposed branch pattern | Example |
+|------|-------------------------|---------|
+| Decisions | `{working}--bp-decisions-review-{n}` | `cursor/auth-a1b2c3d4--bp-decisions-review-1` |
+| Graph/config | `{working}--bp-graph-review-{n}` | `cursor/auth-a1b2c3d4--bp-graph-review-1` |
 
-| Option | Behavior | Scenario |
-|--------|----------|----------|
-| **V1 Strict (recommended)** | Invalid JSON / `format_version` / required fields → **reject** import; **drawer error**; **no** partial node merge | Truncated `task_graphs.json` → last good snapshot kept |
+`{n}` monotonic per working branch + kind (**proposed**). Valid git ref names (no spaces; `--` allowed).
 
-**(c) Concurrency** (Battleplan Path 2 commit vs agent push)
+1. Agent commits planning changes **only** on the review branch(es) with **A′′** messages + metadata (below).
+2. Agent ends reply with **`BATTLEPLAN_REVIEW_REQUIRED`** (**proposed**) and lines listing each review branch name (and optional one-line summary).
+3. Battleplan diffs review tip vs **working** (merge-base), runs scorer CLI on proposed delta, builds **4-A′** drawer rows (collapsed where/what/consequence; expanded diff, scorer output, rationale from message/sidecar).
+4. **Approve (recommended: `git merge` review → working**, one merge commit per sub-branch; cherry-pick alternative for single-commit reviews — **unapproved** which default): merge to working → **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer to agent.
+5. **Reject:** delete remote review branch; optional reject note via steer; drawer closed.
 
-| Option | Behavior | Scenario |
-|--------|----------|----------|
-| **C1 R1 + refresh signal (recommended)** | Battleplan **R1** retry on 409; agent gets **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`**; prompt requires rebase before next edit | Simultaneous push → one side retries; agent steered to pull |
+**Code changes:** always on **working branch**, never on review sub-branches.
 
-**(d) Token vs git diff alignment**
+**Scenario (E-review):** High-tier **goal** edit → agent pushes only `…--bp-graph-review-1` + `BATTLEPLAN_REVIEW_REQUIRED` → Chris approves in **Approvals** → merge → steer refresh → agent continues code on working.
+
+##### E-human — Battleplan commits (UI / gap-audit)
+
+Chris approves in UI or gap-audit **4-A′** (not agent self-serve): Battleplan updates local state → **`pushPlanningFilesToBranch`** + **R1** (**when approved**) on working or **P1** branch → **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** + SHAs via steer / next prompt. Does **not** use review sub-branches. **Gap-audit host** stays **E-human–like** (Battleplan parses fences, human approves, Battleplan owns git).
+
+**Scenario (E-human):** Drawer supersede → Battleplan `decisions(…)` on working → steer tells agent to pull before next edit.
+
+##### Change metadata (required per logical change)
+
+Each scored unit carries (**proposed** field names):
+
+| Field | Purpose |
+|-------|---------|
+| `change_id` | Stable id for drawer + merge |
+| `kind` | `decision` \| `graph_brief` \| `graph_structural` \| … |
+| `target_ids` | `task_id`, `decision_id`, `graph_id`, field paths |
+| `base_hash` | Content hash of target file slice **at working tip when proposed** (stale detection) |
+| `operation` | `add` \| `patch` \| `revoke` \| … |
+| `before` / `after` | Snippets or JSON pointers |
+| `rationale`, `evidence`, `likelihood_pct` | UI + audit |
+| `group_id` | Tie multi-field edits one **4-A′** row |
+
+**Where stored (proposed):** Git trailers (`Battleplan-Change-Id`, `Battleplan-Base-Hash`, `Battleplan-Group-Id`, …) on review/auto commits **and/or** sidecar `battleplan/projects/{id}/reviews/{change_id}.json` committed on the **review** branch.
+
+##### Open mechanics (options + recommendation)
+
+| Topic | Options | Recommendation | Scenario |
+|-------|---------|----------------|----------|
+| **Stale review** (working moved after **E-auto** / **E-human**) | **M1** reject merge, drawer “stale — re-propose”; **M2** JSON 3-way merge auto | **M1** + offer “rebase review” helper for agent | Auto ledger commit lands while `…-review-1` open → `base_hash` mismatch → row shows stale |
+| **Multiple pending reviews** | One row per sub-branch vs per `group_id` | **Per sub-branch** queue; max one open per `{working,kind}` optional cap (**unapproved**) | Two graph reviews `…-review-1` and `…-2` → two **Approvals** rows |
+| **Abandoned review branches** | **A1** TTL delete; **A2** manual only | **A1** on task **DONE**/**ABANDONED** + 7d idle (**TTL proposed**) | Agent never gets `REVIEW_REQUIRED` merged; branch pruned on task close |
+| **Merge conflicts** at approve | **U1** fail + re-propose; **U2** Battleplan JSON merge tool | **U1** default; **U2** later | Concurrent edits to same brief field |
+| **Token without diff / diff without token** | See table below (**unchanged intent**, applies to **E-auto** tags) | Warnings + one-click refresh / revert | Tag fired but no new planning SHA |
 
 | Condition | Behavior |
 |-----------|----------|
-| Token **without** matching file change in recent branch diff | **Drawer warning** — “tag without planning diff” |
-| File change **without** token (detected on poll/**FINISHED** or periodic branch compare) | **Drawer warning** — “planning changes without tag”; **one-click refresh** to import |
+| **`BATTLEPLAN_*_UPDATED` without planning diff** on working | Drawer warning |
+| **Working planning diff without tag** (poll/FINISHED) | Drawer “planning changes without tag”; one-click refresh |
 
-**(e) Fences vs file diffs**
+##### Guardrails (retained / updated)
 
-| Option | Policy | Scenario |
-|--------|--------|----------|
-| **F1 Dual (recommended)** | **Git files = source of truth** on Path 1 refresh; fences **`decision`**, **`auto-amendments`**, etc. **optional** in reply for **audit/rationale** (stored on run log, not required to apply) | Agent commits ledger + short `` ```decision `` `` summary in chat for humans |
-| **F2 Fences only** | Superseded by **~5:25 PM** Path 1 | — |
-| **F3 Diffs only** | No fences | Harder to debug in chat UI |
+| ID | Status under Option E |
+|----|------------------------|
+| **S1** | **Retained** — post-**E-auto** verify; mismatch → **revert** + drawer (not “hold after apply” as primary — **E-review** prevents commit) |
+| **S2**, **S3** | **Superseded** as primary policy by **E-review** |
+| **V1** | **Retained** — strict schema on refresh/merge import |
+| **C1** | **Retained** — **R1** for **E-human**; agent rebase on **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** |
+| **F1** | **Retained** — git authoritative; chat fences optional audit |
+| **B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`** | **Retained recommendations**; not separately approved; **B3** extended for review refs |
 
-**Scenario (mixture):** Agent pushes `decisions(task): add MFA deferral` SHA, then `BATTLEPLAN_DECISIONS_UPDATED` → Battleplan refreshes ledger, rebinds dispatch. Chris later revokes in drawer → Battleplan Path 2 commit + steer with **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** → agent rebases and continues code.
+**Parser (tokens):** `agentDeclaresBattleplanDecisionsUpdated`, `agentDeclaresBattleplanGraphUpdated`, `agentDeclaresBattleplanReviewRequired` on `mergeAgentTurnText` — all task runs; **`NO_HUMAN_REVIEW_NEEDED`** still orchestration-only for merge.
+
+**Prompt bundle:** `BATTLEPLAN_PLANNING_TAG_INSTRUCTION` + scorer CLI usage + schemas + **E-auto** vs **E-review** rules + review branch naming.
 
 #### Proposed mechanics (A′′)
 
-1. **Two writers, one taxonomy:** **Path 1** agent OR **Path 2** Battleplan may produce planning SHAs on the **working branch**; never mix decision + code paths in one commit; at most one **decision** and one **battleplan** intent per logical step per writer.
-2. **Message convention** (both paths): `decisions(<task-slug-or-id>): …` / `battleplan(<task-slug-or-id>): …` + trailers `Battleplan-Task`, `Battleplan-Run`, `Battleplan-Audit` when applicable.
-3. **Agent prompt contract:** planning **schemas**, **tag** instruction, **taxonomy** for planning commits; separate **code** commits for `src/` etc.
-4. **Enforcement:** path classifier on branch (CI/hook) + Battleplan refresh scoring gates (**S1**); mixed-category commit fails CI.
+1. **Writers:** **E-auto** / **E-review** agent vs **E-human** Battleplan on **working branch**; review sub-branches hold **pending** planning only; **code** only on working.
+2. **Messages:** `decisions(…)` / `battleplan(…)` + change trailers + `Battleplan-Task` / `Battleplan-Run` / `Battleplan-Audit`.
+3. **Enforcement:** path classifier (no mixed category); scorer CLI gate; **threshold violation never on working branch** without merge approval.
+4. **Cloud LLM rating (**1-A**):** `needs_cloud_rating: true` → **E-review** (agent cannot self-rate); Battleplan/host follow-up unchanged; merge only after ratings + human gate if still `needs_review`.
 
 #### Scenarios
 
@@ -2026,10 +2053,10 @@ When Chris (or **4-A′** / **D9** / drawer) approves a planning change:
 | **A (rejected)** | ~15–17 pre-planned gap-closure commits on `battleplan` repo | Reviewable | Chris rejected as policy template |
 | **B** | 4 commits (one per gap) on app repo | Fewer SHAs | Still mixes concerns vs A′′ |
 | **C** | 1 squash | Simple changelog | Unreviewable |
-| **A′′ (APPROVED)** | **Taxonomy** + **6-T** mixture (+ recommended **B3** / **R1** / **P1** when approved) | Revert/bisect; clear Path 1 vs 2 writers | Refresh gates + classifier + steer path |
+| **A′′ (APPROVED)** | **Taxonomy** + **6-T Option E** (+ **B3** / **R1** / **P1** recommended) | Revert/bisect; mechanical scorer | Scorer package + review branches + classifier |
 | **6-D** | Taxonomy as **guidelines** only (no enforcement) | Lightest | Mixed commits return |
 
-**Scenario (A′′):** Path 1 — agent commits ledger + tag → refresh; Path 2 — Chris approves gap-audit amend → Battleplan **battleplan** SHA + steer refresh; agent code commits stay **`src/`**-only; classifier rejects mixed-path commit.
+**Scenario (A′′):** **E-auto** ledger on working + verify; **E-review** high brief on `…--bp-graph-review-1` → merge; **E-human** drawer revoke → Battleplan commit + steer; code stays **`src/`**-only on working.
 
 ---
 
@@ -2098,4 +2125,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T** (token spellings pending), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommended only; remainder awaiting approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; remainder awaiting approval to build.*
