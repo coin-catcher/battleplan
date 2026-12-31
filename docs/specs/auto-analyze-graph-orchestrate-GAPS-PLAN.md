@@ -47,6 +47,65 @@ Every **invalidation** local logprob judge call (**Decision 13L**, **20-A′** d
 
 Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalidation_label_records[]`** when labels are derived). Feeds **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** — **v1** ships logging + conservative thresholds; **v2** fits Platt/temperature per **scope tier**.
 
+### Standing non-functional requirements (Chris)
+
+| ID | Requirement | When recorded |
+|----|-------------|---------------|
+| **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Slower feels **broken**. Implies async work, **signals/observables** for instant binding, and on **Electron** never blocking the **renderer** with backend work (see [NFR-1 detail](#nfr-1--ui-responsiveness-1s)). Tied to **[Decision 24](#decision-24--deterministic-ui-level-automated-test-harness)** perf suite. | **Dec 31, 2026, ~5:05 PM ET** (Chris) |
+
+---
+
+## Non-functional requirements (project-wide)
+
+### NFR-1 — UI responsiveness (≤ 1s)
+
+**Policy:** For every user-initiated control (click, tap, keyboard submit, drag start, tab switch, drawer open), the UI must show **first meaningful feedback** within **≤ 1 second**. Work may continue asynchronously after that; lack of feedback within 1s is a **defect**, not “slow network.”
+
+**What counts as “response” (not full completion):**
+
+| Tier | User sees | Typical timing |
+|------|-----------|----------------|
+| **R0 — Immediate** | Control **pressed/disabled** state, optimistic row/badge change, or focus move | **≤ 100 ms** target (ideal) |
+| **R1 — Acknowledged** | **Spinner / skeleton / inline “Working…”** on the affected surface | **≤ 300 ms** if work is known to continue |
+| **R2 — Hard SLA** | **Any** of R0/R1 must occur | **≤ 1000 ms** — **test fail** in perf suite |
+| **Complete** | Data saved, IPC finished, agent dispatched | May exceed 1s **only if** R1 progress is visible and updated |
+
+**Suggested budgets (engineering + CI):**
+
+| Measure | Target | Flag / fail |
+|---------|--------|-------------|
+| Click → first visual feedback (`data-testid` or aria live) | **< 100 ms** p50 locally | Log warning **> 50 ms** long-task correlation |
+| Click → R2 acknowledgement | **≤ 1000 ms** hard | Playwright / Electron perf tests **fail** |
+| Main-thread **Long Task** after interaction | — | **> 50 ms** counted; **> 200 ms** warning in dev overlay |
+| IPC round-trip (`repo:*` invoke → renderer continuation) | **≤ 200 ms** p95 on warm cache | **> 1000 ms** fail in **24-A** perf job |
+| Main process event-loop lag sample | **< 50 ms** p95 | **> 200 ms** fail in **24-A** perf job |
+
+**Background work:** Operations that cannot finish within 1s (git sync, GitHub, Cursor poll, ledger rewrite) must **never** block the UI thread waiting synchronously. Pattern: optimistic UI → `signal`/`async` pipeline → progress on the same surface (badge, toast, drawer row state, trace export). **Electron:** heavy **JSON.parse**, **git**, and **fs** stay in **main** (or worker); IPC returns are **chunked** or **summaries** where payloads are large.
+
+**Applies to:** desktop Electron (primary) and browser dev path (secondary — same interaction contracts).
+
+---
+
+### NFR-1 instrumentation (minimal recommended design)
+
+**Status:** Specification only — implementation follows **[Decision 24](#decision-24--deterministic-ui-level-automated-test-harness)** when approved.
+
+| Approach | Pros | Cons |
+|----------|------|------|
+| **I1 — `performance.mark` / `measure` only** | Zero deps | Manual; no long-task capture |
+| **I2 — Interaction tracer + Long Task observer** | Correlates **data-testid** → marks; catches renderer jank | Renderer-only |
+| **I3 — Full APM (OpenTelemetry browser + main)** | Production-grade | Heavy for v1 |
+| **I4 — Electron `contentTracing`** | Deep main/gpu | Manual; huge files |
+
+**Recommendation (minimal):** **I2 + thin main IPC probe** —
+
+1. **`InteractionTracer`** (renderer): on capture-phase click for `[data-testid]`, `mark('bp:interaction:{id}:start')`; first Angular CD / `requestAnimationFrame` after store mutation → `mark('…:feedback')`; `measure` + push to `window.__BATTLEPLAN_PERF_LOG__` (export JSON in test/dev).
+2. **`PerformanceObserver`(`longtask`)** — append durations to same log with last interaction id.
+3. **Main process:** wrap `ipcMain.handle` to record `{ channel, t0, t1, bytes }`; optional **event-loop lag** via `setImmediate` sampling; expose `perf:exportSnapshot` for **24-A** tests.
+4. **Dev/test overlay** (toggle `?perfOverlay=1`): last 10 interactions + worst long task; CI reads JSON artifact instead of overlay.
+
+**Scenario:** Chris clicks **Needs attention** on a 200-task project; badge must **highlight or show spinner ≤ 1s** while `listTasks` IPC runs; overlay shows `repo:listTasks` 380 ms — pass. If badge frozen 1.2s with no spinner → **perf test fail**.
+
 ---
 
 ## Decision register
@@ -1518,7 +1577,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 ### Decision 24 — Deterministic UI-level automated test harness?
 
-**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**). **Recommendation:** **24-B** (browser Playwright + full mock boundary), with optional **24-A** thin Electron smoke later.
+**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**); **5-A** also **not approved**. **Footnote (Chris, ~5:05 PM ET):** **[NFR-1](#nfr-1--ui-responsiveness-1s)** — all UI interactions must show feedback **≤ 1s**; perf testing of interactions is part of the harness. **Recommendation:** **24-B** for functional + renderer perf; **required 24-A perf pass** for IPC/main lag (see [perf split](#d24--performance-testing-nfr-1)).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -1532,7 +1591,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt contains **A**’s decision id; zero `pageerror`.
 - **24-C:** Same as 24-B but WDIO config — team maintains two browser drivers.
 
-**24-B gap:** Real **workspace filesystem**, **GitHub mirror push**, **update installer**, and **OS file dialogs** stay untested. **Mitigation:** optional later **24-A smoke** (open app, load project, no console errors) — not gap-closure scope.
+**24-B gap (functional + renderer perf):** Real **workspace filesystem**, **GitHub mirror push**, **update installer**, and **OS file dialogs** stay untested; **cannot detect main-process or IPC stalls** — Chris’s primary Electron concern ([NFR-1](#nfr-1--ui-responsiveness-1s)). **Mitigation:** not optional smoke — see **perf split** below.
 
 #### Repo investigation (renderer bridge, persistence, externals)
 
@@ -1620,7 +1679,46 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 **Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; text blobs for assistant replies (`auto-amendments`, `blast-radius-llm-ratings`); Vitest loads into `MemoryRepository`, Playwright seed into IndexedDB + route script shares reply bodies.
 
-**Recommendation:** **24-B** once approved; defer **24-A** to optional desktop smoke; reject **24-C** for this repo given existing Playwright investment.
+**Recommendation:** **24-B** once approved for deterministic flows; **reject 24-C**; pair with **required Electron perf job** (**24-P-A** below). **5-A** remains separate, unapproved, in-process Vitest.
+
+#### D24 — Performance testing (NFR-1)
+
+**Requirement:** The **D24** suite (when built) must include **performance tests for all instrumented interactions** (mindmap, tabs, drawer, ledger, orchestration controls) — not only the gap-audit happy path.
+
+| Approach | Description | Pros | Cons |
+|----------|-------------|------|------|
+| **24-P-A (recommended)** | **Two CI jobs:** (1) **24-B** Playwright — click→feedback ≤ 1s, long-task log, fixtures **S** (small) + **L** (200+ tasks, large ledger); (2) **24-A** `_electron.launch` **perf subset** — open **L** fixture on disk, sample **IPC round-trip** (`perf:ping` / wrapped `repo:listTasks`) + **main event-loop lag** | Catches Chris’s Electron stall class; browser job stays fast | Two jobs; Electron CI variance; Playwright Electron still **verify experimental label** at implementation |
+| **24-P-B** | **24-B only** + **mock IPC latency** in browser | Single job | **Does not** measure real main/fs/git — **fails NFR-1 for desktop** |
+| **24-P-C** | **24-A only** (full Electron) for func + perf | One harness | Slow, flaky agent/gap-audit; duplicates 24-B value |
+
+**Scenarios:**
+
+- **24-P-A:** Job 1 (browser): approve drawer row on **L** fixture — feedback **&lt; 1s** or fail. Job 2 (Electron): launch app, cold `repo:listProjects` — IPC p95 **&lt; 1s** with headroom budget **1.5s** on CI runners; lag sample **&lt; 200 ms**.
+- **24-P-B:** CI green while desktop **freezes 2s** on `saveTask` main rebuild — **false confidence**.
+- **24-P-C:** Nightly Electron only — misses fast PR signal on Angular regressions.
+
+**Playwright perf mechanics (24-B):** `page.evaluate` read `__BATTLEPLAN_PERF_LOG__`; or `expect(locator).toBeVisible({ timeout: 1000 })` on `[data-testid="…-feedback"]`; attach **longtask** entries; **regression mode:** compare to baseline JSON (**±20%**) on CI VMs with **absolute caps** as backstop (1s hard).
+
+**Fixtures:** `fixtures/project-s.json`, `fixtures/project-l-200tasks.json` (+ large `decision_ledger_document`); generate via script from `MemoryRepository` export.
+
+**CI hardware variance:** Use **absolute budgets with headroom** on CI (e.g. 1.5s cap vs 1s product SLA) **and** store **main-branch baselines** for regression deltas; fail on **either** cap breach **or** &gt;25% regression vs baseline artifact.
+
+#### Repo scan — existing responsiveness hot spots (Dec 2026)
+
+Brief findings from light investigation (**not exhaustive**):
+
+| Area | Finding | Risk |
+|------|---------|------|
+| **IPC** | **No `sendSync`** — preload uses **`ipcRenderer.invoke` only** (`electron/preload.ts`) | Good; stalls are async handler duration, not sync bridge |
+| **Main I/O** | `FileRepository` uses **`fs/promises`** + `readJsonFile` / `writeFileAtomic` (`electron/atomic-write.ts`) — **no sync read/write** on hot path | Large projects still block **main** until handler returns |
+| **`listProjects` / `listTasks`** | **N ×** `readJsonFile` per project/task dir (`electron/file-repository.ts`) | **O(tasks)** IPC latency on open project / mindmap refresh |
+| **`locateTask`** | Scans **all projects** + reads configs until match (`locateTask`) | Worst-case **O(projects × tasks)** per `getTask` IPC |
+| **`saveTask` / `saveProject`** | Rebuilds **`task_graphs.json`** + git mirror write per save | Heavy clicks (mindmap pin, status) → multi-file main work |
+| **IPC payload size** | Full **`Project` / `ProjectTask` / messages** cross bridge | Large `JSON.stringify` in main + parse in renderer |
+| **Renderer** | `LocalEngine` **`JSON.parse`** on git-fetched `task_graphs` text (`local-engine.ts` ~1123+) | CPU on renderer if sync paths pull big graphs |
+| **Archive import** | `fs.existsSync` in `battleplan-archive.ts` import path | Import-only; acceptable if not on click path |
+| **UI store** | `BattleplanStore.openProjectTab` → `listProjects`, `selectProject`, watches — async but awaits stack | Perceived delay if IPC slow; needs **R1** spinner ([NFR-1](#nfr-1--ui-responsiveness-1s)) |
+| **Instrumentation today** | **None** production; mindmap Playwright does not measure latency | Gap **D24** + **NFR-1** instrumentation |
 
 ---
 
@@ -1749,7 +1847,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
-- **Decision 24:** approve **24-B** UI harness + CI job; optional **24-A** Electron smoke later.
+- **Decision 24:** approve **24-B** UI harness + **24-P-A** dual perf jobs (**NFR-1**); **5-A** still pending.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
