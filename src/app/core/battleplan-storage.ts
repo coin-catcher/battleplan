@@ -15,6 +15,11 @@ export function battleplanProjectTaskGraphsPath(projectId: string): string {
   return `${battleplanProjectDir(projectId)}/task_graphs.json`;
 }
 
+/** Git-syncable decision ledger for a project (graph-scoped decisions by default). */
+export function battleplanProjectDecisionLedgerPath(projectId: string): string {
+  return `${battleplanProjectDir(projectId)}/decision_ledger.json`;
+}
+
 export function battleplanTaskDir(projectId: string, taskId: string): string {
   return `${battleplanProjectDir(projectId)}/tasks/${taskId}`;
 }

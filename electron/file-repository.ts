@@ -26,6 +26,13 @@ import {
   TASK_GRAPHS_LOCAL_FILE,
   type TaskGraphsDocument,
 } from '../src/app/core/task-graphs-document';
+import {
+  battleplanDecisionLedgerGitRelativePath,
+  buildDecisionLedgerDocument,
+  DECISION_LEDGER_LOCAL_FILE,
+  parseDecisionLedgerDocument,
+  type DecisionLedgerDocument,
+} from '../src/app/core/decision-ledger-document';
 import { assertBattleplanGitMirrorPath } from '../src/app/core/git-mirror-path';
 import { userDataRootFromProjectsDataRoot } from '../src/app/core/local-workspace-layout';
 import { migrateLocalWorkspaceLayout } from './local-workspace-migrate';
@@ -116,6 +123,17 @@ export class FileRepository implements BattleplanRepository {
   async taskGraphsFileExists(projectId: string): Promise<boolean> {
     const stored = await readJsonFile<TaskGraphsDocument>(this.taskGraphsConfigPath(projectId));
     return Boolean(stored);
+  }
+
+  async readDecisionLedgerDocument(projectId: string): Promise<DecisionLedgerDocument | null> {
+    return readJsonFile<DecisionLedgerDocument>(this.decisionLedgerConfigPath(projectId));
+  }
+
+  async writeDecisionLedgerDocument(projectId: string, document: DecisionLedgerDocument): Promise<void> {
+    await fs.mkdir(this.projectDir(projectId), { recursive: true });
+    await writeFileAtomic(this.decisionLedgerConfigPath(projectId), JSON.stringify(document, null, 2));
+    const gitPath = battleplanDecisionLedgerGitRelativePath(projectId);
+    await this.writeGitMirrorFile(projectId, gitPath, JSON.stringify(document, null, 2));
   }
 
   async listProjects(): Promise<Project[]> {
@@ -464,6 +482,10 @@ export class FileRepository implements BattleplanRepository {
 
   private taskGraphsConfigPath(projectId: string): string {
     return path.join(this.projectDir(projectId), TASK_GRAPHS_LOCAL_FILE);
+  }
+
+  private decisionLedgerConfigPath(projectId: string): string {
+    return path.join(this.projectDir(projectId), DECISION_LEDGER_LOCAL_FILE);
   }
 
   private taskConfigPath(projectId: string, taskId: string): string {
