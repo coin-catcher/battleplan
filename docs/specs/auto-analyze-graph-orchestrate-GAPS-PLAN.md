@@ -21,7 +21,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **Conflicts** tab queues drive **supersede** / review-branch merge; **23-B** ledger edit for proactive fixes | **~4:50 PM ET** (Chris); **9-RC ~6:05 PM ET** | **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** on decisions review sub-branch (**6-T E-review**). Legacy fenced **`decision_conflict`** → migrate to token (**recommendation**). |
 | **9-RC** | **Conflict surfacing** — rule–rule and **task–rule** vs **`binding_rules[]`**; **`BATTLEPLAN_RULE_CONFLICT`** + review sub-branch; **D13 folded in** (~6:19 PM ET) | **~6:05 PM ET** (approved); **amended ~6:19 PM ET** | No auto-revoke; rule binds until Chris **Approve**. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) / [Decision 13](#decision-13--agent-reported-decision-invalidation-folded-into-9-rc). |
-| **13** | **Folded into 9-RC** — same token/sub-branch flow; supersedes **`decision-invalidations`** + local-judge auto-apply | **Dec 31, 2026, ~6:19 PM ET** (Chris) | See **9-RC**. Legacy **13L** / judge stack → [possibly obsolete](#possibly-obsolete--pending-chris-619-pm-et). |
+| **13** | **Folded into 9-RC** — policy clashes via **`BATTLEPLAN_RULE_CONFLICT`** + human review; **not** **13L** | **Dec 31, 2026, ~6:19 PM ET** (Chris); **amended ~6:22 PM ET** | Supersedes **`decision-invalidations`** / auto-revoke **for conflicts only**. **13L** / **20-A′** unchanged — [decoupled](#local-judge-decoupled-from-conflict-gate-chris-622-pm-et). |
 | **9** | **F′ (APPROVED)** — **`rule_type`** graph \| project \| epoch; semver window on any type; **World changed** (epoch rules only by default); **`rules`/`applicable` CLI**; deterministic precedence **PR-2** | **Dec 31, 2026, ~6:06 PM ET** (Chris) | Directions **~5:57–6:01 PM ET**; **9-RC ~6:05 PM ET**. Supersedes bulk-invalidate-all **F**. |
 | **10** | **A (APPROVED)** — **omit** invalidated rules from agent prompts; settled by **`rules`/`applicable`** (**F′**) — agents see **`binding_rules`** only in prompts | **Dec 31, 2026, ~6:07 PM ET** (Chris) | **B** / **C** not pursued. [Decision 10](#decision-10--show-invalidated-decisions-in-dispatch-as-non-binding-context). |
 | **11** | **A′ (APPROVED)** — **`version_line.json`** on **`develop`** → **`binding_major_minor`** for extractor only; no task override (**FIX-FWD**) | **Dec 31, 2026, ~6:15 PM ET** (Chris) | **11-T1** dropped. Factory sync shelved **~6:13 PM ET**. |
@@ -31,16 +31,14 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
 | **Build** | **Phased checklist-driven build** — generate `BUILD-CHECKLIST.md` after decisions settle; four implementation PR phases; verify between items | **Dec 31, 2026, ~5:36 PM ET** (Chris) | See [Build process (approved)](#build-process-approved). **Do not** generate the checklist until remaining decisions are settled. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
-| **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **not** auto-invalidation review (**D13** folded). |
+| **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, invalidation audit / notice revert (**13L** path — not conflict gate). |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Echoes **`rule_type` + scope** per **9 F′**. |
-| **20** | **A′** — bundle **Qwen3.5-4B** as default **local invalidation** judge (**20-A′** detail below) | **~4:09 PM ET** (Chris) | **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET):** **D13** folded into **9-RC**; gap closure may ship **without** bundled judge. **D1** / impact analysis = deterministic + **6-T** cloud only; **D22** = deterministic signals (+ optional **22-D**, not Qwen). Revive **20-A′** only if invalidation pipeline returns. |
+| **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge per **13L** / invalidation track — **not** **`BATTLEPLAN_RULE_CONFLICT`** ([decoupled](#local-judge-decoupled-from-conflict-gate-chris-622-pm-et)); **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
 *All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET):** Required only if the **`decision-invalidations`** / **13L** local-judge pipeline is revived. **Decision 13** is **folded into 9-RC** (no Battleplan/agent auto-revoke). See [possibly obsolete](#possibly-obsolete--pending-chris-619-pm-et).
 
 Every **invalidation** local logprob judge call (**Decision 13L**, **20-A′** default) plus OpenJev readout or escalation backends that expose token-level scores **must** persist, for each scored row:
 
@@ -173,8 +171,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | **10** | **APPROVED** — **A** omit invalidated; resolved by **`rules`/`applicable`** (Chris **~6:07 PM ET**) |
 | **11** | **APPROVED** — **A′** (`version_line.json` on **develop** only, **FIX-FWD**, no **11-T1**). Chris **~6:15 PM ET** | Factory: **`versions check`**, **11-M1**, **11-B2** [deferred](#deferred--battleplan-project-onboarding--software-factory) ~6:13 PM ET |
 | **12** | **APPROVED** — **A** omit upcoming from agent prompts; **`upcoming_rules[]`** for UI only (Chris **~6:16 PM ET**) |
-| **13** | **APPROVED** — **folded into 9-RC** (~6:19 PM ET); no **`decision-invalidations`** auto-apply |
-| 14–19, **21**, **24** | **Not approved** — several **possibly obsolete** post-**D13** ([list](#possibly-obsolete--pending-chris-619-pm-et)); **24:** leans **B** / **24-P-B** |
+| **13** | **APPROVED** — **folded into 9-RC** (~6:19 PM ET) for clashes; **13L** track separate (~6:22 PM ET) |
+| 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -185,7 +183,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
 | **3** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:50 PM ET**) — conflict queue → supersede; auto-dismiss on revoke/bulk invalidation |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
-| **20** | **APPROVED** (**A′**) — **possibly obsolete for gap PR** (~6:19 PM ET) if **D13** fold stands; invalidation-only |
+| **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
 | **22** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:49 PM ET**; **22-D** shadow optional, default **off**) |
 | **23** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:52 PM ET**; **tabbed drawer amended ~4:56 PM ET**) — Decisions tab + task filter + **Needs attention** badge/drawer (3 tabs) |
 
@@ -196,7 +194,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
 | **1. Blast-radius gate + impact analysis** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | **Weighted signal engine** (heuristic pile); when gate fires → **impact analysis** sub-branch (**6-T E-review**, **Decision 1 amended ~5:40 PM ET**); drawer bundle approve/merge — **no** tier rating fence |
-| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **approved Decision 22-A**; ingest **`BATTLEPLAN_RULE_CONFLICT`** on assistant persist (**9-RC** / **D13**) — **not** fenced **`decision-invalidations`** |
+| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **approved Decision 22-A**; on assistant persist ingest **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) and optionally **`decision-invalidations`** for **13L** (not clashes) |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | **Approved 23-B (amended):** project **Decisions** tab; task Analyze filtered view; **Needs attention** badge + **tabbed** drawer; edit/revoke/supersede; **3** conflicts in drawer; **9** epoch / bulk reset |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / **4-A′** approve in drawer **Approvals** tab / ledger at dispatch |
 
@@ -212,7 +210,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 **Who triggers analysis?** (1) If the **authoring agent** ran the shared scorer (**6-T**), it goes straight to creating the impact sub-branch. (2) If **Battleplan re-score on refresh** finds a violation, Battleplan **steers** the agent to produce the impact sub-branch. **Over threshold** and **needs deeper look** are the **same path**: heuristic gate → **impact sub-branch** → **4-A′** drawer bundle (all commits on sub-branch, expandable diffs) → approve = merge to working + refresh steer; reject = delete sub-branch.
 
-**Superseded (~4:25 PM ET flow):** fenced **`blast-radius-llm-ratings`**, two-phase “send snippets then parse tiers”, **`final_tier = max(deterministic_tier, llm_tier)`**, separate `needs_cloud_rating` vs over-threshold paths. **Local Qwen invalidation judge (**20-A′**)** → **possibly obsolete** post-**D13** fold (~6:19 PM ET).
+**Superseded (~4:25 PM ET flow):** fenced **`blast-radius-llm-ratings`**, two-phase “send snippets then parse tiers”, **`final_tier = max(deterministic_tier, llm_tier)`**, separate `needs_cloud_rating` vs over-threshold paths. **Local Qwen judge** remains **invalidation-only** (**20-A′**); **not** used for **`BATTLEPLAN_RULE_CONFLICT`** (~6:22 PM ET).
 
 ### Approach
 
@@ -327,7 +325,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
    - Approve-merge / auto-complete to `DONE` paths (~3059, ~4038, orchestration auto-approve)
    - Ensure idempotent (no re-scan if already scanned: optional `task_config` flag `decision_fallback_scanned_at` or compare message ids)
 
-4. **Gap-audit reconcile** (spec § tie-in): optionally invoke same extract when `onOrchestrationGapAuditReply` runs (ledger appendix already loaded) — **second commit** or same commit if small. **`recordDecisionConflictsFromAssistant`** for **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC**); **not** **`decision-invalidations`** ingest (**D13** folded ~6:19 PM ET).
+4. **Gap-audit reconcile** (spec § tie-in): optionally invoke same extract when `onOrchestrationGapAuditReply` runs (ledger appendix already loaded) — **second commit** or same commit if small. **`recordDecisionConflictsFromAssistant`** (**9-RC**) and **`recordAgentDecisionInvalidationsFromAssistant`** (**13L**) when applicable.
 
 ### Files touched
 
@@ -384,7 +382,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
    - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch / version stamp)
    - `invalidateDecisionLedgerBulk(projectId, opts, reason)` — **Decision 9 F′**: bump `ledger_epoch`; default expire **`rule_type: epoch`** only; optional danger flags for all graph rules (`graph_id`) or all project rules; append `invalidation_events[]`
    - `recordDecisionConflictsFromAssistant(taskId, content)` — parse **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** + **`CONFLICT:`** lines (**9-RC** / **D13**) and legacy fenced conflicts via **`tryParseDecisionConflictsFromAssistant`**; merge queue (**Decision 3**)
-   - ~~`recordAgentDecisionInvalidationsFromAssistant`~~ — **superseded** (~6:19 PM ET); legacy **`decision-invalidations`** parser optional read-only only
+   - `recordAgentDecisionInvalidationsFromAssistant(taskId, content)` — parse **`decision-invalidations`** fence; **13L** score + apply per **13G** / thresholds — **does not** handle policy clashes (**9-RC** / **D13**)
    - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
 
 3. **Store** (`battleplan-store.service.ts`):
@@ -402,7 +400,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
    - **Badge:** single total count (sum of tab queues); label **Needs attention**; opens drawer from any screen.
    - **Tab — Approvals** (`approvalsPendingCount`): gap-audit **brief patches** and **structural changes** held past blast-radius / structural threshold (**approved 4-A′**). Replaces legacy structural approval modal. Whole-change **Approve / Reject**; optional reject note to gap-audit thread.
    - **Tab — Conflicts** (`conflictsPendingCount`): **`rule_conflict`** rows (**9-RC**, **4-A′** collapsed diff vs working) + legacy **`supersede_proposal`** — approve merge review branch / keep existing / custom supersede.
-   - **Tab — Pending decisions** (`pendingDecisionsCount`): **`pending_confirm`** inferred rows (**22-A**), **notice-tier** revertible decisions — **not** invalidation-judge queue (**D13** folded into **Conflicts** tab).
+   - **Tab — Pending decisions** (`pendingDecisionsCount`): **`pending_confirm`** inferred rows (**22-A**), agent **invalidations** below threshold / shadow (**13L**), **notice-tier** revertible decisions — policy clashes live in **Conflicts** (**9-RC**).
 
 5. **Styles** — drawer tabs + collapsed approval cards (**4-A′**); reuse list/modal tokens; retire separate structural approval modal chrome.
 
@@ -413,10 +411,10 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (**F′** `rule_type` + scope + epoch gate + semver + status) |
 | `src/app/core/decision-semver.ts` | **New** — **MAJOR.MINOR** coerce/compare; `satisfiesBindingMajorMinor(entry, bindingMajorMinor)` (**D11 A′**) |
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
-| `src/app/core/decision-invalidation-parse.ts` | **POSSIBLY OBSOLETE** — was **`decision-invalidations`** parse (**D13** folded) |
-| `src/app/core/decision-invalidation-score.ts` | **POSSIBLY OBSOLETE** — **13L** local judge |
-| `tools/decision-judge/` (optional) | **POSSIBLY OBSOLETE** — **13L** / **15** sidecar |
-| `src/app/core/decision-invalidation-apply.ts` | **POSSIBLY OBSOLETE** — auto-revoke pipeline (**13-A..E**) |
+| `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id` (**not** conflict gate) |
+| `src/app/core/decision-invalidation-score.ts` | **New** — **Decision 13L** judge (local logprob / optional API) |
+| `tools/decision-judge/` (optional) | Local judge sidecar: llama.cpp server or thin MCP wrapper (**Decision 13L**, **15**) |
+| `src/app/core/decision-invalidation-apply.ts` | **New** — scope thresholds, guardrails, apply rules (**13** — separate from **9-RC**) |
 | `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`**; inject **`binding_rules`** only into agent prompts (**D10** / **D12 A**); passes **`upcoming_rules[]`** to UI only |
 | `packages/battleplan-cli/` (name **proposed**) | **`score`**, **`rules`/`applicable`**; **PR-2** + major-minor gate goldens (**D11** in-scope); **`versions check`** deferred |
 | `src/app/core/decision-rule-conflict-parse.ts` | **New** — **`tryParseBattleplanRuleConflictFromAssistant`** (token + `REVIEW_BRANCH` + `CONFLICT:` lines); shares ingest path with legacy fence parser |
@@ -433,7 +431,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 ### Commit breakdown (Gap 3)
 
-1. `feat(decision-ledger): persist decision_conflict queue and engine CRUD` (**Decisions 3**, **9-RC** / **D13** token ingest)
+1. `feat(decision-ledger): persist decision_conflict queue, agent invalidation parse/apply, and engine CRUD` (**Decisions 3**, **9-RC**, **13L**)
 2. `feat(decision-ledger): temporal epoch, bulk invalidation, applicable-rules CLI, dispatch binding` (**Decision 9 F′** incl. **~6:01 PM** extractor)
 3. `feat(decision-ledger): project Decisions tab — ledger edit/revoke/supersede, queues, bulk reset` (**23-B** layer 1)
 4. `feat(decision-ledger): task binding filter + Needs attention badge and tabbed drawer` (**23-B** layers 2–3; **4-A′** Approvals tab; fold Gap 1 UI here if not committed in Gap 1 #4)
@@ -447,7 +445,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 - Golden: extractor fixtures assert **`upcoming_rules[]`** present in JSON but **excluded** from dispatch prompt snapshots.
 - Store: optional shallow test via engine public API.
 - Manual: gap-audit High hold → **Approvals** (**4-A′**); agent **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** → **Conflicts** tab merge/reject; legacy fence → **Conflicts**; `pending_confirm` → **Pending decisions**; bulk reset on Decisions tab.
-- Unit: **`BATTLEPLAN_RULE_CONFLICT`** + task–rule **`CONFLICT:`** line → queue row + **Conflicts** tab (**D13** / **9-RC**).
+- Unit: **`BATTLEPLAN_RULE_CONFLICT`** + task–rule **`CONFLICT:`** line → **Conflicts** tab; likelihood 74 → audit only; 75+ → apply path per **13** (**not** for conflict stop).
 
 ### Risks
 
@@ -531,7 +529,7 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 2 | Blast-radius signal table + LLM trigger gate (config) | 1 |
 | 3–4 | LLM ratings parse + targeted request + two-phase orchestration apply | 1 |
 | 5–6 | DONE extract + funnel | 2 |
-| 7 | Conflict queue + **`BATTLEPLAN_RULE_CONFLICT`** ingest + ledger CRUD | 3 |
+| 7 | Conflict queue + **`BATTLEPLAN_RULE_CONFLICT`** + invalidation parse + ledger CRUD | 3 |
 | 8 | Temporal epoch, bulk invalidation, binding filter at dispatch | 3 |
 | 9–11 | Decisions tab + **Needs attention** tabbed drawer + task filter (**23-B** amended, **4-A′**) | 3 |
 | 3b (optional) | Gap-audit Approvals rows (if not folded into commit 9–11) | 1 |
@@ -615,7 +613,7 @@ Prerequisite: **Scorer CLI** reads **`scoring_config.json`** (**8-A′′′**) 
 
 While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decision_id`s listed in its `CONFLICT:` lines** are included in dispatch binding — even if still present in **`rules`/`applicable`** output (**9-RC**).
 
-**Vs Decision 13 (folded into 9-RC):** Obsolete **`decision-invalidations`** fence + local-judge auto-revoke — **do not implement**. All agent-reported policy clashes use **`BATTLEPLAN_RULE_CONFLICT`** + review sub-branch (**~6:19 PM ET**).
+**Vs Decision 13 (folded into 9-RC):** Policy clashes **must not** use **`decision-invalidations`** or auto-revoke without review — use **`BATTLEPLAN_RULE_CONFLICT`** + review sub-branch (**~6:19 PM ET**). **13L** local judge is **not** part of conflict handling (**~6:22 PM ET**).
 
 ---
 
@@ -829,17 +827,17 @@ Git file **`battleplan/projects/{id}/version_line.json`** on **`git.source_branc
 
 After **`develop`** sync and **`rules`/`applicable`**, if the agent’s **planned task work** would violate **any** rule in the active binding set **or** binding rules contradict each other, the agent **STOPS immediately**, reports **`BATTLEPLAN_RULE_CONFLICT`**, and commits its **proposed resolution** (**revoke** / **supersede** / **narrow**) on a **`--bp-decisions-review-*`** sub-branch with **`REVIEW_BRANCH:`** and **`CONFLICT:`** lines (rule–rule or **`… vs task`**). Battleplan surfaces the row in the **Conflicts** tab; **Approve** = merge + refresh signal; **Reject** = delete sub-branch.
 
-**No** agent-side or Battleplan-side **auto-revoke**. The existing rule **keeps binding** until Chris approves the merge (task–rule: agent must conform or get ledger change approved; rule–rule pending: withhold listed ids per **9-RC** ~6:05).
+**No** agent-side or Battleplan-side **auto-revoke** on the **conflict** path. The existing rule **keeps binding** until Chris approves the merge (task–rule: agent must conform or get ledger change approved; rule–rule pending: withhold listed ids per **9-RC** ~6:05). **No local judge** on this path — cloud agent semantic stop + human **Conflicts** review only.
 
-**Supersedes for new work:** fenced **`decision-invalidations`**, **13-A..E** auto-apply pipeline, likelihood thresholds, and local-judge scoring path below. See [possibly obsolete](#possibly-obsolete--pending-chris-619-pm-et).
+**Supersedes for policy clashes:** using fenced **`decision-invalidations`** or **13-A..E** auto-revoke **instead of** stopping with **`BATTLEPLAN_RULE_CONFLICT`**. **[13L](#decision-13l--how-is-likelihood-0-100-produced)**, **20-A′**, telemetry, ORI-1/shadow, and **D21** remain per prior status — see [decoupling note](#local-judge-decoupled-from-conflict-gate-chris-622-pm-et).
 
 ---
 
-#### Historical reference — pre-6:19 PM `decision-invalidations` pipeline (do not implement)
+#### Superseded conflict contract — `decision-invalidations` as clash report (reference)
 
-> **POSSIBLY OBSOLETE — pending Chris.** Retained as design archaeology only.
+Agents **must not** report task–rule or rule–rule policy clashes via this fence; use **9-RC** tokens. Material below still describes **13L** scoring when **`decision-invalidations`** is used for **non–conflict-gate** invalidation reporting (thresholds, shadow, ORI-1).
 
-##### Decision 13 (legacy) — Agent-reported decision invalidation (`decision-invalidations`)
+##### Agent-reported decision invalidation (`decision-invalidations`)
 
 Agents may assert that **prior ledger decisions** are obsolete given work just completed. Battleplan owns **scope-based likelihood thresholds**, **how likelihood is scored** (**Decision 13L**), and **apply rules** — not the executing Cursor agent’s self-rated percentages as policy.
 
@@ -1013,13 +1011,11 @@ HF states readout uses llama.cpp **`/completion`** top-64 probs, not the product
 - **Epoch vs graph (Decision 9):** **Ledger epoch** (`ledger_epoch`, `ledger_epoch_at_creation`) decides *whether the row is still in the current policy generation*. **Epoch-tier** here is a **threshold class name** for **narrow, agent/system graph or subtree** entries — not “one epoch counter per row.”
 - **Graph-tier** = human (or promoted) **graph** scope. **Project-tier** = `project` / `cross_graph`.
 
-**Thresholds in config (**Decision 8-A′′′**):** `scoring_config.json` → `agent_invalidation_thresholds: { epoch: 60, graph: 70, project: 80 }` (and related judge keys) — **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** if **D13** stays folded; **D22** decision blast-radius keys remain in scope.
+**Thresholds in config (**Decision 8-A′′′**):** `scoring_config.json` → `agent_invalidation_thresholds: { epoch: 60, graph: 70, project: 80 }` (and related judge keys). **Supersedes** local `project_config.json` / per-run `gap_audit` overrides for scoring tunables.
 
 Agent prompts describe the **fence** and that Battleplan scores likelihood; they **do not** embed threshold numbers.
 
 #### Decision 13L — How is `likelihood` (0–100) produced?
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — invalidation scoring only; **D13** folded into **9-RC**.
 
 *Sources above are partly **secondary** (community guides, mirrors, single-machine benchmarks). **Verify** on a reference Windows laptop + pinned GGUF before locking thresholds.*
 
@@ -1084,8 +1080,6 @@ All auto-applied actions are **revertible** (**Decision 13R**).
 
 #### Decision 13G — Guardrails (reconciled with scope thresholds)
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — auto-apply guardrails for **D13**.
-
 | Guardrail | Options | Recommendation |
 |-----------|---------|----------------|
 | **Per-message cap** | Max **N** auto-applies per assistant message | **N = 3**; additional rows informational |
@@ -1119,8 +1113,6 @@ Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`
 
 ### Decision 13R — Revert agent auto-invalidation?
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — no auto-invalidation to revert.
-
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A (recommended)** | **Reinstate** — new `active` entry via supersede chain (same `chosen_option` unless Chris edits in modal) | Restores binding for downstream | Must re-stamp epoch (`ledger_epoch_at_creation` = current) |
@@ -1132,8 +1124,6 @@ Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`
 ---
 
 ### Decision 14 — Project-tier **agent/system** invalidations: cap at 80% or min 90%?
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — **D14** thresholds for **D13** auto-apply only.
 
 When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** human:
 
@@ -1148,8 +1138,6 @@ When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** huma
 
 ### Decision 15 — Local judge integration boundary (MCP vs loopback HTTP)?
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — transport for **13L** sidecar.
-
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A** | **Loopback HTTP** judge service spawned by Electron main | Minimal deps; easy `fetch` from `decision-invalidation-score.ts` | Custom port lifecycle |
@@ -1161,8 +1149,6 @@ When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** huma
 ---
 
 ## How the local judge model works (plain language)
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — invalidation path only; **D1** / **D22** do not use this model.
 
 *Explains **Decision 13L** / **16** scoring. Not legal advice on model licenses — see **Decision 20** and the [Qwen2.5 license matrix](https://openweightlicenses.com/family/qwen) (third-party summary, verify `LICENSE` on HF).*
 
@@ -1249,8 +1235,6 @@ Official family summary: all open Qwen2.5 sizes are dense decoders; **except 3B 
 
 ### Decision 16 — Default local model artefact?
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — tiers for **invalidation** judge (**13L** / **20-A′**); not **D1** or **D22**.
-
 **Status:** **Not approved** as a standalone vote. **Shipped default** is **locked by [approved Decision 20-A′](#approved-decisions)** — **F** bundled **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** Q4_K_M (**`enable_thinking: false`**); **F0** **Qwen2.5-1.5B-Instruct** fallback / low-RAM; **G-lite** **Qwen3.5-2B**; optional **G** (**7B**, **Qwen3-4B** dense); **G2-high** **Qwen4-35B-A3B** workstation; **Qwen2.5-3B** user-download only; **Qwen3 MoE** (e.g. **30B-A3B**) separate optional tier; **D** OpenJev user path; **20-D** / **20-E** remain alternatives.
 
 | Option | Description | Pros | Cons |
@@ -1278,8 +1262,6 @@ Official family summary: all open Qwen2.5 sizes are dense decoders; **except 3B 
 ---
 
 ## Future path: calibrating the local judge
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — **D16** calibration for invalidation judge only.
 
 *Post–gap-closure evolution for **Decision 13L** / **16**. Figures below mix **primary papers** and **secondary guides** — treat ranges as **uncertain** until Battleplan fits on real invalidation labels.*
 
@@ -1368,8 +1350,6 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 ### Decision 17 — Calibrator scope (per-project vs global)?
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — **D16** calibration / invalidation labels.
-
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A (recommended)** | **Global default** calibrator shipped with Battleplan; **per-project override** when `project_config.calibration.label_count ≥ 200` | Works at cold start | Small projects share bias |
@@ -1382,8 +1362,6 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 ### Decision 18 — Opt-in for using ledger labels in training/export?
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — invalidation label export for judge **v2**.
-
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A (recommended)** | **Off by default**; project setting `calibration.allow_label_export` + per-event `export_opt_in` | Privacy-safe | Slower label accumulation |
@@ -1395,8 +1373,6 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 ---
 
 ### Decision 19 — OpenJev weights: bundle vs user download vs commercial license?
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — optional **13L** backend only.
 
 *Not legal advice.*
 
@@ -1411,8 +1387,6 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 ---
 
 ### Decision 20 — Default bundled judge after Qwen2.5-3B license check?
-
-> **POSSIBLY OBSOLETE for gap-closure PR — pending Chris (~6:19 PM ET):** **20-A′** targets **invalidation** judge only; **D13** folded into **9-RC**. Policy approval stands if judge revived.
 
 **Status: APPROVED** — Chris **amended** to **Option A′**, **Dec 31, 2026, ~4:09 PM ET** (**formally re-confirmed** same day). **Supersedes** prior **Option A** (**20-A**, ~4:01 PM ET).
 
@@ -1495,8 +1469,6 @@ Full pass-1 rows remain valid for non-Qwen candidates; **Inkling** still **exclu
 ---
 
 ### Decision 21 — Local model runtime: Docker container-per-model?
-
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** — **[Build phase 4](#build-process-approved)**; tied to local invalidation judge fleet.
 
 **Status:** **Not approved** — architecture requirement from Chris (owner), **Dec 31, 2026, ~4:27 PM ET**.
 
@@ -2261,7 +2233,7 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 | **B** | Code defaults only |
 | **C** | App-wide `app_config.json` only |
 
-**Invalidation judge runtime keys** (not in `scoring_config.json`): **`invalidation_evidence_target_tokens`**, **`invalidation_max_input_tokens`**, **`invalidation_shadow_mode`** — **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** post-**D13** fold; omit from gap-closure config unless judge revived.
+**Invalidation judge runtime keys** (not in `scoring_config.json`): **`invalidation_evidence_target_tokens`**, **`invalidation_max_input_tokens`** (default **100_000**), **`invalidation_shadow_mode`** — may remain in local `project_config.json` until a later decision folds them into repo config.
 
 ---
 
@@ -2282,10 +2254,10 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** / **D11 A′**; **`score`** stub until Phase 2 | **1–5**, **9**–**13**, **22**, **23** — **omit 20** / judge bundle if **D13** fold stands ([obsolete list](#possibly-obsolete--pending-chris-619-pm-et)) |
+| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** / **D11 A′**; **`score`** stub until Phase 2 | **1–5**, **9**–**13**, **20**, **22**, **23** |
 | **2** | Complete shared CLI package: **`score`** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags); publish/pin version for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
 | **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
-| **4** | **D21** Docker local models fleet | **21** — **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET)** if invalidation judge not shipped; Phases **1–3** unchanged |
+| **4** | **D21** Docker local models fleet | **21** |
 
 **Agent execution rules:**
 
@@ -2324,28 +2296,13 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 ---
 
-## Possibly obsolete — pending Chris (~6:19 PM ET) {#possibly-obsolete--pending-chris-619-pm-et}
+## Local judge decoupled from conflict gate (Chris ~6:22 PM ET) {#local-judge-decoupled-from-conflict-gate-chris-622-pm-et}
 
-Chris folded **Decision 13** into **9-RC** (~6:19 PM ET). **Do not delete** the sections below in this plan; they remain for reference. **Gap-closure build** should **not** implement these unless Chris revives the invalidation-judge pipeline.
+**Policy clashes** (task–rule and rule–rule) use **9-RC** only: cloud agent semantic check → **`BATTLEPLAN_RULE_CONFLICT`** → review sub-branch → **Conflicts** tab → human **Approve** / **Reject** before the task proceeds. **No local judge** participates in conflict handling.
 
-| Item | Still depended on by? |
-|------|------------------------|
-| **13L** (local logprob likelihood) | **Nothing** in approved gap closure — **D13** / **9-RC** use cloud semantic stop + human merge. |
-| **13G** (invalidation guardrails) | **Nothing** — auto-apply path removed. |
-| **13R** (revert auto-invalidation) | **Nothing** — no auto-invalidation to revert. |
-| **D14** (project-tier **80%** vs **90%** floors) | **`scoring_config.json`** `agent_invalidation_thresholds` keys only if **D13** returns; **D22** uses separate decision blast-radius table. |
-| **D16** (local model tier options) + **calibration v1/v2** prose | **D20-A′** bundle path only; **not** **D1** (deterministic scorer + **6-T** **E-review** cloud) or **D22** (deterministic + optional **22-D** shadow, default off). |
-| **D17** / **D18** (calibrator scope, label export) | Invalidation telemetry / **v2** Platt fit — **no** consumer if judge path obsolete. |
-| **D19** (OpenJev commercial vs user-download) | Optional invalidation backend (**13L-3**); **no** gap-1/22 dependency. |
-| **D20-A′** (bundled **Qwen3.5-4B** judge) | Was **invalidation-only**; **ORI-1** gate; **not** impact analysis (**1-A**) or decision blast-radius (**22-A**). |
-| **[Judge call telemetry](#approved-requirement--judge-call-telemetry-calibration-v1)** | **`agent_invalidation_audit[]`** — only if local invalidation judge runs. |
-| **Invalidation shadow mode** (`invalidation_shadow_mode`, rollout tables) | **Distinct** from **22-D** decision blast-radius shadow. **Nothing** without **D13** auto-apply. |
-| **ORI-1** (invalidation benchmark) | Ship gate for **20-A′** bundle; **skip** if gap PR omits judge. |
-| **D21** + **[Build phase 4](#build-process-approved)** (Docker model fleet) | Target runtime for **local judge fleet**; **not** required for Phases **1–3** gap closure. |
-| **Decision 15** (MCP vs HTTP judge transport) | **13L** sidecar only. |
-| **`decision-invalidation-*.ts`**, **`tools/decision-judge/`** | Listed in Gap 3 files table — **do not ship** unless revived. |
-| **`agent_invalidation_thresholds`** in **8-A′′′** `scoring_config.json` | Documented example keys; safe to omit from v1 repo config if **D13** stays folded. |
-| **[How the local judge works](#how-the-local-judge-model-works-plain-language)** | Explains invalidation path only. |
+**Unchanged in this plan:** **D20-A′**, judge call telemetry, invalidation shadow mode, **ORI-1**, **13L** / **13G** / **13R**, **D14** / **D16** / **D19**, and **D21** Docker fleet — prior **approved** vs **pending** status stands.
+
+**Open for Chris:** exact role of the local invalidation judge in the **gap-closure PR** (vs follow-up work), and whether judge bundle / **13L** plumbing lands in **[Build process](#build-process-approved) Phase 1**, a split across phases, or **Phase 4** (**D21**) only.
 
 ---
 
@@ -2363,8 +2320,6 @@ Chris folded **Decision 13** into **9-RC** (~6:19 PM ET). **Do not delete** the 
 
 ### ORI-1 — Battleplan-native judge benchmark (remaining work)
 
-> **POSSIBLY OBSOLETE — pending Chris (~6:19 PM ET):** Required only to ship **20-A′** invalidation bundle. **D13** folded into **9-RC** — gap closure may proceed without **ORI-1**. See [possibly obsolete](#possibly-obsolete--pending-chris-619-pm-et).
-
 **Desk research completed** **Dec 31, 2026** → [Open research: benchmark comparison](#open-research-benchmark-comparison-invalidation-judge-candidates) under **Decision 20**.
 
 **Gate before shipping the approved default (`Qwen3.5-4B` bundle)** for **invalidation** (not blast radius): On Battleplan’s **pinned** **llama.cpp** / **node-llama-cpp** build, confirm **`Qwen/Qwen3.5-4B`** with **`enable_thinking: false`** and the **Battleplan yes/no chat template** on **evidence cards** yields **well-formed single-token `Yes` / `No`** with **sensible logprob mass** (runtime logprobs are assumed — **Chris**). Run labelled **invalidation** fixtures for **`Qwen2.5-1.5B`**, **`Qwen3.5-2B`**, **`Qwen3.5-4B`** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM** at card sizes **~2k, 8k, 32k, 100k** input tokens (*accuracy/latency targets **to-be-measured***). **Pass** → ship **20-A′** bundle + begin **per-scope-tier** shadow→promote. **Fail** → **fallback bundle `Qwen2.5-1.5B`** (**F0**) until remediated.
@@ -2375,10 +2330,14 @@ Chris folded **Decision 13** into **9-RC** (~6:19 PM ET). **Do not delete** the 
 
 - Should target-repo `AGENTS.md` document **6-T** impact-analysis sub-branch + review-tag workflow (**approved Decision 1 amended**)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
-- ~~**Decision 13-E** auto-apply label~~ — **obsolete** post-**D13** fold (~6:19 PM ET).
-- **Decision 14 / 13L / 15 / 16–18 / 19 / 21 / ORI-1 / shadow invalidation** — **possibly obsolete** ([list](#possibly-obsolete--pending-chris-619-pm-et)) unless judge pipeline revived.
-- **Decision 16/20:** **20-A′** approved for invalidation judge; **may not ship** in gap-closure PR if **D13** fold stands.
+- Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
+- **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
+- **Decision 13L:** confirm **hybrid local-default** vs **20-D** Ollama-only (**20-A′** approved for bundle).
+- **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
+- **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
+- **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
 - **Decision 24:** approve **24-B** UI harness + **24-P-B** heuristics-first perf (**NFR-1**).
+- **Local judge in gap-closure PR / build phase placement** — Chris (**~6:22 PM ET**); see [decoupling note](#local-judge-decoupled-from-conflict-gate-chris-622-pm-et).
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
@@ -2387,4 +2346,4 @@ Chris folded **Decision 13** into **9-RC** (~6:19 PM ET). **Do not delete** the 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process**, **9-RC** + **D13** folded (~6:19 PM ET), **9 F′**–**D12**, **22-A** (**22-D** off by default), **23-B**; **20-A′** / judge telemetry / **ORI-1** / Phase **4** **possibly obsolete** pending Chris; **NFR-1** + **24**/**24-P-B** not approved; **`BUILD-CHECKLIST.md` not generated until decisions settled**.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A** (impact analysis, ~5:41 PM ET), **7-A** (+ optional **C**, ~5:41 PM ET), **8-A′′′** (~5:53 PM ET), **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **build process** (~5:36 PM ET), **9-RC** + **D13** folded (~6:19 PM ET; local judge decoupled ~6:22 PM ET), **9 F′**–**D12**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; **`BUILD-CHECKLIST.md` not generated until decisions settled**; remainder awaiting approval to build.*
