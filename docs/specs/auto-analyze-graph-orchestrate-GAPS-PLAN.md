@@ -205,7 +205,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 2. **Engine API** (`local-engine.ts` + `battleplan-api.service.ts`):
    - `upsertDecisionEntry(projectId, entry)` — human edit creates **supersede** chain (`upsertDecisionEntry` with new `decision_id`, old → `superseded`).
    - `revokeDecisionEntry(projectId, decisionId, meta)` — sets `revoked`, records `invalidated_at`, `invalidated_by`, `invalidation_reason`
-   - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch)
+   - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch / version stamp)
    - `invalidateDecisionLedgerBulk(projectId, scope, reason)` — **Decision 9**: bump scoped epoch and/or flip matching `active` rows; append document `invalidation_events[]`
    - `recordDecisionConflictsFromAssistant(taskId, content)` — on assistant persist (same hook as `captureAssistantDecisionBlocks`); merge into queue, dedupe by `decision_id` + `proposed_option`
    - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
@@ -216,7 +216,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Banner when `decisionConflictsPending.length > 0` (project toolbar or Analyze tab)
 
 4. **UI** (`app.component.html` / `.ts`):
-   - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **Decision 2**). Row shows status, epoch at creation, supersede chain, invalidation reason when not active.
+   - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **Decision 2**; optional **`effective_from_version`** / **`effective_until_version`** — **Decision 9**). Row shows status, epoch, version window, badge **Upcoming** | **Binding** | **Expired** | **Superseded** | **Revoked**, supersede chain, invalidation reason.
    - **Conflicts** sub-panel: list pending conflicts, link to ledger entry, actions above (**Decision 3**).
    - **Analyze tab → Decisions:** primary ledger surface; add **“World changed — invalidate binding decisions”** (danger-styled): scope = **project** | **current graph** | **subtree from selected task**; required reason text; confirm dialog listing approximate count. Optional filter: by **tag**.
    - Show `last_dispatch_decision_ids` on selected task (from `ProjectTask`) in task Details or Analyze; warn when any id is no longer binding at next dispatch.
@@ -227,9 +227,10 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 | File | Change |
 |------|--------|
-| `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, scopeEpochs)`** for dispatch |
-| `src/app/core/decision-ledger-document.ts` | `format_version` **2**: `ledger_epoch`, scoped epochs, `invalidation_events[]`, entry `ledger_epoch_at_creation` |
-| `src/app/core/decision-propagate.ts` | Inject block from **binding** entries only; optional stale appendix (**Decision 10**) |
+| `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (epoch + semver + status) |
+| `src/app/core/decision-semver.ts` | **New** — coerce + compare (npm **semver** rules); `satisfiesBindingVersion(entry, taskVersion)` |
+| `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
+| `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**) |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem`, project field |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict capture on assistant ingest |
 | `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields |
@@ -387,7 +388,7 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 | **B (recommended)** | Fenced `decision` blocks → **active**; grilling-only → **`pending_confirm`** until human accepts in ledger UI | Aligns with spec “lower trust”; uses Gap 3 UI | Slightly more UX |
 | **C** | All extractions → `pending_confirm` | Safest | Humans must confirm everything; slows adoption |
 
-**Recommendation:** **B**. After **Decision 9** bulk invalidation, entries stuck in `pending_confirm` from DONE fallback should be **cleared or marked stale** (recommended: auto-dismiss pending_confirm tied to invalidated epochs / scoped reset).
+**Recommendation:** **B**. After **Decision 9** bulk invalidation, entries stuck in `pending_confirm` from DONE fallback should be **cleared or marked stale** (recommended: auto-dismiss pending_confirm tied to invalidated epochs / version generation).
 
 ---
 
@@ -403,47 +404,111 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ---
 
-### Decision 9 — Temporal ledger: per-entry lifecycle + bulk “world has changed”
+### Decision 9 — Temporal ledger: per-entry lifecycle + bulk “world has changed” (+ semver binding)
 
-**Problem:** Decisions are **time-varying policy**. Chris must (1) **supersede** or **revoke** individual entries with full history (`who`/`when`/`why`), and (2) **invalidate all binding decisions** he cannot enumerate (project-wide or graph-scoped) so downstream agents stop treating old answers as settled.
+**Problem:** Decisions are **time-varying policy**. Chris must (1) **supersede** or **revoke** individual entries with full history (`who`/`when`/`why`), and (2) **invalidate all binding decisions** he cannot enumerate (project-wide or graph-scoped) so downstream agents stop treating old answers as settled. Separately, Chris wants **version-scheduled** policy: record now *“do X starting at **1.5**”* without that answer binding on **1.4** hotfix work.
 
-**Binding rule (all options):** Only **`active`** entries that pass scope match **and** pass the option’s validity gate are included in **`Decisions already made — do not re-ask`**. Everything else remains in `decision_ledger.json` for audit but is not binding.
+**Binding rule (all sub-options):** Only **`active`** entries that pass **scope match**, **epoch/generation gate** (where used), and **semver window** (where used) are **binding** and go in **`Decisions already made — do not re-ask`**. Non-binding rows stay in git for audit.
+
+#### Part 1 — Bulk invalidation & per-entry lifecycle (unchanged choices)
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A** | **Ledger epoch / generation counter** — document holds `ledger_epoch` (and optional per-`graph_id` epoch map). Each new entry stores `ledger_epoch_at_creation`. **Bulk invalidation** = increment epoch for chosen scope; binding iff `status === 'active'` **and** `ledger_epoch_at_creation === current_epoch_for_scope`. Individual **supersede** / **revoke** unchanged | O(1) bulk reset without scanning; catches entries Chris forgot; git-friendly event log (`invalidation_events[]` with reason, scope, `from_epoch`→`to_epoch`) | Mental model: epoch vs per-row status; must set epoch on every create |
-| **B** | **Bulk status flip** — `invalidateAllActive(scope)` sets every matching `active` → `expired` (new status) with shared `invalidation_id` + reason; no epoch | Explicit per-row state in JSON; easy to read in UI | Must scan all entries; race if new `active` rows land mid-operation unless locked |
-| **C** | **TTL only** — optional `expires_at` per entry; binding until wall clock | Automatic decay for time-boxed choices | Does **not** solve “world changed now”; poor for non-time decisions |
-| **D** | **Scoped tag/graph/subtree invalidation only** — no project-wide nuclear control; flip or epoch bump only within filter | Fine-grained | Fails requirement (2): cannot invalidate **all** including unknown enumerations without project-wide mechanism |
-| **E** | **Re-confirmation queue** — bulk move `active` → `pending_reconfirm`; dispatch **omits** them until Chris re-accepts in UI | Safe; forces explicit re-approval | Slow; agents may re-ask everything; heavy UX after large resets |
-| **F (recommended)** | **Hybrid A + B (+ optional C later):** **Scoped epoch bump** as primary bulk action (project / graph / subtree / tag filter); **per-entry** supersede, revoke, or `expired` with audit fields; new entries always stamped with current scope epoch. Optional per-entry `expires_at` deferred post-v1 | Meets both requirements; bulk is cheap; individual reversals stay precise; aligns with existing `superseded`/`revoked` | Slightly richer schema; implement `isBindingDecision()` central filter |
+| **A** | **Ledger epoch** — `ledger_epoch` (+ optional per-`graph_id` map); entries stamped `ledger_epoch_at_creation`; bulk = bump epoch | O(1) bulk reset; catches forgotten rows | Epoch mental model |
+| **B** | **Bulk status flip** — matching `active` → `expired` | Readable JSON | Full scan; races |
+| **C** | **TTL** (`expires_at`) only | Auto time decay | No “world changed now” |
+| **D** | **Scoped-only** invalidation | Fine-grained | No project-wide catch-all |
+| **E** | **Re-confirmation queue** after bulk | Safest UX | Slow |
+| **F (recommended base)** | **Hybrid A + B:** scoped **epoch bump** primary; per-entry supersede / revoke / `expired`; optional TTL later | Meets bulk + individual reversal | `isBindingDecision()` required |
 
-**Recommendation:** **F** — implement **Option A epochs** as the bulk “invalidate everything binding in this scope” lever; use **Option B**-style row updates only for **enumerated** bulk (optional optimization when entry count is small); do **not** rely on TTL alone for v1.
+**Part 1 recommendation:** **F** (epochs for bulk reset).
 
-#### Cross-cutting behavior (under **F**)
+#### Part 2 — How semver integrates with **F**
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **SV-a** | **Epoch ↔ release version** — each bulk bump sets document `binding_version_line` (e.g. `1.5.0`) from Chris’s release action; epoch and version move together; entries store `binding_version_at_creation` | One knob (“ship 1.5” invalidates old generation *and* documents version); aligns with release workflow | Couples invalidation to semver bumps Chris may not want every time; patch-only hotfix may not want epoch bump |
+| **SV-b** | **Parallel fields** — keep **F** epochs; each entry optional `effective_from_version`, `effective_until_version` (and/or `expires_at` wall clock); binding = epoch-valid **and** `effective_from <= task_version < effective_until` | “Wait till 1.5” without forcing a bulk reset; hotfix line stays on old epoch decisions | Two dimensions to reason about; UI must show both |
+| **SV-c** | **Semver only** — drop epoch; bulk invalidation = bump `binding_generation_version` or flip rows; binding purely version ranges | Single user-facing concept (version) | Hard O(1) “invalidate everything” without version bump semantics; ambiguous when repo is between tags |
+| **SV-d (recommended)** | **Epoch for bulk reset + semver as activation gate** — **F** unchanged for “world has changed”; optional per-entry **`effective_from_version`** / **`effective_until_version`**; no entry version fields ⇒ effective immediately once epoch-valid | Bulk reset independent of release train; forward-scheduled decisions without invalidating 1.4 work | Implement semver compare + version context (**Decision 11**) |
+
+**Part 2 recommendation:** **SV-d** — epochs answer *“policy generation”*; semver answers *“when this row starts/stops within a generation”*.
+
+#### Semver comparison (all SV options)
+
+Use the same rules as the **`semver` npm package** (Battleplan already depends on semver for desktop updates):
+
+- Coerce `1.5` → `1.5.0` for compare; store Chris input as normalized string in ledger.
+- **Prerelease** (`1.5.0-beta.1`) is **less than** `1.5.0`; a decision `effective_from: 1.5.0` does **not** bind on `1.5.0-beta.2` unless Chris sets `effective_from` to that prerelease explicitly.
+- Invalid or empty version on an entry ⇒ treat as **immediate** (no semver gate) but log validation warning in UI.
+- Range not in v1: only `effective_from` + optional `effective_until` (half-open: binding iff `from <= v` and (`until` unset or `v < until`)).
+
+#### Agents on **1.5** mainline vs **1.4** hotfix
+
+Dispatch uses **per-task effective version** `task_version` (**Decision 11**), not only project headline:
+
+- **1.4 hotfix task** (`task.brief.target_version` or branch metadata = `1.4.2`): binding = epoch-valid **and** semver window satisfied for `1.4.2`. Entry *“enable new auth module at **1.5**”* (`effective_from: 1.5.0`) is **not binding** — agents may still touch auth on 1.4.
+- **1.5 feature task** (`task_version` = `1.5.0-dev` or `1.5.0`): once `task_version >= 1.5.0` (per semver rules), the scheduled decision becomes binding without another grill.
+- **Bulk epoch reset** on project invalidates **all** prior-generation rows for binding regardless of semver — Chris uses when assumptions change, not when scheduling future work.
+
+**Upcoming / not-yet-effective** rows: **not** in the do-not-re-ask block; optional separate prompt section — **Decision 12**. **Invalidated / expired** rows: **Decision 10**.
+
+#### Cross-cutting behavior (under **F + SV-d**)
 
 | Concern | Behavior |
 |---------|----------|
-| **Dispatch block** | `decision-propagate` / `decisionsForTask` return **binding** entries only. Text: *“Decisions already made — do not re-ask”* lists question + **chosen_option** + `decision_id`. After invalidation, dropped decisions **disappear** from this block; agents may ask again. |
-| **Stale context for agents** | See **Decision 10** — default **omit** stale decisions from the prompt (cleanest re-ask). |
-| **`decision_conflict`** | Conflicts reference `decision_id`. If entry non-binding, **dismiss** pending conflict. Resolution paths still use **supersede** (**Decision 3**). New conflicts after bulk reset compare against **current** binding set only. |
-| **`decision_ledger.json` (v2)** | Bump `format_version` to **2**. Document: `ledger_epoch` (number), `graph_epochs?: Record<graph_id, number>`, `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, tag_filter? }`. Entry additions: `ledger_epoch_at_creation`, `invalidated_at?`, `invalidated_by?`, `invalidation_reason?`, optional `expires_at?`. Status enum: add **`expired`** (bulk or TTL) distinct from **`revoked`** (human) and **`superseded`** (replaced by newer id). Migrate v1 → v2 by setting `ledger_epoch = 1` and `ledger_epoch_at_creation = 1` on all existing rows. |
-| **UI** | **Analyze tab → Decisions** (primary): row actions + history; **World changed** bulk action (**Decision 9 F**). Ledger remains git-synced via existing mirror path. |
-| **DONE fallback** | New extracts after bulk reset get current epoch and are binding unless **Decision 2** `pending_confirm` applies. |
+| **Dispatch — binding** | `decisionsForTask` → filter `isBindingDecision(entry, { epochs, task_version })`. Block: *“Decisions already made — do not re-ask”*. |
+| **Dispatch — upcoming** | **Decision 12** — optional second block for epoch-valid `active` entries whose `effective_from_version` &gt; `task_version`. |
+| **Dispatch — invalidated** | **Decision 10** — omit expired/revoked/superseded/wrong-epoch from binding; do not treat as soft constraints by default. |
+| **`decision_conflict`** | Binding-only conflicts; dismiss if entry fails epoch or semver gate (**Decision 3**). |
+| **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `graph_epochs?`, `binding_version_line?` (informational last release line at bulk reset), `decision_policy_generation?` (optional mirror of epoch for UI), `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, binding_version_line?, tag_filter? }`. Entry: `ledger_epoch_at_creation`, `effective_from_version?`, `effective_until_version?`, invalidation audit fields, optional `expires_at?`. Status: `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: epoch `1`, no version fields. |
+| **UI** | Analyze → Decisions: badges **Upcoming** / **Binding** / **Expired**; edit version window on create/supersede; **World changed** still bumps epoch (**F**), optional display of `binding_version_line` on event. |
+| **DONE fallback** | New rows stamped current epoch; semver only if agent/human supplied in fenced `decision` JSON extension field `effective_from_version`. |
+
+**Commit plan:** No extra commit — semver gate + `decision-semver.ts` fold into existing Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; version fields on ledger editor UI fold into the UI commit.
 
 ---
 
-### Decision 10 — Show invalidated decisions in dispatch as non-binding context?
+### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-Applies after **Decision 9** invalidation.
+Applies to rows failed by **epoch bulk reset**, **`expired`/`revoked`/`superseded`**, or **`effective_until_version`** passed — **not** to **upcoming** rows (**Decision 12**).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | **Omit** invalidated entries entirely from Execute / feedback prompts | Agents naturally re-ask; no contradictory instructions | Loses nuance unless agent reads git history |
-| **B** | Second block: *“Historical decisions (not binding — may re-ask)”* with question + old option + `decision_id` + invalidation reason | Continuity for long threads | Agents may still treat as soft constraints |
-| **C** | Include only invalidations since last dispatch on this task (`last_dispatch_decision_ids` diff) as **B** | Targeted steer | More engine bookkeeping |
+| **A (recommended)** | **Omit** invalidated entries entirely from Execute / feedback prompts | Agents re-ask cleanly; no contradiction with new policy | Loses explicit “we reversed X” |
+| **B** | Block *“Historical decisions (not binding — may re-ask)”* + reason / invalidation | Thread continuity | Agents may honor stale text anyway |
+| **C** | **B** only for ids in `last_dispatch_decision_ids` that are no longer binding | Targeted | Extra bookkeeping |
 
-**Recommendation:** **A** for v1; **C** optional if Chris wants explicit “we reversed X” without listing entire history.
+**Recommendation:** **A** for v1; **C** optional alongside **Decision 12 B** if Chris wants steering without full history.
+
+---
+
+### Decision 11 — Where does **`task_version`** / project “current version” come from?
+
+Used by **SV-d** binding and upcoming filters.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Layered:** (1) **`project.decision_binding_version`** — Chris-set string in Battleplan project config (default `0.0.0`); bumped manually or by post-release semver agent hook (**AGENT_BRANCH_AND_PRS**). (2) Optional **`task.brief.target_release_version`** overrides for a subtree (hotfix vs 1.5). (3) **Read-only hint** from repo `package.json` `version` on Source at sync — never auto-overwrites (1) without Chris confirm | Hotfix vs mainline explicit; matches “Chris says wait till 1.5” | Requires setting target on hotfix tasks |
+| **B** | Always **`package.json`** at HEAD of Source branch | Automatic | Wrong for parallel hotfix agents; file may not match shipping intent |
+| **C** | Latest **git tag** on Source | Matches releases | Ambiguous between tags; prerelease tags need policy |
+| **D** | Graph-level default only (`task_graphs.json` metadata) | Per-orchestration line | Easy to miss per-task hotfix |
+
+**Recommendation:** **A** — dispatch calls `resolveTaskBindingVersion(task, project, packageJsonHint?)`.
+
+---
+
+### Decision 12 — **Upcoming** (not-yet-effective) version-gated decisions in dispatch?
+
+Applies when `status === 'active'`, epoch-valid, and `effective_from_version` &gt; `task_version`.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts on 1.4 | Agents may redo work that will be forbidden at 1.5 |
+| **B (recommended)** | Separate block *“Upcoming decisions (not binding until vX — do not implement yet)”* listing question + chosen_option + `decision_id` | Agents can park work / avoid wrong paths on 1.4 while preparing 1.5 | Must phrase “do not implement” clearly |
+| **C** | Include upcoming only when `task_version` is within one **minor** of `effective_from` (e.g. 1.4.x sees 1.5.0 scheduled) | Less noise far from release | Magic policy |
+
+**Recommendation:** **B** — symmetric to **Decision 10** (invalidated omitted by default; upcoming explicitly non-binding but visible). Ledger UI always shows **Upcoming** badge with target version.
 
 ---
 
