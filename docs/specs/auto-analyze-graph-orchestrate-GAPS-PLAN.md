@@ -15,7 +15,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |-----|---------------|---------------|
 | **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** decides when to **request** an LLM rating; `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
 | **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe |
-| **3. Ledger UI + conflicts** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced | Edit / revoke / supersede; queue `decision_conflict` for human resolution |
+| **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
 ---
@@ -190,6 +190,8 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 ## Gap 3 — Ledger UI: edit / revoke / supersede + `decision_conflict` queue
 
+**Temporal model:** Ledger decisions are **not permanent law**. Chris may later reverse or supersede any entry (e.g. earlier “do not touch the auth module”, later “auth module is in scope”). Per-entry lifecycle and **bulk “world has changed”** invalidation are specified in **Decision 9** (cross-links **Decision 2** for `pending_confirm` after low-trust extract, **Decision 3** for conflict resolution when active decisions change).
+
 ### Approach
 
 1. **Persistence for conflicts** — extend `Project` (local `project_config.json`):
@@ -202,10 +204,11 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 2. **Engine API** (`local-engine.ts` + `battleplan-api.service.ts`):
    - `upsertDecisionEntry(projectId, entry)` — human edit creates **supersede** chain (`upsertDecisionEntry` with new `decision_id`, old → `superseded`).
-   - `revokeDecisionEntry(projectId, decisionId)`
-   - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper
+   - `revokeDecisionEntry(projectId, decisionId, meta)` — sets `revoked`, records `invalidated_at`, `invalidated_by`, `invalidation_reason`
+   - `supersedeDecisionEntry(projectId, decisionId, patch)` — explicit wrapper (old → `superseded`, new → `active` at current epoch)
+   - `invalidateDecisionLedgerBulk(projectId, scope, reason)` — **Decision 9**: bump scoped epoch and/or flip matching `active` rows; append document `invalidation_events[]`
    - `recordDecisionConflictsFromAssistant(taskId, content)` — on assistant persist (same hook as `captureAssistantDecisionBlocks`); merge into queue, dedupe by `decision_id` + `proposed_option`
-   - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text)
+   - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
 
 3. **Store** (`battleplan-store.service.ts`):
    - Signals: `decisionConflictsPending`, `decisionLedgerEntries` (existing)
@@ -213,9 +216,10 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Banner when `decisionConflictsPending.length > 0` (project toolbar or Analyze tab)
 
 4. **UI** (`app.component.html` / `.ts`):
-   - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **recommended B** in decisions below).
-   - **Conflicts** sub-panel: list pending conflicts, link to ledger entry, actions above.
-   - Show `last_dispatch_decision_ids` on selected task (from `ProjectTask`) in task Details or Analyze.
+   - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **Decision 2**). Row shows status, epoch at creation, supersede chain, invalidation reason when not active.
+   - **Conflicts** sub-panel: list pending conflicts, link to ledger entry, actions above (**Decision 3**).
+   - **Analyze tab → Decisions:** primary ledger surface; add **“World changed — invalidate binding decisions”** (danger-styled): scope = **project** | **current graph** | **subtree from selected task**; required reason text; confirm dialog listing approximate count. Optional filter: by **tag**.
+   - Show `last_dispatch_decision_ids` on selected task (from `ProjectTask`) in task Details or Analyze; warn when any id is no longer binding at next dispatch.
 
 5. **Styles** — reuse `orchestration-blockers-modal` / list patterns in `styles.scss`.
 
@@ -223,9 +227,12 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 | File | Change |
 |------|--------|
-| `src/app/core/decision-ledger.ts` | Helpers for supersede/revoke payloads (may already exist; extend) |
+| `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, scopeEpochs)`** for dispatch |
+| `src/app/core/decision-ledger-document.ts` | `format_version` **2**: `ledger_epoch`, scoped epochs, `invalidation_events[]`, entry `ledger_epoch_at_creation` |
+| `src/app/core/decision-propagate.ts` | Inject block from **binding** entries only; optional stale appendix (**Decision 10**) |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem`, project field |
-| `src/app/data/local-engine.ts` | CRUD + conflict capture on assistant ingest |
+| `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict capture on assistant ingest |
+| `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields |
 | `src/app/api/battleplan-api.service.ts` | Public methods |
 | `src/app/state/battleplan-store.service.ts` | Signals + actions |
 | `src/app/app.component.html` / `.ts` | Ledger editor + conflict modals |
@@ -235,13 +242,16 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 ### Commit breakdown (Gap 3)
 
 1. `feat(decision-ledger): persist decision_conflict queue and engine CRUD`
-2. `feat(decision-ledger): ledger edit/revoke/supersede and conflict resolution UI`
+2. `feat(decision-ledger): temporal epoch, bulk invalidation, and binding filter at dispatch` (**Decision 9**)
+3. `feat(decision-ledger): ledger edit/revoke/supersede, bulk reset UI, and conflict resolution` (Analyze tab)
 
 ### Tests
 
 - Unit: `resolveDecisionConflict` logic (supersede chain) in `decision-ledger.test.ts` or new `decision-conflict.test.ts`.
+- Unit: bulk invalidation — pre-epoch entries not in `decisionsForTask` binding set; post-supersede new entry is binding.
+- Unit: dispatch prompt omits invalidated ids; `last_dispatch_decision_ids` mismatch handling.
 - Store: optional shallow test via engine public API.
-- Manual: agent emits `decision_conflict` → banner → resolve → ledger updates.
+- Manual: agent emits `decision_conflict` → banner → resolve → ledger updates; bulk reset → next Execute lacks old “do not touch” line.
 
 ### Risks
 
@@ -253,7 +263,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 ### Rough size
 
-**Large** — ~6–8 files, ~400–600 LOC UI + engine + types (biggest gap).
+**Large** — ~9–11 files, ~550–800 LOC UI + engine + types (biggest gap; +1 commit for temporal invalidation).
 
 ---
 
@@ -325,12 +335,13 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 2 | Blast-radius signal table + LLM trigger gate (config) | 1 |
 | 3–4 | LLM ratings parse + targeted request + two-phase orchestration apply | 1 |
 | 5–6 | DONE extract + funnel | 2 |
-| 7–8 | Conflict queue + ledger CRUD | 3 |
-| 9–10 | Ledger + conflict UI | 3 |
+| 7 | Conflict queue + ledger CRUD | 3 |
+| 8 | Temporal epoch, bulk invalidation, binding filter at dispatch | 3 |
+| 9–10 | Ledger + bulk-reset + conflict UI (Analyze tab) | 3 |
 | 11–12 | Orchestration gap-audit integration test (includes gated LLM round-trip fixture) | 4 |
-| 13 | `docs: update REPORT.md` + spec implementation notes | — |
+| 13–14 | `docs: update REPORT.md` + storage notes | — |
 
-**Total:** ~12–13 commits on top of `887d990` (report). Alternative: **4 commits** (one per gap) if Chris prefers fewer, larger reviews.
+**Total:** ~13–14 commits on top of `887d990` (report). Alternative: **4 commits** (one per gap) if Chris prefers fewer, larger reviews.
 
 ---
 
@@ -376,7 +387,7 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 | **B (recommended)** | Fenced `decision` blocks → **active**; grilling-only → **`pending_confirm`** until human accepts in ledger UI | Aligns with spec “lower trust”; uses Gap 3 UI | Slightly more UX |
 | **C** | All extractions → `pending_confirm` | Safest | Humans must confirm everything; slows adoption |
 
-**Recommendation:** **B**.
+**Recommendation:** **B**. After **Decision 9** bulk invalidation, entries stuck in `pending_confirm` from DONE fallback should be **cleared or marked stale** (recommended: auto-dismiss pending_confirm tied to invalidated epochs / scoped reset).
 
 ---
 
@@ -388,7 +399,51 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 | **B** | Conflicts only informational; human must open ledger and edit manually | Minimal logic | Easy to ignore conflicts |
 | **C** | Auto-accept proposed_option after N days | Hands-off | Violates human-in-the-loop spirit |
 
-**Recommendation:** **A** — resolve actions call same `supersedeDecisionEntry` as manual edit.
+**Recommendation:** **A** — resolve actions call same `supersedeDecisionEntry` as manual edit. When Chris **revokes** or **bulk-invalidates** the ledger entry referenced by a pending conflict, **auto-dismiss** the conflict (no silent accept of proposed option). If an agent emits `decision_conflict` against an entry that is already `superseded`/`revoked`/`expired`, ingest treats it as **informational** or drops with trace — do not resurrect binding status without a new active entry (**Decision 9**).
+
+---
+
+### Decision 9 — Temporal ledger: per-entry lifecycle + bulk “world has changed”
+
+**Problem:** Decisions are **time-varying policy**. Chris must (1) **supersede** or **revoke** individual entries with full history (`who`/`when`/`why`), and (2) **invalidate all binding decisions** he cannot enumerate (project-wide or graph-scoped) so downstream agents stop treating old answers as settled.
+
+**Binding rule (all options):** Only **`active`** entries that pass scope match **and** pass the option’s validity gate are included in **`Decisions already made — do not re-ask`**. Everything else remains in `decision_ledger.json` for audit but is not binding.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A** | **Ledger epoch / generation counter** — document holds `ledger_epoch` (and optional per-`graph_id` epoch map). Each new entry stores `ledger_epoch_at_creation`. **Bulk invalidation** = increment epoch for chosen scope; binding iff `status === 'active'` **and** `ledger_epoch_at_creation === current_epoch_for_scope`. Individual **supersede** / **revoke** unchanged | O(1) bulk reset without scanning; catches entries Chris forgot; git-friendly event log (`invalidation_events[]` with reason, scope, `from_epoch`→`to_epoch`) | Mental model: epoch vs per-row status; must set epoch on every create |
+| **B** | **Bulk status flip** — `invalidateAllActive(scope)` sets every matching `active` → `expired` (new status) with shared `invalidation_id` + reason; no epoch | Explicit per-row state in JSON; easy to read in UI | Must scan all entries; race if new `active` rows land mid-operation unless locked |
+| **C** | **TTL only** — optional `expires_at` per entry; binding until wall clock | Automatic decay for time-boxed choices | Does **not** solve “world changed now”; poor for non-time decisions |
+| **D** | **Scoped tag/graph/subtree invalidation only** — no project-wide nuclear control; flip or epoch bump only within filter | Fine-grained | Fails requirement (2): cannot invalidate **all** including unknown enumerations without project-wide mechanism |
+| **E** | **Re-confirmation queue** — bulk move `active` → `pending_reconfirm`; dispatch **omits** them until Chris re-accepts in UI | Safe; forces explicit re-approval | Slow; agents may re-ask everything; heavy UX after large resets |
+| **F (recommended)** | **Hybrid A + B (+ optional C later):** **Scoped epoch bump** as primary bulk action (project / graph / subtree / tag filter); **per-entry** supersede, revoke, or `expired` with audit fields; new entries always stamped with current scope epoch. Optional per-entry `expires_at` deferred post-v1 | Meets both requirements; bulk is cheap; individual reversals stay precise; aligns with existing `superseded`/`revoked` | Slightly richer schema; implement `isBindingDecision()` central filter |
+
+**Recommendation:** **F** — implement **Option A epochs** as the bulk “invalidate everything binding in this scope” lever; use **Option B**-style row updates only for **enumerated** bulk (optional optimization when entry count is small); do **not** rely on TTL alone for v1.
+
+#### Cross-cutting behavior (under **F**)
+
+| Concern | Behavior |
+|---------|----------|
+| **Dispatch block** | `decision-propagate` / `decisionsForTask` return **binding** entries only. Text: *“Decisions already made — do not re-ask”* lists question + **chosen_option** + `decision_id`. After invalidation, dropped decisions **disappear** from this block; agents may ask again. |
+| **Stale context for agents** | See **Decision 10** — default **omit** stale decisions from the prompt (cleanest re-ask). |
+| **`decision_conflict`** | Conflicts reference `decision_id`. If entry non-binding, **dismiss** pending conflict. Resolution paths still use **supersede** (**Decision 3**). New conflicts after bulk reset compare against **current** binding set only. |
+| **`decision_ledger.json` (v2)** | Bump `format_version` to **2**. Document: `ledger_epoch` (number), `graph_epochs?: Record<graph_id, number>`, `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, tag_filter? }`. Entry additions: `ledger_epoch_at_creation`, `invalidated_at?`, `invalidated_by?`, `invalidation_reason?`, optional `expires_at?`. Status enum: add **`expired`** (bulk or TTL) distinct from **`revoked`** (human) and **`superseded`** (replaced by newer id). Migrate v1 → v2 by setting `ledger_epoch = 1` and `ledger_epoch_at_creation = 1` on all existing rows. |
+| **UI** | **Analyze tab → Decisions** (primary): row actions + history; **World changed** bulk action (**Decision 9 F**). Ledger remains git-synced via existing mirror path. |
+| **DONE fallback** | New extracts after bulk reset get current epoch and are binding unless **Decision 2** `pending_confirm` applies. |
+
+---
+
+### Decision 10 — Show invalidated decisions in dispatch as non-binding context?
+
+Applies after **Decision 9** invalidation.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Omit** invalidated entries entirely from Execute / feedback prompts | Agents naturally re-ask; no contradictory instructions | Loses nuance unless agent reads git history |
+| **B** | Second block: *“Historical decisions (not binding — may re-ask)”* with question + old option + `decision_id` + invalidation reason | Continuity for long threads | Agents may still treat as soft constraints |
+| **C** | Include only invalidations since last dispatch on this task (`last_dispatch_decision_ids` diff) as **B** | Targeted steer | More engine bookkeeping |
+
+**Recommendation:** **A** for v1; **C** optional if Chris wants explicit “we reversed X” without listing entire history.
 
 ---
 
@@ -420,11 +475,37 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | ~12–13 small commits per table above | Reviewable diffs | More SHAs |
+| **A (recommended)** | ~13–14 small commits per table above | Reviewable diffs | More SHAs |
 | **B** | 4 commits (one per gap) | Faster review batches | Larger diffs |
 | **C** | 1 squash commit | Single changelog entry | Hard to review |
 
 **Recommendation:** **A** (consistent with original 12-commit spec spirit).
+
+---
+
+### Decision 7 — Required LLM rating missing after follow-up?
+
+Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but the host reply has no matching `blast-radius-llm-ratings` row.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Do not auto-apply** affected brief ops; add ops to **structural / approval** queue with reason `llm_rating_required`; deterministic tier still shown | Safe; matches mandatory intent | More human clicks when host fails |
+| **B** | Fall back to **deterministic tier only** for that field | Keeps automation moving | Ignores mandatory_llm; may auto-apply risky edits |
+| **C** | **Retry once** with steer, then A if still missing | Recovers transient omissions | Up to two extra host turns; fuse required |
+
+**Recommendation:** **A**, with **optional C** (single retry) if audits often omit the fence in practice.
+
+---
+
+### Decision 8 — Where may Chris tune threshold and mandatory flags?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Code defaults** in `brief-blast-radius-config.ts`; optional **per-project** JSON `orchestration_defaults.gap_audit_blast_radius_config` (merge at run start); per-run override on `gap_audit` for experiments | Clear layering; git-friendly project defaults | Project JSON needs validation UI later |
+| **B** | Code defaults only until UI exists | Simplest ship | Retune requires release |
+| **C** | App-wide `app_config.json` only | One knob for all projects | No per-project tuning |
+
+**Recommendation:** **A** — defaults in code (threshold **0.5**, mandatory flags as in signal table example); project JSON optional for v1 (hand-edited); document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented.
 
 ---
 
@@ -440,7 +521,7 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ## Open questions (non-blocking)
 
-- Should `blast-radius-assessments` be required in CI fixture prompts for gap-audit host agents in target repos’ `AGENTS.md`? (Out of scope unless Chris wants doc-only follow-up.)
+- Should target-repo `AGENTS.md` document how to respond to Battleplan’s **follow-up** `blast-radius-llm-ratings` request (not upfront scoring)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 
 *Plan author: implementation agent. Awaiting Chris approval to build.*
