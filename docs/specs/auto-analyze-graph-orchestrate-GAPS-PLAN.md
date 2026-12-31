@@ -17,6 +17,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |----|-----------------|------|-------|
 | **1** | **A (amended, APPROVED ~5:41 PM ET)** — heuristic gate → **impact analysis** on **6-T E-review** sub-branch (full follow-on planning set); **not** Low/Med/High rating fence | **Dec 31, 2026, ~4:25 PM ET** (Chris); amended **~5:40 PM ET**; **confirmed ~5:41 PM ET** | **Supersedes:** `blast-radius-llm-ratings`, **`final_tier = max(deterministic, llm)`**. [Decision 1](#decision-1--what-happens-when-battleplans-heuristic-gate-fires). |
 | **7** | **A (+ optional C)** — missing impact analysis → **never auto-apply**; drawer **“impact analysis missing”** (score + signals); optional **single steer retry** for analysis only | **Dec 31, 2026, ~5:41 PM ET** (Chris) | Pairs with **1-A** amended. [Decision 7](#decision-7--impact-analysis-missing-after-gate-fires). |
+| **8** | **A′′′ (APPROVED)** — `battleplan/projects/{id}/scoring_config.json` in **user repo** on **source branch**; Orchestration tab edits → Battleplan commit + refresh-from-develop; scorer CLI reads file (package defaults if absent) | **Dec 31, 2026, ~5:53 PM ET** (Chris) | Aligns with **P1** for project-scope policy. [Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags). |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
@@ -29,7 +30,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -158,10 +159,11 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 8–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| 9–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
-| **6-T** | **APPROVED** — **Option E** (Chris **Dec 31, 2026 ~5:34 PM ET**). **Binding:** shared deterministic scorer CLI (agent VM / local / Battleplan); under threshold → agent **decision**/**config** commits on **working branch** + update tags; over threshold or `needs_cloud_rating` → separate **decision** + **graph** review sub-branches + review tag → drawer → approve = **merge into working** + refresh steer, reject = **delete sub-branch**; **code always on working branch**. **Not binding until Chris reviews:** naming, merge method, metadata sidecar vs trailers, M1/U1/A1 details, exact tag strings. **6-H** rejected; **~5:23–5:25 PM** flows superseded |
+| **6-T** | **APPROVED** — **Option E** (Chris **Dec 31, 2026 ~5:34 PM ET**). **Binding:** shared scorer CLI + **8-A′′′** config; **E-auto** / **E-review** (impact analysis sub-branches); **code on working branch only**. **Not binding until Chris reviews:** naming, merge method, metadata, M1/U1/A1, exact tag strings. **6-H** rejected |
 | **1** | **APPROVED** (Option **A** amended, Chris **~5:40–5:41 PM ET**) — heuristic gate → **impact analysis** / **6-T E-review** (supersedes `blast-radius-llm-ratings`) |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -189,7 +191,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 ### Design principle (Chris)
 
-**Amended Dec 31, 2026, ~5:40 PM ET** (Chris). The **deterministic score is a pile of heuristics** — our best guess, not authoritative. Signal definitions, weights, caps, tier cutoffs, threshold ratio, and per-signal **`mandatory_impact_analysis`** flags (renamed from **`mandatory_llm`** — **recommended** in **Decision 8**) live in **Battleplan code/config** and the **shared scorer CLI** (**6-T**). Agents do **not** self-apply heuristic outcomes to the **working branch** when the gate fires.
+**Amended Dec 31, 2026, ~5:40 PM ET** (Chris). The **deterministic score is a pile of heuristics** — our best guess, not authoritative. Signal definitions, weights, caps, tier cutoffs, trigger ratios, and per-signal **`mandatory_review`** flags (see **Decision 8-A′′′**) live in **`battleplan/projects/{id}/scoring_config.json`** on the repo **source branch**, read by the **shared scorer CLI** (**6-T**); package **built-in defaults** if the file is absent. Agents do **not** self-apply heuristic outcomes to the **working branch** when the gate fires.
 
 When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan does **not** ask the cloud agent for a **Low/Med/High** rating. It requires an **impact analysis**: *if we make this change, what additional planning changes are needed?* The agent uses the **same mechanism as 6-T E-review**: review sub-branch(es) off the **working branch**, commits the **full planning change set** (original change **plus** follow-ons to other briefs/goals/scope/acceptance, graph nodes/edges, ledger entries), split into **decision** vs **graph** commits per **6-A′′**, with **impact summary** in commit messages/metadata. **Code stays on working branch only** — implied code work is expressed as new/updated tasks/briefs on the sub-branch, not `src/` there.
 
@@ -216,10 +218,13 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 5. **Human review UI (4-A′ + 23-B):** **Approvals** shows impact **sub-branch bundle** (all commits, expandable diffs, scorer output, impact summary); approve = merge + refresh steer; reject = delete sub-branch.
 
-6. **Config location (defaults + overrides)**
-   - **Defaults (code):** `src/app/core/brief-blast-radius-config.ts` — exported `DEFAULT_BLAST_RADIUS_SIGNAL_TABLE`, `DEFAULT_LLM_TRIGGER_RATIO` (`0.5`), tier cutoffs; optional **`blast_radius_local_shadow`** (default **false**).
-   - **Per-run overrides (optional):** `GraphOrchestrationRunState.gap_audit.blast_radius_config?` — shallow merge over defaults when orchestration starts (advanced tuning without rebuild).
-   - **Per-project defaults (optional, later UI):** `project_config.json` → `orchestration_defaults.gap_audit_blast_radius_config` merged when `newGraphOrchestrationRun` initializes `gap_audit` (Chris can tune threshold/flags per project without code change once UI exists; v1 can be code-only defaults + JSON hand-edit).
+6. **Config location (**approved Decision 8-A′′′**)**
+   - **Project repo (authoritative):** `battleplan/projects/{id}/scoring_config.json` — blast-radius (**D1**) + decision (**D22**) signal tables, weights, caps, **`mandatory_review`**, trigger ratios, cutoffs; committed on **`git.source_branch`** (default `develop`).
+   - **Scorer package:** built-in defaults when file missing; same schema.
+   - **Orchestration tab:** edit → Battleplan **battleplan(** project-scope **)** commit on source branch → existing **refresh-from-develop** path (same as post-merge-to-develop in app).
+   - **Per-run `gap_audit.blast_radius_config` override:** **dropped** for v1 (optional later for experiments only).
+   - **Agent sync:** cloud agents **rebase/sync working branch from develop first** — new runs pick up config; mid-run agents keep prior config until next run.
+   - **Drift (recommended):** on **E-auto** refresh re-score, load **`scoring_config.json` at develop tip** (or merged source); if working-branch file differs → score with **develop latest** and drawer **“scoring config drift”** until agent syncs.
 
 7. **Prompts:** instruct impact-analysis sub-branch workflow (**6-T**); do **not** request Low/Med/High rating JSON.
 
@@ -244,7 +249,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
 | File | Change |
 |------|--------|
-| `src/app/core/brief-blast-radius-config.ts` | **New** — signal table, defaults, merge helpers |
+| `src/app/core/brief-blast-radius-config.ts` | Package **defaults** + loader for repo `scoring_config.json` |
 | `src/app/core/brief-blast-radius.ts` | Refactor to weighted engine + `needsImpactAnalysis()` + `BlastRadiusEvaluation` breakdown |
 | `src/app/core/planning-impact-analysis.ts` | **New** — steer prompts, sub-branch binding, drawer rows (ties to **6-T E-review**) |
 | `src/app/core/graph-delta-classify.ts` | Heuristic tier + gate flags on `ClassifiedBriefPatch`; no `llmTier` merge |
@@ -400,7 +405,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**); excludes agent-invalidated rows |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem`, `AgentDecisionInvalidationAuditItem`, project fields |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
-| `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields |
+| `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields + **`scoring_config.json`** (**8-A′′′**) |
 | `src/app/api/battleplan-api.service.ts` | Public methods |
 | `src/app/state/battleplan-store.service.ts` | Signals + actions |
 | `src/app/features/project-decisions/` (or equivalent) | **New** — project **Decisions** tab: full ledger, bulk reset (**23-B** layer 1) |
@@ -542,7 +547,7 @@ Each item uses **numbered options** with pros, cons, and a recommendation.
 
 **Status: APPROVED (Option A amended)** — Chris **Dec 31, 2026, ~4:25 PM ET** (client heuristic gate); **amended and confirmed ~5:40–5:41 PM ET** (impact analysis via **6-T E-review**, not tier rating).
 
-Prerequisite: Battleplan’s **client-side** / **scorer CLI** engine computes weighted **heuristics** (our best guess), applies **threshold ratio** (default 50%) and **`mandatory_impact_analysis`** flags (**recommended** rename from **`mandatory_llm`**). Agents do **not** compute the gate.
+Prerequisite: **Scorer CLI** reads **`scoring_config.json`** (**8-A′′′**) and computes weighted **heuristics**; **threshold ratio** (default 50%) and **`mandatory_review`** flags. Agents do **not** compute the gate.
 
 | Option | Description | Status |
 |--------|-------------|--------|
@@ -869,11 +874,7 @@ HF states readout uses llama.cpp **`/completion`** top-64 probs, not the product
 - **Epoch vs graph (Decision 9):** **Ledger epoch** (`ledger_epoch`, `ledger_epoch_at_creation`) decides *whether the row is still in the current policy generation*. **Epoch-tier** here is a **threshold class name** for **narrow, agent/system graph or subtree** entries — not “one epoch counter per row.”
 - **Graph-tier** = human (or promoted) **graph** scope. **Project-tier** = `project` / `cross_graph`.
 
-**Overrides (same layering as Decision 8):**
-
-- **Code:** `DEFAULT_AGENT_INVALIDATION_THRESHOLDS = { epoch: 60, graph: 70, project: 80 }`.
-- **Per-project:** `orchestration_defaults.agent_invalidation_thresholds: { epoch?, graph?, project? }`.
-- **Per-run (optional):** `gap_audit.agent_invalidation_thresholds`.
+**Thresholds in config (**Decision 8-A′′′**):** `scoring_config.json` → `agent_invalidation_thresholds: { epoch: 60, graph: 70, project: 80 }` (and related judge keys). **Supersedes** local `project_config.json` / per-run `gap_audit` overrides for scoring tunables.
 
 Agent prompts describe the **fence** and that Battleplan scores likelihood; they **do not** embed threshold numbers.
 
@@ -1543,9 +1544,9 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 | Surface | Content |
 |---------|---------|
-| **Orchestration tab** (or project orchestration settings) | **Decision blast-radius signal table** editor alongside **brief blast-radius** table (**Decision 8** merge pattern): weights, caps, forcing, ratio cutoffs **30 / 60** |
+| **Orchestration tab** | Edit unified **`scoring_config.json`** (**8-A′′′**): brief blast-radius + decision (**D22**) tables — weights, caps, **`mandatory_review`**, trigger ratios, cutoffs; **Save** → commit on **source branch** + refresh-from-develop |
 | **Project Decisions tab** (**23-B**) | Row badge: **Inferred · score 42%** / **Pending confirm** / **Confirmed**; signal breakdown; **Revert** for notice-tier rows; triage copies in drawer **Pending decisions** tab |
-| **Code defaults** | `src/app/core/decision-blast-radius-config.ts` — `DEFAULT_DECISION_BLAST_RADIUS_SIGNAL_TABLE`, ratio thresholds |
+| **Fallback defaults** | Scorer npm package + `brief-blast-radius-config.ts` / `decision-blast-radius-config.ts` when repo file absent |
 
 #### Tests (when implemented)
 
@@ -1850,8 +1851,8 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 
 | Lane | When | Git | Battleplan trigger |
 |------|------|-----|-------------------|
-| **E-auto** | Scorer: all changes `needs_review: false` and `needs_cloud_rating: false` | Agent commits **decision** / **battleplan** SHAs on **working branch** per **A′′**; **code** always on working branch | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → fetch + refresh + **re-score (trust but verify)**; mismatch → revert + drawer |
-| **E-review** | Any change `needs_review: true` **or** `needs_cloud_rating: true` | Agent **must not** commit planning to working branch; pushes **review sub-branches** only | **`BATTLEPLAN_REVIEW_REQUIRED`** (proposed) + sub-branch names → drawer **4-A′** rows; approve → merge to working; reject → delete branch |
+| **E-auto** | Scorer: no change `needs_impact_analysis` | Agent commits **decision** / **battleplan** SHAs on **working branch** per **A′′**; **code** always on working branch | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → fetch + refresh + **re-score** (config per **8-A′′′** drift rule); mismatch → revert + drawer |
+| **E-review** | Any change `needs_impact_analysis: true` (ratio or **`mandatory_review`**) | Agent **must not** commit planning to working branch; **impact analysis** on review sub-branches only | **`BATTLEPLAN_REVIEW_REQUIRED`** (proposed) + sub-branch names → drawer **4-A′** bundle; approve → merge; reject → delete branch |
 | **E-human** | Chris / drawer / **D9** / **4-A′** (UI) | **Battleplan** commits on working (**R1** when approved) or **P1** branch for project-scope | **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer ( **`createRun` `delivery: 'steer'`** ) |
 
 **E-human queue** (unchanged intent): drawer supersede/revoke/**13R**/**D23**, Decisions tab, **D9**, **4-A′** gap-audit approve, mindmap pin → **`PendingPlanningCommit`** → **R1** flush when approved.
@@ -1880,7 +1881,7 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 
 | Option | Branch | Scenario |
 |--------|--------|----------|
-| **P1 (recommended, not approved)** | **`git.source_branch`** (project Source / `develop`) | Project-wide ledger epoch is policy on trunk planning files |
+| **P1 (recommended, not approved; scoring config uses this via 8-A′′′)** | **`git.source_branch`** (project Source / `develop`) | Project-wide ledger epoch; **`scoring_config.json`** commits (**approved 8-A′′′**) |
 | **P2** | Dedicated `battleplan/planning` | Long-lived planning lane |
 | **P3** | Current task’s working branch if tab context has task; else **P1** | Mixed |
 
@@ -1921,15 +1922,15 @@ Extract **D1** brief/config blast-radius and **D22** decision scoring into a **s
 
 | | |
 |--|--|
-| **Inputs** | Proposed **change set JSON**; current `battleplan/projects/{id}/task_graphs.json` + `decision_ledger.json`; **scoring config** under `battleplan/projects/{id}/` (signal tables/thresholds synced from Battleplan orchestration settings) |
-| **Output** | Per-change: `score`, `tier`, `fired_signals[]`, `needs_review`, `needs_cloud_rating`, `scorer_version` |
-| **Invariant** | Same inputs → same output everywhere (agent VM, local shell, Battleplan Electron); **`scorer_version`** pinned in repo (e.g. `battleplan/projects/{id}/scoring/scorer-version.json` — **proposed** path) |
+| **Inputs** | Proposed **change set JSON**; `task_graphs.json` + `decision_ledger.json`; **`battleplan/projects/{id}/scoring_config.json`** (from ref being scored — see **8-A′′′** drift rule) |
+| **Output** | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
+| **Invariant** | Same inputs → same output everywhere; package defaults if config file absent |
 
 Keeps **Decision 1-A** intact: tiers come from **code/config**, not agent prompt rules. Agent runs CLI **before** choosing **E-auto** vs **E-review**.
 
 ##### E-auto — under threshold
 
-1. Agent runs scorer → all targeted changes pass (`needs_review: false`, `needs_cloud_rating: false`).
+1. Agent runs scorer → all targeted changes pass (no `needs_impact_analysis`).
 2. Agent commits on **working branch** only: separate **decision** / **battleplan** commits per **A′′**; **code** commits separate; never mixed paths.
 3. After push, final lines: **`BATTLEPLAN_DECISIONS_UPDATED`** and/or **`BATTLEPLAN_GRAPH_UPDATED`** (**spellings proposed**).
 4. Battleplan **`refreshPlanningFromWorkingBranch`** + runs **same CLI** on imported state; if re-score disagrees with agent’s claimed pass → **`git revert`** planning SHA(s) on working branch (or Battleplan revert commit) + **drawer** item — **never** leave violating state binding.
@@ -2015,7 +2016,7 @@ Each scored unit carries (**proposed** field names):
 1. **Writers:** **E-auto** / **E-review** agent vs **E-human** Battleplan on **working branch**; review sub-branches hold **pending** planning only; **code** only on working.
 2. **Messages:** `decisions(…)` / `battleplan(…)` + change trailers + `Battleplan-Task` / `Battleplan-Run` / `Battleplan-Audit`.
 3. **Enforcement:** path classifier (no mixed category); scorer CLI gate; **threshold violation never on working branch** without merge approval.
-4. **Cloud LLM rating (**1-A**):** `needs_cloud_rating: true` → **E-review** (agent cannot self-rate); Battleplan/host follow-up unchanged; merge only after ratings + human gate if still `needs_review`.
+4. **Impact analysis (**1-A**):** `needs_impact_analysis: true` → **E-review** sub-branch (full follow-on planning set); human merge — no tier-rating fence.
 
 #### Scenarios
 
@@ -2065,13 +2066,31 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 
 ### Decision 8 — Where may Chris tune threshold and mandatory flags?
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A (recommended)** | **Code defaults** in `brief-blast-radius-config.ts`; optional **per-project** JSON `orchestration_defaults.gap_audit_blast_radius_config` (merge at run start); per-run override on `gap_audit` for experiments | Clear layering; git-friendly project defaults | Project JSON needs validation UI later |
-| **B** | Code defaults only until UI exists | Simplest ship | Retune requires release |
-| **C** | App-wide `app_config.json` only | One knob for all projects | No per-project tuning |
+**Status: APPROVED** — Chris **Option A′′′**, **Dec 31, 2026, ~5:53 PM ET**.
 
-**Recommendation:** **A** — defaults in code (threshold **0.5**); rename signal flag **`mandatory_impact_analysis`** (**recommended**, supersedes **`mandatory_llm`** in docs/config); project JSON optional for v1; document shape in `BATTLEPLAN_STORAGE_V2.md` when implemented. **Blast-radius / D22:** gate table + ratio in **scorer CLI** + synced `battleplan/projects/{id}/` config (**Decision 1 amended**, **6-T**). **Invalidation judge:** separate keys — **`invalidation_evidence_target_tokens`**, **`invalidation_max_input_tokens`** (default **100_000**), **`invalidation_shadow_mode`** per scope tier (**13L**). Optional **`blast_radius_local_shadow`** (default **false**) — research only, no routing.
+#### Option A′′′ (APPROVED) — repo `scoring_config.json` on source branch
+
+| Piece | Rule |
+|-------|------|
+| **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`** flags, trigger ratios, **D1** / **D22** cutoffs, invalidation threshold tiers (**13L**), optional `blast_radius_local_shadow` (research) |
+| **Readers** | **Shared scorer CLI** (cloud agent VM, local shell, Battleplan) — **same file schema**; package **built-in defaults** only if file **absent** |
+| **Writes** | **Orchestration tab** UI → Battleplan commits to **`git.source_branch`** (default **develop**) — project-level **battleplan(** **)** commit per **6-A′′** taxonomy → triggers existing **refresh-from-develop** (same path as after user approves merge to develop) |
+| **Agents** | Standing policy: **sync working branch from develop before work** — new runs pick up config; **mid-run** agents keep old config until next run/sync |
+| **Drift (recommended)** | Battleplan **re-score on refresh**: score with **`scoring_config.json` at develop tip**; if working-branch copy differs → **“scoring config drift”** drawer warning; do not silently use stale working-only config |
+| **Per-run override** | **Dropped** for v1 (defer optional experiment flag unless needed later) |
+| **P1** | Consistent — project-scope scoring policy on **source branch**, not task working branch |
+
+**Scenario:** Chris lowers blast-radius trigger ratio in Orchestration tab → commit on `develop` → refresh-from-develop → next agent launch rebases → scorer CLI reads new ratio on **E-auto** pass.
+
+#### Alternatives (not approved)
+
+| Option | Description |
+|--------|-------------|
+| **A** | Code defaults + optional `project_config.json` / per-run `gap_audit` merge |
+| **B** | Code defaults only |
+| **C** | App-wide `app_config.json` only |
+
+**Invalidation judge runtime keys** (not in `scoring_config.json`): **`invalidation_evidence_target_tokens`**, **`invalidation_max_input_tokens`** (default **100_000**), **`invalidation_shadow_mode`** — may remain in local `project_config.json` until a later decision folds them into repo config.
 
 ---
 
@@ -2130,7 +2149,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 ## Open questions (non-blocking)
 
-- Should target-repo `AGENTS.md` document how to respond to Battleplan’s **`blast-radius-llm-ratings`** follow-up (**approved Decision 1-A**)? (Doc-only follow-up if desired.)
+- Should target-repo `AGENTS.md` document **6-T** impact-analysis sub-branch + review-tag workflow (**approved Decision 1 amended**)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 - Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
 - **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
@@ -2147,4 +2166,4 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **build process** (~5:36 PM ET), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; **`BUILD-CHECKLIST.md` not generated until decisions settled**; remainder awaiting approval to build.*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A** (impact analysis, ~5:41 PM ET), **7-A** (+ optional **C**, ~5:41 PM ET), **8-A′′′** (~5:53 PM ET), **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E** (~5:34 PM ET), **build process** (~5:36 PM ET), **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B** (tabbed drawer amended), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; **NFR-1** heuristics + **24**/**24-P-B** not approved until Chris confirms; **6-T** sub-details + **B3**/**R1**/**P1**/**pushPlanningFilesToBranch** recommendations pending Chris review; **`BUILD-CHECKLIST.md` not generated until decisions settled**; remainder awaiting approval to build.*
