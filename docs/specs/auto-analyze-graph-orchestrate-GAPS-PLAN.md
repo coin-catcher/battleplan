@@ -19,7 +19,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
-| **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; Battleplan-owned planning commits; path enforcement | **Dec 31, 2026, ~5:16 PM ET** (Chris) | See [D6 mechanics](#decision-6--commit-granularity) — branch binding **B3**, flush **R1**, project-scope **P1**. |
+| **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; Battleplan-owned planning commits; path enforcement | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy only; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** and **[6-H handoff](#decision-6-h--battleplan-handoff-marker-not-approved)** still **not** Chris-approved. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
@@ -155,8 +155,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 7–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
-| **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — decision / battleplan / code taxonomy + git push mechanics below |
+| 7–12, 14–19, **21**, **24**, **6-H**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**; **6-H:** handoff marker leans **H2**) |
+| **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy** only; git mechanics (**B3**, **R1**, **P1**, push API) + **6-H** below are **recommendations** until Chris approves |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -1881,7 +1881,7 @@ At most **one decision** and **one battleplan** GitHub commit per queue flush pe
 |--------|------------|------|------|
 | **B1** | Battleplan sets branch at launch: persist `task.brief.git.working_branch` (pattern `cursor/<slug>-<id>`) **before** `createAgent`; prompt + future API `branchName` when supported | Deterministic tip; no wait for FINISHED | Agent may still push a different branch if prompt ignored |
 | **B2** | Read `run.git.branches` only after **FINISHED**; planning commits use last picked branch | Matches actual agent behavior today | Ledger/config during run lack git target until done |
-| **B3 (recommended)** | **B1 assign + store** at dispatch; on **FINISHED** compare to `run.git.branches`; mismatch → **Needs attention** drawer row; planning flush uses stored branch only if verified or idle | Safety + early branch id | Extra UI on mismatch |
+| **B3 (recommended, not approved)** | **B1 assign + store** at dispatch; on **FINISHED** compare to `run.git.branches`; mismatch → **Needs attention** drawer row; planning flush uses stored branch only if verified or idle | Safety + early branch id | Extra UI on mismatch |
 
 **Scenario (B3):** Dispatch stores `cursor/auth-oauth-a1b2c3d4`. Agent pushes `cursor/auth-oauth-9f8e7d6c` → drawer shows **branch mismatch**; planning commits held until Chris picks canonical branch.
 
@@ -1889,7 +1889,7 @@ At most **one decision** and **one battleplan** GitHub commit per queue flush pe
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **R1 (recommended)** | Flush planning only when task/agent run **FINISHED** or **idle**; use **Git Data API** (or Contents API with base SHA) to create **one commit** touching `decision_ledger.json` + `task_graphs.json` when both categories due; **retry** on 409 non-fast-forward (re-read head, exponential backoff) | Aligns with Electron perf guidance — avoid fighting active push | Slight delay before git reflects ledger |
+| **R1 (recommended, not approved)** | Flush planning only when task/agent run **FINISHED** or **idle**; use **Git Data API** (or Contents API with base SHA) to create **one commit** touching `decision_ledger.json` + `task_graphs.json` when both categories due; **retry** on 409 non-fast-forward (re-read head, exponential backoff) | Aligns with Electron perf guidance — avoid fighting active push | Slight delay before git reflects ledger |
 | **R2** | Always push planning to **Source branch** | Simple | Collides with agent workflow; wrong revert surface |
 | **R3** | Separate `battleplan/planning` branch + PR into task branch | Clean isolation | Extra merge burden |
 
@@ -1899,17 +1899,86 @@ At most **one decision** and **one battleplan** GitHub commit per queue flush pe
 
 | Option | Branch | Scenario |
 |--------|--------|----------|
-| **P1 (recommended)** | **`git.source_branch`** (project Source / `develop`) | Project-wide ledger epoch is policy on trunk planning files |
+| **P1 (recommended, not approved)** | **`git.source_branch`** (project Source / `develop`) | Project-wide ledger epoch is policy on trunk planning files |
 | **P2** | Dedicated `battleplan/planning` | Long-lived planning lane |
 | **P3** | Current task’s working branch if tab context has task; else **P1** | Mixed |
 
 **Scenario (P1):** Chris **World changed** on project → single **decision** commit on `develop` at `battleplan/projects/{id}/decision_ledger.json`; coding agents on feature branches merge Source later.
 
-##### Close ledger push gap (**approved A′′**)
+##### Close ledger push gap (**required by A′′ taxonomy; API shape not approved**)
 
-- Add `pushPlanningFilesToBranch(project, branch, { decisionLedgerUtf8?, taskGraphsUtf8? }, message, trailers)`.
+- Add `pushPlanningFilesToBranch(project, branch, { decisionLedgerUtf8?, taskGraphsUtf8? }, message, trailers)` (name/shape **recommended**, not Chris-approved).
 - Stop relying on manual sync for ledger; **decision** and **battleplan** commits call this separately per taxonomy.
 - Until shipped, treat missing ledger push as **known defect** against **A′′**.
+
+##### Reference — existing `NO_HUMAN_REVIEW` sentinel (orchestration / REVIEW gate)
+
+Mirrors what **6-H** should rhyme with (today’s code, not a fence):
+
+| Piece | Location / behavior |
+|-------|---------------------|
+| **Token** | `NO_HUMAN_REVIEW_NEEDED` ([`NO_HUMAN_REVIEW_NEEDED_SENTINEL`](../../src/app/core/agent-run-response.ts)); alias `NO_HUMAN_REVIEW_REQUIRED` |
+| **Prompt** | `NO_HUMAN_REVIEW_GRILLING_INSTRUCTION` appended in `launchWithFirstMessage` ([`local-engine.ts`](../../src/app/data/local-engine.ts) ~4660) and `buildOrchestrationReExecuteMessage` ([`agent-run-response.ts`](../../src/app/core/agent-run-response.ts)) — asks agent to put the **exact token on its own line at the end** when grilling choices are clear |
+| **Parser** | `agentDeclaresNoHumanReviewNeeded(content)` — substring match on merged `run.result` + assistant body via `mergeAgentTurnText` |
+| **Workflow** | `isWorkflowTerminalAgentReply` treats sentinel (or `run.git.branches`) as terminal; `applyTaskRun` → DOING→**REVIEW** |
+| **Orchestration trigger** | `tryOrchestrationAutoApproveFromReview` / `tryAutoApproveAfterAgentRun`: when task is **REVIEW**, orchestration **running**, sentinel present → `executeApproveMerge` or **DONE** if branch matches Source with zero ahead (`no_human_review_branch_on_source`) |
+| **Run pick** | `pickOrchestrationAdvanceMessage` prefers latest run whose content includes sentinel ([`orchestration-task-advance.ts`](../../src/app/core/orchestration-task-advance.ts)) |
+
+**Not** used for ledger/git pushes today — only human-review bypass and merge automation.
+
+#### Decision 6-H — `battleplan-handoff` marker (**not approved**)
+
+Chris **Dec 31, 2026, ~5:20 PM ET** — explicit **end-of-run handoff** so Battleplan knows when to flush **`PendingPlanningCommit`** under **A′′**, modeled on the **`NO_HUMAN_REVIEW`** placement (final turn, end of message) but carrying **structured** git/planning metadata (fence, like `blast-radius-llm-ratings` / `decision` blocks).
+
+**Proposed contract**
+
+1. **Prompt** — append `BATTLEPLAN_HANDOFF_INSTRUCTION` next to `NO_HUMAN_REVIEW_GRILLING_INSTRUCTION` on dispatch/re-execute (and gap-audit host when it ends a coding handoff): on the **last substantive assistant message** of a run, after code work and any `decision` / `decision-invalidations` fences, emit:
+
+````markdown
+```battleplan-handoff
+{
+  "format_version": 1,
+  "run_status": "success|partial|blocked|no_code_changes",
+  "branch": "cursor/<slug>-<id>",
+  "code_commit_shas": ["full40char", "..."],
+  "planning_changes": { "decisions": true, "config": false },
+  "planning_fences": {
+    "decisions": ["decision", "decision-invalidations", "decision-confirm-request"],
+    "config": ["auto-amendments", "structural-proposal"]
+  },
+  "notes": "optional one-line"
+}
+```
+````
+
+2. **Parser** — `tryParseBattleplanHandoffFromAssistant(content)` (new, alongside [`tryParseDecisionBlocksFromAssistant`](../../src/app/core/decision-json-extract.ts)): last valid `battleplan-handoff` fence wins; validate `format_version`, booleans, SHA shape; ignore unknown keys.
+
+3. **Battleplan behavior (pairs with unapproved B3/R1)**
+
+| Step | Rule |
+|------|------|
+| **When** | Cursor run **`FINISHED`** (or terminal) **and** task has **no IN_FLIGHT** run on bound branch; local ledger/config queue non-empty **or** handoff `planning_changes` true |
+| **Branch truth** | **`run.git.branches`** from API (`applyTaskRun` / `pickTaskAgentBranch`) is **authoritative** for push target |
+| **Handoff `branch`** | Compare to API branch; **mismatch** → **Needs attention** drawer row (same family as **B3**); do **not** flush until resolved or Chris overrides |
+| **Flush order** | If `planning_changes.decisions` (or queued decision writes): **decision commit** first; then if `config` (or queued config): **battleplan** commit — **R1** idle-only + atomic per category |
+| **`code_commit_shas`** | Telemetry + merge/PR UI cross-check; **not** sole trigger for planning flush |
+| **`planning_fences`** | Hints for DONE extract / invalidation ingest which blocks in **this** reply were planning-relevant (audit trail); Battleplan still parses fences independently |
+
+4. **Missing / invalid handoff — options**
+
+| Option | Policy | Pros | Cons |
+|--------|--------|------|------|
+| **H1 Required** | No `battleplan-handoff` → **no** planning git flush; drawer **error** | Strict agent contract | Blocks automation when agent forgets fence |
+| **H2 Recommended (not approved)** | Missing handoff → **fallback**: `run.git.branches` + fence scan (`decision`, etc.) + existing `PendingPlanningCommit` queue; flush when **FINISHED/idle** per **R1**; drawer **warning** “handoff missing” | Resilient; matches today’s partial signals | Weaker agent discipline |
+| **H3 Required only if `planning_changes` claimed in prose** | Heuristic: if reply has `decision` fences but no handoff → treat as **H1** for planning flush only | Middle ground | Ambiguous detection |
+
+**Scenarios**
+
+- **H1:** Agent FINISHED, ledger queued, no handoff → planning stays local; Chris sees drawer error; code merge can still proceed on `NO_HUMAN_REVIEW`.
+- **H2:** Agent FINISHED, handoff says `decisions: true`, API branch `cursor/foo`; Battleplan ingested fences already → flushes decision commit; warning logged because handoff omitted `code_commit_shas`.
+- **H3:** Agent emits `decision` block but forgets handoff → planning flush blocked; code-only run with no fences still flushes via queue timeout on DONE funnel.
+
+**Recommendation:** **H2** + **6-H** fence as **should** (document in agent policy); escalate to **H1** for orchestrated projects once prompt adherence is measured. Wire flush trigger in `applyTaskRun` / post-`afterTaskReachedDone` **after** invalidation ingest and branch pick — parallel hook to `tryOrchestrationAutoApproveFromReview`, not replacing **`NO_HUMAN_REVIEW`**.
 
 #### Proposed mechanics (A′′)
 
@@ -1947,7 +2016,7 @@ At most **one decision** and **one battleplan** GitHub commit per queue flush pe
 | **A (rejected)** | ~15–17 pre-planned gap-closure commits on `battleplan` repo | Reviewable | Chris rejected as policy template |
 | **B** | 4 commits (one per gap) on app repo | Fewer SHAs | Still mixes concerns vs A′′ |
 | **C** | 1 squash | Simple changelog | Unreviewable |
-| **A′′ (APPROVED)** | **Taxonomy** + **B3** branch + **R1** flush + **P1** project scope + ledger push fix | Revert/bisect; agents don’t corrupt ledger/graph | Requires push pipeline + classifier build |
+| **A′′ (APPROVED)** | **Taxonomy** (+ recommended **B3** / **R1** / **P1** / **6-H** when approved) | Revert/bisect; agents don’t corrupt ledger/graph | Requires push pipeline + classifier build |
 | **6-D** | Taxonomy as **guidelines** only (no enforcement) | Lightest | Mixed commits return |
 
 **Scenario (A′′):** Task DONE adds ledger row + gap-audit amends task B goal → Battleplan creates **decision** SHA then **battleplan** SHA; agent pushes three **code** commits touching `src/` only; classifier rejects a fourth commit that also edits `decision_ledger.json`.
