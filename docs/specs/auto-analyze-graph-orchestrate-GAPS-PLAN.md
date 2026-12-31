@@ -17,12 +17,13 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |----|-----------------|------|-------|
 | **1** | **A** — blast-radius **deterministic** signal gate on the client; when it fires, **cloud** gap-audit **follow-up** (`blast-radius-llm-ratings`). **Not** local judge for blast radius (**Option D rejected/deferred**). | **Dec 31, 2026, ~4:25 PM ET** (Chris) | **`final_tier = max(deterministic, cloud_llm_tier)`**. Locks **Gap 1** two-phase flow (**Decision 7** on missing ratings). |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
-| **3** | **A** — **`decision_conflict`** queue drives **supersede**; ledger panel **edit/revoke** for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
+| **3** | **A** — **`decision_conflict`** queue drives **supersede**; project **Decisions** tab / drawer **edit/revoke** (**23-B**) for proactive fixes; **auto-dismiss** conflicts on revoke / bulk invalidation | **Dec 31, 2026, ~4:50 PM ET** (Chris) | Distinct from **Decision 13** invalidation path; resolve uses same `supersedeDecisionEntry` as manual edit. |
+| **23** | **B** — **three-layer** decisions UI: project **Decisions** tab (full ledger); task Analyze **filtered** binding view + link; global **badge + drawer** for human-action queue | **Dec 31, 2026, ~4:52 PM ET** (Chris) | Locks **Gap 3** surfaces; drawer counts conflicts, `pending_confirm`, notice-tier revert, high-threshold invalidation reviews. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **20**, and **22**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -51,13 +52,14 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 4–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| 4–12, 14–19, **21**, 13L, 13R | **Not approved** |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
 | **3** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:50 PM ET**) — conflict queue → supersede; auto-dismiss on revoke/bulk invalidation |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
 | **22** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:49 PM ET**; **22-D** shadow optional, default **off**) |
+| **23** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:52 PM ET**) — project **Decisions** tab + task filtered view + global badge/drawer |
 
 ---
 
@@ -67,7 +69,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 |-----|---------------|---------------|
 | **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** (deterministic); when gate fires → **cloud** `blast-radius-llm-ratings` follow-up (**approved Decision 1-A**); `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
 | **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **approved Decision 22-A**; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
-| **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
+| **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | **Approved 23-B:** project **Decisions** tab (full ledger); task Analyze filtered binding view; global **badge + drawer**; edit/revoke/supersede; **Decision 3** conflict queue; **Decision 9** epoch / bulk invalidation |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
 ---
@@ -268,18 +270,19 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - `resolveDecisionConflict(projectId, conflictId, resolution)` — resolutions: **accept proposed** (supersede ledger), **keep existing** (dismiss), **custom option** (supersede with human text). If targeted `decision_id` is no longer **binding**, auto-dismiss conflict with trace reason (`ledger_entry_not_active`)
 
 3. **Store** (`battleplan-store.service.ts`):
-   - Signals: `decisionConflictsPending`, `decisionLedgerEntries` (existing)
+   - Signals: `decisionConflictsPending`, `decisionLedgerEntries`, `decisionHumanActionCount` (badge), drawer open state
    - Actions: `saveDecisionEdit`, `revokeDecision`, `resolveConflict`, refresh after mutations
-   - Banner when `decisionConflictsPending.length > 0` (project toolbar or Analyze tab)
+   - **`decisionHumanActionCount`** = sum of pending **`decision_conflict`**, **`pending_confirm`**, notice-tier revertible rows (**22-A**), agent invalidations above review threshold (**13**) — for top-bar badge (**Decision 23-B**)
 
-4. **UI** (`app.component.html` / `.ts`):
-   - Replace read-only ledger list with expandable rows: **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote to project — **Decision 2**; optional **`effective_from_version`** / **`effective_until_version`** — **Decision 9**). Row shows status, epoch, version window, badge **Upcoming** | **Binding** | **Expired** | **Superseded** | **Revoked**, supersede chain, invalidation reason.
-   - **Conflicts** sub-panel: list pending conflicts, link to ledger entry, actions above (**Decision 3**).
-   - **Agent invalidations** sub-panel / audit trail: applied vs informational-only rows, likelihood, rationale, **Revert** for auto-applied (**Decision 13**).
-   - **Analyze tab → Decisions:** primary ledger surface; add **“World changed — invalidate binding decisions”** (danger-styled): scope = **project** | **current graph** | **subtree from selected task**; required reason text; confirm dialog listing approximate count. Optional filter: by **tag**.
-   - Show `last_dispatch_decision_ids` on selected task (from `ProjectTask`) in task Details or Analyze; warn when any id is no longer binding at next dispatch.
+4. **UI** (**approved Decision 23-B** — three layers):
 
-5. **Styles** — reuse `orchestration-blockers-modal` / list patterns in `styles.scss`.
+   **Layer 1 — Project page → Decisions tab** (alongside Chat, Git, Prompts, Skills, Agents, Graph, proposed **Orchestration**): **primary** ledger surface. Full list with **Edit**, **Revoke**, **Supersede** (modal: question, chosen_option, rationale, scope promote — **Decision 2**; **`effective_from_version`** / **`effective_until_version`** — **Decision 9**). Badges **Upcoming** | **Binding** | **Expired** | **Superseded** | **Revoked** | **Pending confirm** | **Inferred · score %** (**22-A**). Sub-views: **conflict queue** (**3-A**), **`pending_confirm`**, notice-tier revert list, **agent invalidation** audit (**13**). **“World changed — invalidate binding decisions”** (danger): scope **project** | **current graph** | **subtree**; reason + confirm count. Filters (tag, scope, status).
+
+   **Layer 2 — Task Analyze tab → Decisions (filtered):** only decisions **binding** (or **upcoming**) for **this task** — scope chain task / graph / project + `isBindingDecision` context. Link **Open full ledger** → project Decisions tab. Show `last_dispatch_decision_ids`; warn when any id will not bind on next dispatch.
+
+   **Layer 3 — Global top-bar badge + right drawer:** count = human-action items; open from any screen; **accept / reject / revert** conflicts, confirm/dismiss `pending_confirm`, notice-tier revert, invalidation review — without navigation. Mid-task conflict resolution path for Chris.
+
+5. **Styles** — reuse `orchestration-blockers-modal` / list patterns; new drawer + badge components in `styles.scss`.
 
 ### Files touched
 
@@ -298,15 +301,18 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 | `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields |
 | `src/app/api/battleplan-api.service.ts` | Public methods |
 | `src/app/state/battleplan-store.service.ts` | Signals + actions |
-| `src/app/app.component.html` / `.ts` | Ledger editor + conflict modals |
-| `src/styles.scss` | Minor list/modal classes |
+| `src/app/features/project-decisions/` (or equivalent) | **New** — project **Decisions** tab: full ledger, queues, bulk reset (**23-B** layer 1) |
+| `src/app/features/decision-action-drawer/` | **New** — global badge + right drawer (**23-B** layer 3) |
+| `src/app/app.component.html` / `.ts` | Top-bar badge host; task Analyze filtered decisions panel (**23-B** layer 2) |
+| `src/styles.scss` | Drawer, badge, ledger list/modal classes |
 | `decision-json-extract.test.ts` | Already has conflict parse; add engine queue test |
 
 ### Commit breakdown (Gap 3)
 
 1. `feat(decision-ledger): persist decision_conflict queue, agent invalidation parse/apply, and engine CRUD` (**Decisions 3**, **13**)
 2. `feat(decision-ledger): temporal epoch, bulk invalidation, and binding filter at dispatch` (**Decision 9**)
-3. `feat(decision-ledger): ledger edit/revoke/supersede, bulk reset UI, and conflict resolution` (Analyze tab)
+3. `feat(decision-ledger): project Decisions tab — ledger edit/revoke/supersede, queues, bulk reset` (**23-B** layer 1)
+4. `feat(decision-ledger): task binding filter + global human-action badge and drawer` (**23-B** layers 2–3)
 
 ### Tests
 
@@ -314,7 +320,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 - Unit: bulk invalidation — pre-epoch entries not in `decisionsForTask` binding set; post-supersede new entry is binding.
 - Unit: dispatch prompt omits invalidated ids; `last_dispatch_decision_ids` mismatch handling.
 - Store: optional shallow test via engine public API.
-- Manual: agent emits `decision_conflict` → banner → resolve → ledger updates; bulk reset → next Execute lacks old “do not touch” line.
+- Manual: agent emits `decision_conflict` → badge **1** → drawer resolve → ledger updates (**23-B**); bulk reset from project Decisions tab → next Execute lacks old “do not touch” line.
 - Unit: likelihood 74 → audit only; 75+ → target entry non-binding; guardrail blocks project-scope auto (**Decision 13**).
 
 ### Risks
@@ -327,7 +333,7 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 
 ### Rough size
 
-**Large** — ~9–11 files, ~550–800 LOC UI + engine + types (biggest gap; +1 commit for temporal invalidation).
+**Large** — ~12–14 files (+ **23-B** tab/drawer), ~700–950 LOC UI + engine + types (biggest gap; +1 commit for temporal invalidation; +1 for badge/drawer).
 
 ---
 
@@ -401,7 +407,7 @@ Execute gaps in an order that keeps `npm run verify` green after each step:
 | 5–6 | DONE extract + funnel | 2 |
 | 7 | Conflict queue + agent `decision-invalidations` + ledger CRUD | 3 |
 | 8 | Temporal epoch, bulk invalidation, binding filter at dispatch | 3 |
-| 9–10 | Ledger + bulk-reset + conflict UI (Analyze tab) | 3 |
+| 9–11 | Project Decisions tab + badge/drawer + task filtered view (**23-B**) | 3 |
 | 11–12 | Orchestration gap-audit integration test (gated cloud LLM round-trip fixture) | 4 |
 | 13–14 | `docs: update REPORT.md` + storage notes | — |
 
@@ -464,7 +470,7 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (APPROVED)** | Conflict queue drives **supersede**; direct **edit/revoke** in ledger panel for proactive fixes | Clear audit trail; matches agent contract | Two UI surfaces to learn |
+| **A (APPROVED)** | Conflict queue drives **supersede**; direct **edit/revoke** in project **Decisions** tab (**23-B**) / drawer for proactive fixes | Clear audit trail; matches agent contract | Full ledger vs drawer for quick actions |
 | **B** | Conflicts only informational; human must open ledger and edit manually | Minimal logic | Easy to ignore conflicts |
 | **C** | Auto-accept proposed_option after N days | Hands-off | Violates human-in-the-loop spirit |
 
@@ -533,10 +539,10 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 | **`decision_conflict`** | Binding-only conflicts; dismiss if entry fails epoch or semver gate (**Decision 3**). Distinct from agent **invalidation** (**Decision 13**). |
 | **Agent invalidation** | Thresholded auto-revoke/expire removes binding immediately; epoch/semver gates apply to **remaining** active rows only (**Decision 13**). |
 | **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `graph_epochs?`, `binding_version_line?` (informational last release line at bulk reset), `decision_policy_generation?` (optional mirror of epoch for UI), `invalidation_events[]` `{ event_id, at, by, scope, reason, epoch_before, epoch_after, binding_version_line?, tag_filter? }`. Entry: `ledger_epoch_at_creation`, `effective_from_version?`, `effective_until_version?`, invalidation audit fields, optional `expires_at?`. Status: `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: epoch `1`, no version fields. |
-| **UI** | Analyze → Decisions: badges **Upcoming** / **Binding** / **Expired**; edit version window on create/supersede; **World changed** still bumps epoch (**F**), optional display of `binding_version_line` on event. |
+| **UI** | Project **Decisions** tab (**23-B**): badges **Upcoming** / **Binding** / **Expired**; edit version window on create/supersede; **World changed** still bumps epoch (**F**), optional display of `binding_version_line` on event. |
 | **DONE fallback** | New rows stamped current epoch; semver only if agent/human supplied in fenced `decision` JSON extension field `effective_from_version`. |
 
-**Commit plan:** No extra commit — semver gate + `decision-semver.ts` fold into existing Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; version fields on ledger editor UI fold into the UI commit.
+**Commit plan:** No extra commit — semver gate + `decision-semver.ts` fold into existing Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; version fields on project **Decisions** tab UI fold into **23-B** layer-1 commit.
 
 ---
 
@@ -824,7 +830,7 @@ All auto-applied actions are **revertible** (**Decision 13R**).
 | **13-B** | **`expired`** with `invalidation_source: 'agent'` | Distinguishes from human revoke in UI | Overloads `expired` (also used for bulk/TTL) |
 | **13-C** | **`pending_agent_invalidation`** — stays **`active`/binding** until Chris confirms | Safest | Defeats purpose of high-confidence auto; agents still blocked incorrectly |
 | **13-D** | **Supersede** — requires inline **`replacement_chosen_option`** in fence | New active row with explicit successor policy | Agents rarely know the “right” new answer; conflicts with **Decision 3** flow when they do |
-| **13-E (recommended)** | **`revoked`** (or **`expired`**) **immediately** when threshold + guardrails pass; parallel **`agent_invalidation_events[]`** on document for reversibility; **Revert** in UI creates a **new active** entry (supersede chain) copying prior `chosen_option` if Chris disagrees (**Decision 13R**) | Binding drops on next dispatch; full audit; no bogus replacement text | Two parallel audit structures unless folded into `invalidation_events[]` |
+| **13-E (recommended)** | **`revoked`** (or **`expired`**) **immediately** when threshold + guardrails pass; parallel **`agent_invalidation_events[]`** on document for reversibility; **Revert** in project **Decisions** tab / **drawer** (**23-B**) creates a **new active** entry (supersede chain) copying prior `chosen_option` if Chris disagrees (**Decision 13R**) | Binding drops on next dispatch; full audit; no bogus replacement text | Two parallel audit structures unless folded into `invalidation_events[]` |
 
 **Recommendation:** **13-E** — treat auto-invalidation as **revoke** (preferred label) or **expired** if Chris wants UI color distinct from human revoke; store agent metadata on the entry + event log.
 
@@ -1332,7 +1338,7 @@ Merge **per-project** overrides into `project_config.local_ai_fleet[]` (**roadma
 |--------|-------------|------|------|
 | **21-UI-A** | **Settings → Local models** — master list: name, role, on/off, health, CPU/RAM, last use, **View logs** | Discoverable; matches Docker Desktop mental model | Another settings surface |
 | **21-UI-B** | **Orchestration / Analyze tab** strip — only models relevant to gap-audit + invalidation | Contextual | Easy to miss install Docker CTA |
-| **21-UI-C (recommended)** | **Settings → Local models** (full registry + install Docker wizard) **+** compact **status chips** on Orchestration when a run needs a stopped model | Balance discovery and context | Two UI touchpoints |
+| **21-UI-C (recommended)** | **Settings → Local models** (full registry + install Docker wizard) **+** compact **status chips** on project **Orchestration** tab when a run needs a stopped model | Balance discovery and context; distinct from **23-B** Decisions tab |
 
 **Per-row controls:** toggle **Enabled**, **Start now / Stop**, link to **Docker install status**, show **pinned image digest**, **GGUF hash**, **loopback URL** (read-only), **last health check**.
 
@@ -1417,7 +1423,7 @@ Reuse **[Gap 1](#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm)**
 | **&gt; 60%** | — | **`pending_confirm`** |
 | any | **yes** | **`pending_confirm`** (or immediate **`pending_confirm`** queue row) |
 
-Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_signals[]` for Orchestration / ledger UI.
+Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_signals[]` for Orchestration trace + project **Decisions** tab (**23-B**).
 
 #### Interaction with **Decision 9** and **Decision 13**
 
@@ -1432,7 +1438,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 | Surface | Content |
 |---------|---------|
 | **Orchestration tab** (or project orchestration settings) | **Decision blast-radius signal table** editor alongside **brief blast-radius** table (**Decision 8** merge pattern): weights, caps, forcing, ratio cutoffs **30 / 60** |
-| **Analyze / ledger** | Row badge: **Inferred · score 42%** / **Pending confirm** / **Confirmed**; link to signal breakdown; **Revert** for notice-tier rows |
+| **Project Decisions tab** (**23-B**) | Row badge: **Inferred · score 42%** / **Pending confirm** / **Confirmed**; signal breakdown; **Revert** for notice-tier rows; also in **drawer** when action required |
 | **Code defaults** | `src/app/core/decision-blast-radius-config.ts` — `DEFAULT_DECISION_BLAST_RADIUS_SIGNAL_TABLE`, ratio thresholds |
 
 #### Tests (when implemented)
@@ -1462,6 +1468,28 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 **Recommendation:** **22-A** (**approved**) — deterministic table + tiered outcomes + **`decision-confirm-request`** for live human promotion; optional **22-D** shadow telemetry behind config flag (**approved optional**, default **off**). **Binding with approved D2-B:** confirmed/formal → **active**; inferred → **D22**.
 
 **PR placement:** Implement with **Gap 2** ledger extract per approved **D2-B** / **22-A**.
+
+---
+
+### Decision 23 — Where do decisions surface in the app UI?
+
+**Status: APPROVED** — Chris selected **Option B**, **Dec 31, 2026, ~4:52 PM ET**. Binds **[Gap 3](#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue)** layout.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **23-A** | Keep **everything** on **task Analyze tab → Decisions** (extend current read-only list) | Least new chrome; smallest diff | Project-wide rules buried inside a task; poor home for conflict queue and bulk reset |
+| **23-B (APPROVED)** | **Three layers:** (1) **Project page → Decisions tab** (with Chat, Git, Prompts, Skills, Agents, Graph, **Orchestration**) = **full ledger**, conflict queue, **`pending_confirm`**, notice-tier revert list, **World changed**, filters; (2) **Task Analyze → Decisions** = **filtered** binding/upcoming for **this task** only + link to full ledger; (3) **Global top-bar badge** (human-action count) → **right drawer** to accept/reject/revert from **any screen** | Project policy visible; task context stays light; urgent items interrupt without navigation | More routes/components; badge count rules must stay in sync |
+| **23-C** | **Global modal only** — single overlay for all decision work | One entry point | Modal overload; hard to browse full ledger history |
+
+**Concrete scenarios (per option):**
+
+- **23-A:** Chris opens task **“Add OAuth”** Analyze tab to find the project rule “no Google until launch” — it is mixed with task-only grilling noise; he never sees **`pending_confirm`** from another task’s DONE scan.
+- **23-B:** Mid-task an agent emits **`decision_conflict`** on “use PostgreSQL only”; top-bar badge shows **1**; Chris opens the **drawer**, accepts supersede, returns to chat — never opens project Decisions tab. Later he opens **Decisions** tab to run **World changed** on the whole graph.
+- **23-C:** Chris needs to edit a ledger row and resolve a conflict — same fullscreen modal stacks both flows; loses graph context.
+
+**Badge count (layer 3) includes:** pending **`decision_conflict`** (**3-A**), **`pending_confirm`** (**22-A**), **notice-tier** inferred rows with one-click revert, agent **invalidations** at/above human-review threshold (**13**) — dedupe where one row appears in multiple buckets.
+
+**Recommendation:** **23-B** (**approved**). Implement in **Gap 3** commits per updated [commit breakdown](#commit-breakdown-gap-3).
 
 ---
 
@@ -1589,4 +1617,4 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **20-A′**, **22-A** (optional **22-D** shadow off by default), judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build. **Open:** how decisions surface in app UI — Chris reviewing (may follow up).*
+*Plan author: implementation agent. **Approved for gap closure:** **1-A**, **2-B**, **3-A**, **20-A′**, **22-A** (optional **22-D** shadow off by default), **23-B**, judge telemetry; **ORI-1** ship gate for **20-A′** bundle; remainder awaiting Chris approval to build.*
