@@ -22,8 +22,9 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **3** | **A** — **Conflicts** tab queues drive **supersede** / review-branch merge; **23-B** ledger edit for proactive fixes | **~4:50 PM ET** (Chris); **9-RC ~6:05 PM ET** | **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** on decisions review sub-branch (**6-T E-review**). Legacy fenced **`decision_conflict`** → migrate to token (**recommendation**). |
 | **9-RC** | **Rule conflict surfacing** — agent semantic check on extracted binding set only; proposed fix on **`--bp-decisions-review-*`**; **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`**; **Conflicts** tab (**4-A′**-style row) | **Dec 31, 2026, ~6:05 PM ET** (Chris **approved**) | Part of **[Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)**. |
 | **9** | **F′ (APPROVED)** — **`rule_type`** graph \| project \| epoch; semver window on any type; **World changed** (epoch rules only by default); **`rules`/`applicable` CLI**; deterministic precedence **PR-2** | **Dec 31, 2026, ~6:06 PM ET** (Chris) | Directions **~5:57–6:01 PM ET**; **9-RC ~6:05 PM ET**. Supersedes bulk-invalidate-all **F**. |
-| **10** | **A (APPROVED)** — **omit** invalidated rules from agent prompts; settled by **`rules`/`applicable`** (**F′**) — agents see applicable binding/upcoming only | **Dec 31, 2026, ~6:07 PM ET** (Chris) | **B** / **C** not pursued. [Decision 10](#decision-10--show-invalidated-decisions-in-dispatch-as-non-binding-context). |
+| **10** | **A (APPROVED)** — **omit** invalidated rules from agent prompts; settled by **`rules`/`applicable`** (**F′**) — agents see **`binding_rules`** only in prompts | **Dec 31, 2026, ~6:07 PM ET** (Chris) | **B** / **C** not pursued. [Decision 10](#decision-10--show-invalidated-decisions-in-dispatch-as-non-binding-context). |
 | **11** | **A′ (APPROVED)** — **`version_line.json`** on **`develop`** → **`binding_major_minor`** for extractor only; no task override (**FIX-FWD**) | **Dec 31, 2026, ~6:15 PM ET** (Chris) | **11-T1** dropped. Factory sync shelved **~6:13 PM ET**. |
+| **12** | **A (APPROVED)** — **omit** upcoming rules from all agent prompts; **`upcoming_rules[]`** UI-only (**23-B** Decisions tab) | **Dec 31, 2026, ~6:16 PM ET** (Chris) | **B** / **C** declined. [Decision 12](#decision-12--upcoming-not-yet-effective-version-gated-decisions-in-dispatch). |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
 | **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
@@ -34,7 +35,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **10**, **11**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **10**, **11**, **12**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -168,7 +169,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | **9** | **APPROVED** — **F′** + **`rules`/`applicable`** + **PR-2** (Chris **~6:06 PM ET**); includes **9-RC** (~6:05 PM ET) |
 | **10** | **APPROVED** — **A** omit invalidated; resolved by **`rules`/`applicable`** (Chris **~6:07 PM ET**) |
 | **11** | **APPROVED** — **A′** (`version_line.json` on **develop** only, **FIX-FWD**, no **11-T1**). Chris **~6:15 PM ET** | Factory: **`versions check`**, **11-M1**, **11-B2** [deferred](#deferred--battleplan-project-onboarding--software-factory) ~6:13 PM ET |
-| 12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **12** | **APPROVED** — **A** omit upcoming from agent prompts; **`upcoming_rules[]`** for UI only (Chris **~6:16 PM ET**) |
+| 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -390,7 +392,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 
    **Layer 1 — Project page → Decisions tab** (alongside Chat, Git, Prompts, Skills, Agents, Graph, proposed **Orchestration**): **primary** ledger surface (browse/edit history). Full list with **Edit**, **Revoke**, **Supersede** (**Decision 2**; **`rule_type`** + version window **Decision 9 F′**). Badges **Graph rule** | **Project rule** | **Epoch rule**; **Upcoming** | **Binding** | **Expired** (+ version window text when set) | **Superseded** | **Revoked** | **Pending confirm** | **Inferred · score %** (**22-A**). **World changed** (**F′** default: epoch rules only; danger options for graph/project wipe); filters (tag, scope, status). **Action queues** for day-to-day triage live in the drawer (layer 3), not duplicated as separate modals.
 
-   **Layer 2 — Task Analyze tab → Decisions (filtered):** binding/upcoming for **this task** + **Open full ledger** link; `last_dispatch_decision_ids` + dispatch warnings.
+   **Layer 2 — Task Analyze tab → Decisions (filtered):** **binding** rules for dispatch context + **upcoming** from extractor for display only (**D12 A**) + **Open full ledger** link; `last_dispatch_decision_ids` + dispatch warnings.
 
    **Layer 3 — One global “Needs attention” badge + one right-side drawer (tabbed inbox):**
    - **Badge:** single total count (sum of tab queues); label **Needs attention**; opens drawer from any screen.
@@ -411,7 +413,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | `src/app/core/decision-invalidation-score.ts` | **New** — **Decision 13L** judge (local logprob / optional API) |
 | `tools/decision-judge/` (optional) | Local judge sidecar: llama.cpp server or thin MCP wrapper (**Decision 13L**, **15**) |
 | `src/app/core/decision-invalidation-apply.ts` | **New** — scope thresholds, guardrails, auto-revoke/expire (**Decision 13**) |
-| `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`** (shared package) for binding + upcoming blocks (**F′**, **D10–12**) |
+| `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`**; inject **`binding_rules`** only into agent prompts (**D10** / **D12 A**); passes **`upcoming_rules[]`** to UI only |
 | `packages/battleplan-cli/` (name **proposed**) | **`score`**, **`rules`/`applicable`**; **PR-2** + major-minor gate goldens (**D11** in-scope); **`versions check`** deferred |
 | `src/app/core/decision-rule-conflict-parse.ts` | **New** — **`tryParseBattleplanRuleConflictFromAssistant`** (token + `REVIEW_BRANCH` + `CONFLICT:` lines); shares ingest path with legacy fence parser |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem` (`kind`, `review_branch`, `conflict_pairs`), invalidation audit, project fields |
@@ -437,7 +439,8 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 - Unit: `resolveDecisionConflict` logic (supersede chain) in `decision-ledger.test.ts` or new `decision-conflict.test.ts`.
 - Unit: bulk invalidation — excluded from **`binding_rules`** via golden fixture.
 - Unit / golden: **`rules`/`applicable`** byte-stable output across epoch/scope/version matrices; precedence **PR-2** + conflict → no binding line.
-- Unit: dispatch prompt built from CLI output only; omits invalidated ids.
+- Unit: dispatch prompt = **`binding_rules`** / `--prompt-block` only; **no** upcoming section; omits invalidated ids (**D12 A**).
+- Golden: extractor fixtures assert **`upcoming_rules[]`** present in JSON but **excluded** from dispatch prompt snapshots.
 - Store: optional shallow test via engine public API.
 - Manual: gap-audit High hold → **Approvals** (**4-A′**); agent **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** → **Conflicts** tab merge/reject; legacy fence → **Conflicts**; `pending_confirm` → **Pending decisions**; bulk reset on Decisions tab.
 - Unit: likelihood 74 → audit only; 75+ → target entry non-binding; guardrail blocks project-scope auto (**Decision 13**).
@@ -658,13 +661,14 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 | **Command** | **`rules`** or **`applicable`** (exact subcommand name **proposed**; one canonical name in implementation) |
 | **Logic** | Reuses **`isBindingDecision()`** (and upcoming filter per **D12**) — **no second binding implementation** in app or agent prompts |
 | **Inputs** | `decision_ledger.json` + **context JSON:** `project_id`, `graph_id`, `task_id`, `ledger_epoch`, **`binding_major_minor`** per **D11 A′** (`version_line.json` at **develop** tip only) |
-| **Outputs** | **Deterministic, sorted JSON** (+ optional **`--prompt-block`** markdown): **`binding_rules[]`**, **`upcoming_rules[]`** — each item: `decision_id`, `rule_type`, `scope`, version window fields, human-readable **text** (`question` + `chosen_option` or equivalent); **`excluded_counts`** by reason: `superseded`, `revoked`, `expired`, `wrong_epoch`, `out_of_version_window`, `out_of_scope`, `not_active`, … |
+| **Outputs** | **Deterministic, sorted JSON**: **`binding_rules[]`**, **`upcoming_rules[]`** (UI-only per **D12 A**), **`excluded_counts`**; optional **`--prompt-block`** = **`binding_rules`** markdown only (no upcoming section) |
 | **Invariant** | Same inputs → **byte-identical** stdout (stable key order, stable sort: e.g. `decision_id` ascending within each list) |
 
 **Consumers:**
 
-- **Battleplan dispatch** (`decision-propagate.ts`): run CLI (or import same library entry as CLI) to build **Decisions already made — do not re-ask** and **Upcoming** blocks (**D10** / **D12**) — never inject the raw ledger.
-- **Cloud agents:** **standing instruction** after sync with **`develop`**: run **`rules`/`applicable`** first; treat **only CLI output** as binding policy — **never** interpret `decision_ledger.json` directly.
+- **Battleplan dispatch** (`decision-propagate.ts`): CLI → **Decisions already made — do not re-ask** from **`binding_rules[]` only** (**D10** / **D12 A**); never inject raw ledger or **`upcoming_rules[]`** into Execute / feedback prompts.
+- **Battleplan UI (**23-B**)**: **`upcoming_rules[]`** → Decisions tab **Upcoming** badge / filters — not dispatch.
+- **Cloud agents:** after **`develop`** sync, run **`rules`/`applicable`**; treat **`binding_rules[]`** as sole binding policy in prompts — **ignore** `upcoming_rules[]` for agent text; never read raw ledger.
 
 **Deterministic precedence — PR-2 (APPROVED ~6:06 PM ET):** **Battleplan / CLI only** — no semantic “nature of conflict” reasoning. **Step 1:** **`active`** supersede-chain **heads** only. **Step 2:** same **conflict key** (normalized `tag` / `question_id` — **proposed**) → **narrower scope wins**. **Step 3:** tie at scope → **`epoch` > `graph` > `project`**. Clear-cut pairs never reach the agent gate.
 
@@ -745,7 +749,7 @@ Use **`semver`** for **major/minor** ordering only; **ignore PATCH** on both rul
 | Concern | Behavior |
 |---------|----------|
 | **Dispatch — binding** | **`rules`/`applicable` CLI** + **PR-2** in package; then **subtract** any `decision_id` in pending **`rule_conflict`** queue (**9-RC**). |
-| **Dispatch — upcoming** | Same CLI **`upcoming_rules[]`** (**Decision 12**). |
+| **Dispatch — upcoming** | **None** — **D12 A (approved)**; **`upcoming_rules[]`** consumed by UI only. |
 | **Dispatch — invalidated** | **Decision 10 A (approved)** — omitted from agent prompts; **`excluded_counts`** only. |
 | **Conflicts tab** | **9-RC** token ingest + legacy fence (**Decision 3**); no Battleplan semantic judge. |
 | **Agent invalidation** | **Decision 13** — auto-revoke/expire by threshold; respects `rule_type` (epoch-tier **13L** thresholds ≠ epoch **rule type**). |
@@ -759,7 +763,7 @@ Use **`semver`** for **major/minor** ordering only; **ignore PATCH** on both rul
 
 ### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~6:07 PM ET**. **Settled by [Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)** **`rules`/`applicable` extractor** — agents (and Battleplan dispatch) only receive the **applicable** **`binding_rules`** / **`upcoming_rules`** sets, never stale or invalidated ledger rows. Rows that fail binding gates appear only in **`excluded_counts`** (audit/UI), not in Execute / feedback prompts.
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~6:07 PM ET**. **Settled by [Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)** **`rules`/`applicable` extractor** — agent prompts include **`binding_rules[]` only**; invalidated rows in **`excluded_counts`** (audit/UI). **`upcoming_rules[]`** is separate (**Decision 12 A**).
 
 **Effective policy (**A**):** **Omit** invalidated entries entirely from agent-facing blocks. Covers **World changed** epoch drops, bulk wipes, **`expired`/`revoked`/`superseded`**, version window, scope mismatch, pending **`rule_conflict`** withholds (**9-RC**), and **D13** auto-invalidation (informational-only invalidations below threshold never entered binding). Distinct from **upcoming** (**Decision 12**).
 
@@ -796,15 +800,14 @@ Git file **`battleplan/projects/{id}/version_line.json`** on **`git.source_branc
 
 ### Decision 12 — **Upcoming** (not-yet-effective) version-gated decisions in dispatch?
 
-Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (**MAJOR.MINOR** gate: `effective_from_major_minor` &gt; **`binding_major_minor`** per **D11 A′**). Battleplan/agents use CLI `--prompt-block` for the optional **Upcoming** section.
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~6:16 PM ET**. **Settled by [Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)** **`rules`/`applicable` extractor** — same split as **approved Decision 10 A** for invalidated rows.
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A** | **Omit** from all prompt sections (visible in UI only) | Simplest prompts while line &lt; scheduled rule | Agents may redo work that will be forbidden later |
-| **B (recommended)** | Block *“Upcoming decisions (not binding until **MAJOR.MINOR X.Y** — do not implement yet)”* + `decision_id` | Current **develop** line below **X.Y**; scheduled rules visible but non-binding | Must cite **X.Y** only (no patch); **FIX-FWD** — no alternate binding line |
-| **C** | Show upcoming only when `binding_major_minor` is one **minor** below `effective_from` | Less noise | Magic policy |
+**`upcoming_rules[]`:** rows with `effective_from_major_minor` &gt; **`binding_major_minor`** (**D11 A′**), still `active` under **F′** gates. Emitted in CLI JSON for **Battleplan UI only** — project **Decisions** tab (**23-B**) **Upcoming** badge / version window text; task Analyze may list them for humans. **Not** included in Execute, feedback, re-execute, or cloud-agent prompts. No *“Upcoming decisions…”* prompt block.
 
-**Recommendation:** **B** — symmetric to **approved Decision 10 A**. Ledger UI badge shows **Upcoming · until 1.5** (major.minor).
+| Option | Status |
+|--------|--------|
+| **A (APPROVED)** | Omit upcoming from all agent prompts; UI reads **`upcoming_rules[]`** |
+| **B**, **C** | **Declined** (Chris **~6:16 PM ET**) |
 
 ---
 
@@ -2037,7 +2040,7 @@ Template for **6-T** (today’s code):
 | Subcommand | **Decision** | **Inputs** | **Output** |
 |------------|--------------|------------|------------|
 | **`score`** (required for **E**) | **1-A**, **D22**, **8-A′′′** | Change set JSON; `task_graphs.json` + `decision_ledger.json`; `scoring_config.json` | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
-| **`rules`** / **`applicable`** (**9 F′**) | **D9–D12** | `decision_ledger.json` + context (`binding_major_minor`, …) | `binding_rules[]`, `upcoming_rules[]`, `excluded_counts`, optional `--prompt-block` |
+| **`rules`** / **`applicable`** (**9 F′**) | **D9–D12** | `decision_ledger.json` + context (`binding_major_minor`, …) | `binding_rules[]`, `upcoming_rules[]` (UI), `excluded_counts`; `--prompt-block` = binding only (**D12 A**) |
 Shared library exports: **`isBindingDecision`**, **MAJOR.MINOR** helpers (read **`version_line.json`**), **PR-2** precedence (**F′** approved). **`versions check`** subcommand **deferred** ([software factory](#deferred--battleplan-project-onboarding--software-factory)). Package defaults for scoring if config absent.
 
 Keeps **Decision 1-A** intact. Agent **standing order:** after **`develop`** sync → **`rules`/`applicable`** → semantic conflict gate (**9-RC**). **`score`** before **E-auto** vs **E-review**.
@@ -2225,7 +2228,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**), **`version_line.json`** / **D11 A′**; **`score`** stub until Phase 2 | **1–5**, **9**, **10**, **11**, **20**, **22**, **23** |
+| **1** | Gap closure … **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** / **D11 A′**; **`score`** stub until Phase 2 | **1–5**, **9**–**12**, **20**, **22**, **23** |
 | **2** | Complete shared CLI package: **`score`** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags); publish/pin version for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
 | **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
 | **4** | **D21** Docker local models fleet | **21** |
