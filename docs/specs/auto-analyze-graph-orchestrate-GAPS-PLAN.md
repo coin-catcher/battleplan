@@ -48,7 +48,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 2–19, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| 2–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
@@ -784,7 +784,7 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 - **xAI structured JSON judge** — possible but **uncalibrated** and **no logprobs** on Grok 4.x.
 - **Task-agent self-reported %** — **audit-only** (never auto-apply).
 
-**Recommendation:** **(3) Tiered hybrid** — default **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (Apache, thinking off) for laptops/CPU (**approved 20-A′**); **Qwen3.5-2B** lighter tier; **Qwen2.5-1.5B** fallback; optional **Qwen4-35B-A3B** workstation / **7B / Qwen3-4B dense / user-supplied 3B / MoE** in settings; **optional OpenJev GGUF** when user downloads **Q4_K_M** (~16.5 GB) and **≥24 GB** VRAM. **OpenAI (2)** / **TypeSafe Jev API** opt-in escalation only. See **[How the local judge works](#how-the-local-judge-model-works-plain-language)**, **[OpenJev reconsidered](#openjev-reconsidered-license-hardware-decision-13l--16)**, **Decision 19**.
+**Recommendation:** **(3) Tiered hybrid** — default **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (Apache, thinking off) for **invalidation only** on laptops/CPU (**approved 20-A′**); **Qwen3.5-2B** lighter tier; **Qwen2.5-1.5B** fallback; **gap-audit blast radius** uses **approved Decision 1-A** (cloud), not the local judge; optional **Qwen4-35B-A3B** workstation / **7B** / **MoE** in settings; **optional OpenJev GGUF** when user downloads **Q4_K_M** (~16.5 GB) and **≥24 GB** VRAM. **OpenAI (2)** / **TypeSafe Jev API** opt-in escalation only. See **[How the local judge works](#how-the-local-judge-model-works-plain-language)**, **[OpenJev reconsidered](#openjev-reconsidered-license-hardware-decision-13l--16)**, **Decision 19**.
 
 *Status:* **13L not approved** — hybrid shape above aligns with **approved 20-A′** until Chris votes on **13L** explicitly.
 
@@ -1208,22 +1208,160 @@ Full pass-1 rows remain valid for non-Qwen candidates; **Inkling** still **exclu
 
 ---
 
+### Decision 21 — Local model runtime: Docker container-per-model?
+
+**Status:** **Not approved** — architecture requirement from Chris (owner), **Dec 31, 2026, ~4:27 PM ET**.
+
+**PR placement:** **Follow-up** after the current gap-closure PR — **not** in scope for the four-gap PR. Rationale: invalidation judge stays **shadow-only** until **ORI-1**; gap plan may ship a **minimal** judge path (**Decision 15** loopback / `node-llama-cpp`) first. **D21** is the target runtime for the **fleet** once Chris approves.
+
+#### Requirement (Chris, paraphrased)
+
+Local models — starting with **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** for **invalidation** (**20-A′**), later more **specialized** models — run in **Docker**, **one specialized model per container**. Battleplan must:
+
+1. **Ensure Docker is available** — detect **Docker Desktop** / Engine; guide or install with **explicit user consent** if missing.
+2. **Control Docker programmatically** — create/start/stop containers, **health** monitoring, surface status in the app so the user can **manually turn individual local models on or off**.
+
+**Chris dev reference:** **Windows** host + **WSL2** + **Ubuntu 24**; shipping surface **Electron 35** desktop.
+
+#### Target architecture (container-per-model)
+
+| Layer | Design |
+|-------|--------|
+| **One container = one model role** | e.g. `battleplan-judge-invalidation-qwen35-4b`, future `battleplan-assistant-openscad-…` — **not** one mega-container with every GGUF |
+| **Image** | **Pinned** `llama.cpp` **server** image (digest in registry) matching **ORI-1** / Battleplan’s validated build; env vars for chat template / `enable_thinking` policy |
+| **Weights** | **Bind-mount or named volume** `battleplan-models-cache` → container `models/` (GGUF from first-run download or registry URI); **SHA-256** in app registry |
+| **Network** | **`127.0.0.1` only** — publish `llama-server` port to loopback (e.g. `127.0.0.1:18xxx` per container); **no** LAN exposure by default |
+| **Resources** | `mem_limit` / CPU quota per container; optional **`--gpus all`** (or device request API) when GPU judge enabled |
+| **API to Battleplan** | **Loopback HTTP** (`/completion` logprobs) — aligns with **Decision 15-A**; optional thin **MCP** wrapper **outside** the container talks HTTP inward (**15-B**) |
+| **Sidecar** | Gap-plan **`decision-judge`** becomes **orchestration client** + HTTP to container(s), not necessarily the process hosting weights |
+
+**Lifecycle (main process owns):**
+
+```text
+pull image (if stale) → create container (registry spec) → start → wait health → route traffic
+  → user off / idle timeout → stop (optional remove) → restart policy on crash (unless user disabled)
+```
+
+| Phase | Behavior |
+|-------|----------|
+| **Pull** | On registry `image_digest` change or missing local image |
+| **Create** | Fixed name prefix `battleplan-local-*`; labels `battleplan.model_id`, `battleplan.role` |
+| **Health** | HTTP `GET /health` or lightweight completion probe; mark **degraded** if RAM thrash / OOM |
+| **Idle shutdown** | Configurable minutes without judge calls → **stop** container (weights stay on volume) |
+| **User toggle** | **Off** = stop + do not auto-start on next invalidation until user turns **On** |
+
+**GPU (Windows / WSL2):** Docker Desktop **WSL2 backend** + [GPU support in WSL](https://docs.docker.com/desktop/features/gpu/) — typically **NVIDIA** drivers on Windows, **WSL2 distro** sees GPU when Desktop passes it through. **CPU-only** path remains default for laptops. Treat GPU availability as **runtime probe** (`nvidia-smi` in container or llama.cpp GPU build flag), not assumed.
+
+**Model / container registry (app config):**
+
+```json
+{
+  "local_model_registry": [
+    {
+      "registry_id": "invalidation-judge-default",
+      "role": "invalidation_judge",
+      "judge_model_id": "Qwen/Qwen3.5-4B",
+      "container_image": "ghcr.io/coincatcher/battleplan-llamacpp-server:…",
+      "image_digest_pin": "sha256:…",
+      "gguf_volume": "battleplan-models-cache",
+      "gguf_path_in_volume": "Qwen3.5-4B-Q4_K_M.gguf",
+      "loopback_host": "127.0.0.1",
+      "loopback_port": 18041,
+      "enabled": true,
+      "user_stopped": false,
+      "resource_limits": { "memory_mb": 6144, "cpus": 4 },
+      "gpu": "optional",
+      "idle_stop_minutes": 30
+    }
+  ]
+}
+```
+
+Merge **per-project** overrides into `project_config.local_ai_fleet[]` (**roadmap** below) — same schema + `pinned_in_repo` adapters later.
+
+#### Docker detection and install
+
+| Detection | Mechanism |
+|-----------|-----------|
+| **CLI** | `docker version` / `docker info` (exit 0, Server section present) from Electron **main** |
+| **Engine API** | `//./pipe/docker_engine` (Windows named pipe) or `unix:///var/run/docker.sock` (Linux/WSL2) — same check **dockerode** uses |
+| **Desktop vs Engine-only** | Parse `docker info` for **Docker Desktop** context vs raw **docker-ce** on Linux |
+
+**Install / enable paths (user consent required — Battleplan must not silently install without approval):**
+
+| OS | Options (*verify URLs/commands at implementation time*) |
+|----|-----------------------------------------------------------|
+| **Windows** | **winget install Docker.DockerDesktop**; or open [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) installer; ensure **WSL2** feature + backend enabled |
+| **macOS** | **brew install --cask docker**; or Docker Desktop `.dmg` |
+| **Linux** | Distro **apt** `docker.io` / Docker’s [apt repo](https://docs.docker.com/engine/install/ubuntu/); or [get.docker.com](https://get.docker.com/) script — Chris **Ubuntu 24** in WSL may use Engine inside distro while Desktop owns integration |
+
+**Licensing (*verify primary*):** [Docker Subscription Service Agreement](https://www.docker.com/legal/docker-subscription-service-agreement/) — **Docker Desktop** may require a **paid subscription** for **large enterprises** (historically **>250 employees** or **>$10M** revenue thresholds; terms change — **re-check** before shipping an installer flow). **Docker Engine** (CLI-only on Linux) has different terms. Document in UI: “Docker is a third-party product; your org may need a license.”
+
+**Fallback when Docker unavailable:**
+
+| Fallback | Behavior |
+|----------|----------|
+| **F1** | **Native** pinned **`llama-server`** / **`node-llama-cpp`** in main (current gap-plan path) |
+| **F2** | **Judge disabled** — invalidation fence ingest **audit-only**; **shadow off**; prompt user to install Docker or enable native path |
+| **F3** | **Ollama** external (user-managed) if detected — reuse **Decision 16** optional path |
+
+#### Programmatic control — options
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **21-A** | **[dockerode](https://github.com/apocas/dockerode)** in Electron **main** — create/start/stop/inspect/logs via **Engine API** | Typed API; streams logs; health via `inspect.State`; no shell parsing | Must handle **Windows pipe** vs Unix socket; version skew with Engine |
+| **21-B** | **Shell `docker` CLI** from main (`execFile`) | Matches admin docs; easy bootstrap | Fragile parsing; quoting; harder log streaming; security footguns |
+| **21-C** | **`docker compose`** per fleet file checked into repo or generated in app data | Declarative multi-service; good for dev | **Compose v2** lifecycle less granular for **per-model on/off** toggles; file sync |
+| **21-D** | **Hybrid** — **compose** (or templated YAML) defines **image + volumes**; **dockerode** for **start/stop/health/toggle** per container name | Reproducible specs + fine UI control | Two code paths to test |
+
+**Recommendation:** **21-A** for v1 fleet control (matches Chris “spin up, monitor, list, on/off”); optionally generate compose from registry for **power users** (**21-D** later). **Avoid 21-B** except one-shot `docker version` smoke test. **Image definitions** may live as Battleplan-maintained Dockerfiles (pinned llama.cpp commit).
+
+#### UI — options
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **21-UI-A** | **Settings → Local models** — master list: name, role, on/off, health, CPU/RAM, last use, **View logs** | Discoverable; matches Docker Desktop mental model | Another settings surface |
+| **21-UI-B** | **Orchestration / Analyze tab** strip — only models relevant to gap-audit + invalidation | Contextual | Easy to miss install Docker CTA |
+| **21-UI-C (recommended)** | **Settings → Local models** (full registry + install Docker wizard) **+** compact **status chips** on Orchestration when a run needs a stopped model | Balance discovery and context | Two UI touchpoints |
+
+**Per-row controls:** toggle **Enabled**, **Start now / Stop**, link to **Docker install status**, show **pinned image digest**, **GGUF hash**, **loopback URL** (read-only), **last health check**.
+
+#### Decision summary
+
+| Sub-decision | Recommendation |
+|--------------|----------------|
+| Runtime topology | **Container-per-model** + shared **model volume** |
+| Battleplan ↔ inference | **Loopback HTTP** to `llama-server` (**Decision 15-A**); MCP optional wrapper |
+| Control plane | **dockerode** (**21-A**) |
+| Docker missing | Detect → consent-based install → else **F1** native or **F2** disabled |
+| UI | **21-UI-C** |
+| This PR | **Follow-up** — not gap-closure scope |
+
+**Open verification:** Docker Desktop **silent install** enterprise policies; **Electron packaged** app invoking **winget**; **WSL2** distro binding when Battleplan runs on Windows but Engine is in Ubuntu.
+
+---
+
 ## Roadmap note: per-project local AI fleet (vision only)
 
-*Not a feature plan, **no** commit scope, **no** timeline — design north star only.*
+*Not a feature plan, **no** commit scope, **no** timeline — design north star only. **Runtime direction:** [Decision 21](#decision-21--local-model-runtime-docker-container-per-model) (**Docker container-per-model**, **not approved**).*
 
-Battleplan will eventually act as a **registry and runtime coordinator** for **specialized local models per project**, not only a single invalidation judge:
+Battleplan will act as a **registry and runtime coordinator** for **specialized local models per project**, not only a single invalidation judge. The coordinator **owns Docker lifecycle** (pull/create/start/stop/health) for each registered model and exposes **on/off** toggles in the app (**D21**).
 
-| Role | Examples (Chris / ecosystem) |
-|------|------------------------------|
-| **General local LLM** | Qwen / Llama-class chat for summaries |
-| **Coding agents** | Already delegated to Cursor; local helpers for offline prompts |
-| **JEV-style numeric judges** | OpenJev optional path; Qwen + calibration; future per-project LoRA readouts |
-| **Domain specialists** | **OpenSCAD / 3D** assistants, **PCB** / KiCad-style models (Chris already uses via another assistant) |
+| Role | Examples (Chris / ecosystem) | Container posture (future) |
+|------|------------------------------|----------------------------|
+| **Invalidation judge** | **Qwen3.5-4B** (**20-A′**) | First fleet member — `invalidation_judge` role |
+| **General local LLM** | Qwen / Llama-class chat for summaries | Separate container when added |
+| **Coding agents** | Cursor cloud default; optional local helpers | Optional container |
+| **JEV-style numeric judges** | OpenJev optional path; Qwen + calibration | Likely **user GPU** container or native — **NC** weights not bundled |
+| **Domain specialists** | **OpenSCAD / 3D**, **PCB** / KiCad-style models | **One specialist = one container** |
 
-**Per-project pinning:** `project_config.local_ai_fleet[]` (future) entries such as `{ role, base_model_id, gguf_path_or_uri, adapter_lora_id, adapter_sha256, calibrated_platt?, pinned_in_repo?: true }` — **QLoRA adapters** versioned **with the project repo** (hash recorded so clones reproduce the same judge/assistant).
+**Per-project pinning:** `project_config.local_ai_fleet[]` (future) extends with **D21** fields, e.g. `{ registry_id, role, base_model_id, container_image, image_digest_pin?, gguf_path_or_uri, loopback_port, enabled, user_stopped, adapter_lora_id, adapter_sha256, calibrated_platt?, pinned_in_repo?: true }` — **QLoRA adapters** versioned **with the project repo** (hash recorded so clones reproduce the same judge/assistant).
 
-**First step from this gap plan:** `decision-judge` **sidecar** + **model registry** + **calibration/label pipeline** (**Decision 13**, [Future path](#future-path-calibrating-the-local-judge)) — same plumbing later registers OpenSCAD/PCB models without reinventing download, loopback/MCP, or per-project config.
+**Phasing:**
+
+1. **Gap-closure PR** — invalidation **shadow** judge + evidence cards + telemetry (**ORI-1**); minimal **Decision 15** transport (loopback or in-process).
+2. **Follow-up (D21)** — Docker detection/install UX, **dockerode** control plane, **Settings → Local models** UI, first container **`invalidation-judge-default`**.
+3. **Later** — additional specialists per project; shared **models cache** volume; fleet entries in `local_ai_fleet[]`.
 
 ---
 
@@ -1318,6 +1456,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 13L:** confirm **hybrid local-default** vs **20-D** Ollama-only (**20-A′** approved for bundle).
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
+- **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
