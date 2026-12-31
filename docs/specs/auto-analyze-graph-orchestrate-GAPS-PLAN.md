@@ -1102,43 +1102,74 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 #### Open research: benchmark comparison (invalidation judge candidates)
 
-*Research pass:* **Dec 31, 2026** (docs only). **Method:** Compile **primary** model-card / official-blog benchmarks and **HF `LICENSE`** checks; compare **first-token logprob** yes/no suitability (dense decoder **Instruct**, thinking **disabled** where applicable). **Did not run** Battleplan ledger fixtures — **no AUROC/ECE/Brier on invalidation rows** yet; rankings below are **proxy** scores for Chris to approve or schedule ORI-1 task eval later.
+*Research passes:* **Dec 31, 2026** (docs only). **Pass 2** adds **Qwen3.5** / **Qwen4** from official HF cards ([API listing](https://huggingface.co/api/models?author=Qwen&sort=createdAt), Chris-verified) plus GGUF sizes from [bartowski](https://huggingface.co/bartowski) / [ggml-org](https://huggingface.co/ggml-org) where listed.
 
-**Task fit (judge):** Needs reliable **one-word Yes/No** under a fixed prompt → **IFEval** (instruction adherence) is the closest published proxy; **MMLU-Pro** / **HellaSwag** indicate background reasoning; **none** of these models publish **invalidation-specific logprob calibration** (post-hoc Platt still required — [GPT-4 report](https://arxiv.org/pdf/2303.08774.pdf) Fig. 8 on RLHF vs calibration, **Mar 23, 2023**, *verified primary*).
+**Did not run** Battleplan ledger fixtures — **ORI-1** ([below](#ori-1--battleplan-native-judge-benchmark-remaining-work)) remains the **deciding** test (**AUROC**, **ECE**, **Brier**, latency, RAM).
 
-**Qwen3 dense vs MoE (*verified primary*):** Open **Qwen3-0.6B … 32B** are **dense** decoders (**Apache 2.0** per [Qwen3 blog](https://qwenlm.github.io/blog/qwen3/), **Apr 29, 2025**)). **Qwen3-30B-A3B** / **235B-A22B** are **MoE** (128 experts, 8 active/token) — **out of scope** for bundled default; separate **G2** tier only.
+##### How to use published benchmarks (proxy vs deciding)
 
-| Rank | Model (Instruct unless noted) | Params | Dense / MoE | License (*verified* HF/blog unless noted) | Q4_K_M GGUF | CPU laptop viability | IFEval / MMLU-Pro / HellaSwag (proxies) | Logprob / thinking notes |
-|------|------------------------------|--------|-------------|-------------------------------------------|-------------|----------------------|----------------------------------------|---------------------------|
-| **1** | **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** — **approved 20-A default** | 1.54B | Dense | **Apache 2.0** ([LICENSE](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE)) | **940 MB** ([bartowski](https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF), HF API **Dec 2026**) | **Feasible** CPU; ~2 GB RAM class (*secondary* plan est.) | IFeval **42.5**; MMLU-Pro **28.5**; HellaSwag **68.3** (*verified* [Qwen2.5-LLM blog](https://qwenlm.github.io/blog/qwen2.5-llm/), **Sep 19, 2024**) | Standard 1-token Yes/No; uncalibrated logprobs |
-| **2 (proposed)** | **[Qwen3-1.7B-Instruct](https://huggingface.co/Qwen/Qwen3-1.7B-Instruct)** | 1.7B | **Dense** (no experts in Qwen3 dense family table) | **Apache 2.0** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) | ***Uncertain*** — no `bartowski/Qwen3-1.7B-*` Q4 found **Dec 2026**; ***estimate ~1.0–1.2 GB*** Q4 by param ratio vs 1.5B (*secondary*) | Same class as 1.5B (*estimate*) | IFeval **74.0** (*no extended thinking*) vs Qwen2.5-3B **65.6** ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) table, **2025**) | Set **`enable_thinking: false`** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) for first-token judge |
-| **3** | **[SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct)** | 1.7B | Dense | **Apache 2.0** (card) | **1006 MB** (bartowski, **Dec 2026**) | Feasible CPU | IFeval **56.7**; MMLU-Pro **19.3**; HellaSwag **66.1** (*verified* [SmolLM2 card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct), paper [arXiv:2502.02737](https://arxiv.org/abs/2502.02737) **2025**) | No thinking tokens |
-| **4** | **[Qwen3-4B-Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct)** | 4B | **Dense** | **Apache 2.0** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) | ***Estimate ~2.3–2.6 GB*** Q4 (*secondary*; no bartowski Q4 listing **Dec 2026**) | CPU OK but slower; ~4 GB RAM *est.* | IFeval **68.9** no-thinking; Global MMLU **65.1** ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)); base MMLU-Pro MCF **41.07** (*same table*) | **`enable_thinking: false`** required for logprob judge |
-| **5** | **[SmolLM3-3B](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)** | 3B | Dense | **Apache 2.0** (card) | GGUF via [SmolLM3 collection](https://huggingface.co/collections/HuggingFaceTB/smollm3-686d33c1fdffe8e635317e23) — quant sizes not pinned here | Feasible; hybrid reasoning default | IFeval **76.7** `/no_think` vs **71.2** extended ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)) | **Must** disable thinking (`/no_think` or `enable_thinking=False`) |
-| **6** | **[Phi-4-mini-instruct](https://huggingface.co/microsoft/Phi-4-mini-instruct)** | 3.8B | Dense | **MIT** ([card](https://huggingface.co/microsoft/Phi-4-mini-instruct)) | No bartowski Q4 found **Dec 2026**; Phi-3.5-mini Q4 **2282 MB** reference | Feasible; flash-attn bias GPU | MMLU **67.3**; MMLU-Pro **52.8**; HellaSwag **69.1** (*verified* Microsoft card table) | Reasoning-trained; logprob calibration **unknown** |
-| **7** | **[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct)** (optional **16-G**) | 7.61B | Dense | **Apache 2.0** | **4466 MB** (bartowski, **Dec 2026**) | Heavy CPU; GPU or patience | IFeval **71.2**; MMLU-Pro **56.3** (*verified* [Qwen2.5 blog](https://qwenlm.github.io/blog/qwen2.5-llm/)) | Strong upgrade path |
-| **8** | **[Llama-3.2-3B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct)** | ~3B (1.23B–3B family) | Dense | **Llama 3.2 Community License** ([card](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct), **Sep 25, 2024**) — **not Apache** | **1925 MB** (bartowski) | Feasible CPU | IFeval **71.6** in SmolLM3 compare row; MMLU lower vs Qwen3-4B | Commercial allowed under Meta license + AUP |
-| **9** | **[Llama-3.2-1B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct)** | ~1.2B | Dense | **Llama 3.2** | **770 MB** (bartowski) | Lightest footprint | Fewer head-to-head invalidation proxies published on card (*gap*) | Same license posture as 3B |
-| **10** | **[Qwen2.5-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct)** | 3.09B | Dense | **Qwen Research** — NC / commercial grant ([LICENSE](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE)) | **1840 MB** (bartowski) | Feasible CPU | IFeval **58.2**; MMLU-Pro **43.7** (*verified* Qwen2.5 blog) | **User-download only** per **20-A** |
-| **11** | **[google/gemma-3-1b-it](https://huggingface.co/google/gemma-3-1b-it)** | 1B text | Dense (text head) | **Gemma Terms of Use** ([card](https://huggingface.co/google/gemma-3-1b-it)) | Not surveyed | OK on device per Google copy | HellaSwag **62.3** PT 1B (*verified* Gemma 3 card table) | Gemma redistribution ≠ Apache |
-| **12** | **[ibm-granite/granite-3.0-2b-instruct](https://huggingface.co/ibm-granite/granite-3.0-2b-instruct)** | ~2.5B | Dense | **Apache 2.0** (card, **Oct 21, 2024**) | Not surveyed | OK | IFeval **46.07** self-reported on HF (*primary card leaderboard*) | Enterprise summary tasks |
-| **13** | **[microsoft/Phi-3.5-mini-instruct](https://huggingface.co/microsoft/Phi-3.5-mini-instruct)** | 3.8B | Dense | **MIT** | **2282 MB** Q4 (bartowski) | Feasible | Superseded in Microsoft tables by Phi-4-mini on MMLU-Pro | Same family as Phi-4 |
-| **—** | **Inkling** ([`thinkingmachines/Inkling`](https://huggingface.co/thinkingmachines/Inkling), [`Inkling-2-Small`](https://huggingface.co/thinkingmachines/Inkling-2-Small)) | **975B / 41B act.**; **594B / 17B act.** | **MoE** multimodal | Apache 2.0 on flagship (*[model card](https://thinkingmachines.ai/model-card/inkling/)*, **Jul 15, 2026**) | **Not laptop** — Inkling 2 Small docs cite **≥500 GB aggregate VRAM** ([HF card](https://huggingface.co/thinkingmachines/Inkling-2-Small)) | **Not viable** for Battleplan local judge | High broad benchmarks; irrelevant at laptop scale | **Excluded** from bundle shortlist |
+Earlier ranking used **IFEval** as the **only** cross-model column available on many legacy cards. **Revised policy for desk research:**
 
-**CPU latency (*secondary*, not invalidation-specific):** Public **~15 tok/s** class for **Qwen2.5-1.5B** CPU (*[AIContenders](https://www.aicontenders.dev/local/Qwen/Qwen2.5-1.5B-Instruct)*); **~35 tok/s** gen on desktop i7 for **Qwen2.5-3B** + llama.cpp (*[NEXUSPEC](https://www.nexuspec.com/articles/b-2026-11-02-llamacpp-cpu-qwen25-3b.html)*, **Nov 2026**). Single-token judge calls ≈ **one forward step** — expect **~0.1–2 s** on laptop CPU for 1.5B–3B class (*estimate*), **uncertain** until Battleplan pins a reference machine.
+| Role | Benchmarks | Why |
+|------|------------|-----|
+| **Primary proxies (official Qwen3.5+ cards)** | **IFEval** + **MMLU-Pro** in **Instruct (Non-Thinking)** rows; add **MMLU-ProX** when listed | Instruction following ≈ yes/no judge adherence; MMLU-Pro ≈ reasoning over messy text; ProX ≈ multilingual robustness ([Qwen3.5-2B README](https://huggingface.co/Qwen/Qwen3.5-2B)) |
+| **Legacy / cross-vendor** | **IFEval** + **MMLU-Pro** from older blogs/cards ([Qwen2.5-LLM](https://qwenlm.github.io/blog/qwen2.5-llm/)) | Compare **Qwen2.5-1.5B** (approved default) to successors |
+| **Deciding (not run yet)** | **ORI-1** labeled invalidation rows | Leaderboard proxies do not measure **logprob calibration** on ledger excerpts |
 
-**Calibration / logprob evidence:** No candidate publishes **yes/no logprob calibration** on legal or product-decision tasks. Treat all raw **P(yes)** as **uncalibrated** until **v2** labels ([Future path](#future-path-calibrating-the-local-judge)).
+**Thinking vs non-thinking:** For **Qwen3.5**, cards split **Non-Thinking** vs **Thinking** tables on the **0.8B/2B** README ([example](https://huggingface.co/Qwen/Qwen3.5-2B)); **4B/9B** main tables report headline **IFEval** / **MMLU-Pro** with API **`chat_template_kwargs: { enable_thinking: false }`** for non-thinking mode ([Qwen3.5-4B README](https://huggingface.co/Qwen/Qwen3.5-4B)). Judge path: **always disable thinking** (`enable_thinking: false` / `reasoning_effort="off"` on Qwen4).
 
-##### Ranked shortlist (bundle default + optional)
+**Logprob / Gated DeltaNet:** **Qwen3.5** uses **Gated DeltaNet + Gated Attention** hybrid stacks ([Qwen3.5-2B Model Overview](https://huggingface.co/Qwen/Qwen3.5-2B)); **Qwen4** adds **MoE + n-gram PLE** ([Qwen4-35B-A3B README](https://huggingface.co/Qwen/Qwen4-35B-A3B)). Cards claim **llama.cpp / Ollama / Unsloth** support ([Qwen4 HF blog](https://huggingface.co/blog/qwen4), **Dec 2026**). **Battleplan has not verified** `/completion` **logprobs** on these architectures — treat as **ORI-1 gate** (*secondary risk* until measured).
 
-| Tier | Recommendation |
-|------|----------------|
-| **Keep bundled default** | **Qwen2.5-1.5B-Instruct** — **Chris-approved 20-A**; smallest **verified** Apache Q4 (**940 MB**); adequate IFeval; lowest redistribution risk narrative. |
-| **Proposed change (needs new Chris approval — *not* applied)** | **Qwen3-1.7B-Instruct** as bundled default — **Apache 2.0** dense, materially higher **IFeval (74 vs 42.5)** in published tables, similar param class; confirm GGUF artefact + CPU latency on reference laptop before **20-A′** vote. |
-| **Best optional Apache upgrades (settings)** | **Qwen3-4B-Instruct** (quality) or **Qwen2.5-7B-Instruct** (proven GGUF **4.5 GB**); **SmolLM3-3B** only with **`enable_thinking: false`**. |
-| **Avoid bundling** | **Qwen2.5-3B** (Qwen Research), **Gemma** (custom terms), **Inkling** (scale), **MoE** judges for default path. |
+##### Qwen3.5 & Qwen4 — verified card facts (Dec 31, 2026)
 
-**Newer Qwen small (*Dec 2026*):** **Qwen3-0.6B** also exists in the **Apache** dense set ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) — weaker than 1.7B; not ranked above **1.5B** on published IFeval comparisons in the SmolLM3 table.
+| Model | Created (HF API) | License | Arch (*verified* README) | Context | Q4_K_M GGUF (*verified* HF tree) | IFEval | MMLU-Pro | MMLU-ProX | Mode for judge numbers |
+|-------|------------------|---------|--------------------------|---------|----------------------------------|--------|----------|-----------|-------------------------|
+| **[Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B)** | **2026-02-28** | **Apache 2.0** | Hybrid **Gated DeltaNet**; **0.87B** weights (API); marketing cites sparse MoE — **no** `num_experts` in `config` | **262,144** | **552 MB** [bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-0.8B-GGUF) | **52.1** | **29.7** | **34.6** (Thinking multilingual table on [2B README](https://huggingface.co/Qwen/Qwen3.5-2B)) | **Non-Thinking** rows on [0.8B/2B card](https://huggingface.co/Qwen/Qwen3.5-2B) |
+| **[Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B)** | **2026-02-28** | **Apache 2.0** | **2B** LM params; layout **Gated DeltaNet → FFN** blocks — **not** separate total/active MoE like Qwen4 | **262,144** | **1331 MB** [bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF) | **61.2** / **78.6** think | **55.3** / **66.5** think | **52.3** think | **Non-Thinking** / Thinking per [README table](https://huggingface.co/Qwen/Qwen3.5-2B) |
+| **[Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** | **2026-02-27** | **Apache 2.0** | **4B** LM params; same hybrid family | **262k** native (up to **1.01M** YaRN per card) | **2873 MB** [bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF) | **89.8** | **79.1** | **71.5** | Card [Instruction Following table](https://huggingface.co/Qwen/Qwen3.5-4B); use **`enable_thinking: false`** for judge |
+| **[Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B)** | **2026-02-27** | **Apache 2.0** | **9B** hybrid | **262k+** | **5883 MB** [bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF) | **91.5** | **82.5** | **76.3** | Same table family as 4B ([README](https://huggingface.co/Qwen/Qwen3.5-9B)) |
+| **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** | **2026-12-03** | **Apache 2.0** | **MoE:** **35B** total / **3B** activated + **20B** n-gram embedding + **2B** MTP; 256 experts, **8+1** active ([README](https://huggingface.co/Qwen/Qwen4-35B-A3B)) | **1,048,576** | **~31.4 GB** Q4_K_M sum of 3 shards ([ggml-org](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF)); **~35.6 GB** single-file [bartowski](https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF) | *Image/scorecard only* on card | *Image/scorecard* | — | **`reasoning_effort="off"`** or **`enable_thinking=False`** ([README](https://huggingface.co/Qwen/Qwen4-35B-A3B)); **not** laptop CPU |
+
+**Qwen3.5 “MoE at 2B/4B”?** Cards describe an **efficient hybrid** with “sparse Mixture-of-Experts” in **marketing**, but **Model Overview** lists fixed **2B / 4B** language-model parameter counts and **Gated DeltaNet → FFN** layer recipes — **not** Qwen4-style **routed expert counts**. Treat **2B/4B as ~2B/4B hybrid VLMs**, not **3B-active MoE** (*verified* [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) vs [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)).
+
+**Other Qwen families on HF (not shortlist detail):** **Qwen3.6** (Apr 2026), **Qwen3.8** / **Flash-Next** (Aug 2026) — Chris API spot-check; no smaller **Qwen4** open weights yet ([Qwen4 README](https://huggingface.co/Qwen/Qwen4-35B-A3B): “open model series on its way”). **Smaller Qwen4** TBD.
+
+**Qwen4-35B-A3B hardware (*secondary*):** **~31–36 GB** on-disk Q4; **VRAM** likely **≥24 GB** class for GPU offload, **not** practical for **16 GB RAM laptop CPU** (*estimate*; blog shows **H100** recipes — [Qwen4 blog](https://huggingface.co/blog/qwen4)). Optional **high-end** tier only.
+
+##### Prior-generation & alternates (abbreviated; pass 1 retained)
+
+| Model | Q4_K_M | IFEval (non-think proxy) | MMLU-Pro (proxy) | License |
+|-------|--------|--------------------------|------------------|---------|
+| **Qwen2.5-1.5B-Instruct** (**approved 20-A**) | **940 MB** | **42.5** | **28.5** | Apache 2.0 |
+| Qwen3-1.7B-Instruct | *no bartowski Q4 pinned* | **74.0** (SmolLM3 compare) | — | Apache 2.0 |
+| Qwen2.5-7B-Instruct | **4466 MB** | **71.2** | **56.3** | Apache 2.0 |
+| SmolLM2-1.7B / Phi-4-mini / Llama 3.2 / Gemma / Inkling | per pass 1 | per pass 1 | per pass 1 | mixed |
+
+Full pass-1 rows remain valid for non-Qwen candidates; **Inkling** still **excluded** (laptop-infeasible MoE multimodal).
+
+**Calibration:** No invalidation logprob studies on these checkpoints ([GPT-4 calibration](https://arxiv.org/pdf/2303.08774.pdf) Fig. 8 — *verified primary* for RLHF hurting calibration only).
+
+##### Re-ranked shortlist (proxy benchmarks; **20-A unchanged**)
+
+| Rank | Candidate | Non-thinking IFEval / MMLU-Pro (*primary card*) | Bundle posture |
+|------|-----------|--------------------------------------------------|----------------|
+| **1** | **Qwen2.5-1.5B-Instruct** | **42.5** / **28.5** | **APPROVED 20-A** — remains binding until Chris votes **20-A′** |
+| **2** | **Qwen3.5-2B** | **61.2** / **55.3** | **Proposed 20-A′ (light)** — Apache; **1331 MB** Q4; best **size/IFEval** lift |
+| **3** | **Qwen3.5-4B** | **89.8** / **79.1** | **Proposed 20-A′ (quality)** — **2873 MB** Q4; strongest Apache small Qwen if ORI-1 confirms |
+| **4** | Qwen3.5-0.8B | **52.1** / **29.7** | Optional; marginal over 1.5B on MMLU-Pro |
+| **5** | Qwen3.5-9B | **91.5** / **82.5** | Settings / download only (**5.9 GB** Q4) |
+| **6** | **Qwen4-35B-A3B** | Scorecard image (*verified* presence; no IFEval cell in README) | **Optional high-end tier** — GPU workstation; **not** default |
+
+##### Proposed default for Chris (**not** applied — does **not** amend **20-A**)
+
+| Proposal | Rationale |
+|----------|-----------|
+| **Primary: `Qwen3.5-2B`** (+ Base/Instruct post-trained weights on [HF](https://huggingface.co/Qwen/Qwen3.5-2B)) | **Apache 2.0**; **~1.3 GB** Q4; **+19 pt** non-thinking **IFEval** vs approved **1.5B**; still laptop-plausible — pending **ORI-1** logprob + latency |
+| **Alternate: `Qwen3.5-4B`** | **~2.9 GB** Q4; much higher **IFEval / MMLU-Pro** on card; accept heavier download/CPU if invalidation AUROC wins on fixtures |
+| **Keep `Qwen2.5-1.5B`** until ORI-1 | If Qwen3.5 logprobs or latency fail on **Gated DeltaNet** in llama.cpp, **20-A** stands |
+| **Optional tier: `Qwen4-35B-A3B`** | Workstation **24 GB+** GPU; **`reasoning_effort="off"`**; **~31 GB+** Q4 artefact |
+
+**Verified vs secondary:** **Verified primary** = scores and architecture bullets copied from [Qwen3.5-0.8B/2B/4B/9B](https://huggingface.co/Qwen) README HTML tables, [Qwen4-35B-A3B README](https://huggingface.co/Qwen/Qwen4-35B-A3B), HF API `license`/`createdAt`, bartowski/ggml-org **file sizes**. **Secondary** = CPU tokens/s, laptop RAM fit for Qwen4, logprob support on DeltaNet, interpreting 4B table as non-thinking-equivalent without separate row.
 
 ---
 
@@ -1239,7 +1270,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 
 **Desk research completed** **Dec 31, 2026** → [Open research: benchmark comparison](#open-research-benchmark-comparison-invalidation-judge-candidates) under **Decision 20**.
 
-**Still open:** Run labelled **Battleplan invalidation** fixtures on a **reference Windows laptop** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM** per model; use results to confirm or reject **proposed Qwen3-1.7B** bundle change (**not** applied without Chris approval).
+**Still open:** Run labelled **Battleplan invalidation** fixtures on a **reference Windows laptop** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM** per model; include **`Qwen3.5-2B`**, **`Qwen3.5-4B`**, and approved **`Qwen2.5-1.5B`**; use results to confirm or reject proposed **20-A′** bundle (**Qwen3.5**; **not** applied without Chris approval).
 
 ---
 
