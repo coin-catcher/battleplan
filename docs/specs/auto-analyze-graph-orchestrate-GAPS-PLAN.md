@@ -27,7 +27,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit brief/structural queue (**4-A′**); **Conflicts** = **`decision_conflict`**; **Pending decisions** = **`pending_confirm`**, invalidation review, notice-tier revert. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Locks **Gap 2** trust policy. Echoes **`rule_type` + scope** per **9 F′** (pending). |
-| **9** | **F′** (Chris’s direction — **pending final yes**) — **`rule_type`:** graph (default) \| project \| epoch; semver as optional window on any type; **World changed** drops epoch rules only | **Dec 31, 2026, ~5:57–5:59 PM ET** (Chris direction) | **Not binding** until Chris confirms. **Supersedes** bulk-invalidate-all **F** default. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows). |
+| **9** | **F′** (Chris’s direction — **pending final yes**) — **`rule_type`:** graph (default) \| project \| epoch; semver window; **World changed**; **`rules` / `applicable` CLI** (shared scorer package) | **~5:57–5:59 PM ET** direction; **~6:01 PM ET** applicable-rules extractor refinement | **Not binding** until Chris confirms. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows). |
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
@@ -160,7 +160,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 
 | Decision | Status |
 |----------|--------|
-| 9–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**9:** **F′** Chris direction ~5:57–5:59 PM ET, **pending final yes**; **24:** leans **B** / **24-P-B**) |
+| 9–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**9:** **F′** pending final yes; **~6:01 PM ET** applicable-rules CLI refinement; **24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -403,7 +403,8 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | `src/app/core/decision-invalidation-score.ts` | **New** — **Decision 13L** judge (local logprob / optional API) |
 | `tools/decision-judge/` (optional) | Local judge sidecar: llama.cpp server or thin MCP wrapper (**Decision 13L**, **15**) |
 | `src/app/core/decision-invalidation-apply.ts` | **New** — scope thresholds, guardrails, auto-revoke/expire (**Decision 13**) |
-| `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**); excludes agent-invalidated rows |
+| `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`** (shared package) for binding + upcoming blocks (**F′**, **D10–12**) |
+| `packages/battleplan-cli/` (name **proposed**) | **`score`** + **`rules`/`applicable`**; **`isBindingDecision`**, precedence **PR-2**, golden fixtures |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem`, `AgentDecisionInvalidationAuditItem`, project fields |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
 | `docs/BATTLEPLAN_STORAGE_V2.md` | Document v2 ledger fields + **`scoring_config.json`** (**8-A′′′**) |
@@ -418,15 +419,16 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 ### Commit breakdown (Gap 3)
 
 1. `feat(decision-ledger): persist decision_conflict queue, agent invalidation parse/apply, and engine CRUD` (**Decisions 3**, **13**)
-2. `feat(decision-ledger): temporal epoch, bulk invalidation, and binding filter at dispatch` (**Decision 9**)
+2. `feat(decision-ledger): temporal epoch, bulk invalidation, applicable-rules CLI, dispatch binding` (**Decision 9 F′** incl. **~6:01 PM** extractor)
 3. `feat(decision-ledger): project Decisions tab — ledger edit/revoke/supersede, queues, bulk reset` (**23-B** layer 1)
 4. `feat(decision-ledger): task binding filter + Needs attention badge and tabbed drawer` (**23-B** layers 2–3; **4-A′** Approvals tab; fold Gap 1 UI here if not committed in Gap 1 #4)
 
 ### Tests
 
 - Unit: `resolveDecisionConflict` logic (supersede chain) in `decision-ledger.test.ts` or new `decision-conflict.test.ts`.
-- Unit: bulk invalidation — pre-epoch entries not in `decisionsForTask` binding set; post-supersede new entry is binding.
-- Unit: dispatch prompt omits invalidated ids; `last_dispatch_decision_ids` mismatch handling.
+- Unit: bulk invalidation — excluded from **`binding_rules`** via golden fixture.
+- Unit / golden: **`rules`/`applicable`** byte-stable output across epoch/scope/version matrices; precedence **PR-2** + conflict → no binding line.
+- Unit: dispatch prompt built from CLI output only; omits invalidated ids.
 - Store: optional shallow test via engine public API.
 - Manual: gap-audit High hold → badge **1** → **Approvals** tab → collapsed row → Approve (**4-A′**); agent `decision_conflict` → **Conflicts** tab; `pending_confirm` → **Pending decisions** tab; bulk reset from project Decisions tab.
 - Unit: likelihood 74 → audit only; 75+ → target entry non-binding; guardrail blocks project-scope auto (**Decision 13**).
@@ -594,7 +596,7 @@ Prerequisite: **Scorer CLI** reads **`scoring_config.json`** (**8-A′′′**) 
 
 ### Decision 9 — Temporal ledger: rule types, “world has changed”, semver windows
 
-**Status: Chris’s direction — Option F′ — pending final yes** (**Dec 31, 2026, ~5:57–5:59 PM ET**).
+**Status: Chris’s direction — Option F′ — pending final yes** (**~5:57–5:59 PM ET**; **applicable-rules CLI** refinement **~6:01 PM ET**).
 
 **Problem:** Decisions are **time-varying policy**. Chris must supersede/revoke individuals, bulk-reset when assumptions change, and schedule rules across release lines — without semver being a fourth “rule type.”
 
@@ -628,6 +630,34 @@ Prerequisite: **Scorer CLI** reads **`scoring_config.json`** (**8-A′′′**) 
 
 1. **Epoch + project:** Epoch rule *“skip writing tests while prototyping”* and project rule *“always use Postgres”*. Prototype ends → **World changed** → test rule **gone**; Postgres **still binding**.
 2. **Project + semver:** *“Project rule, starting at 1.5: use new auth module”* → `rule_type: project`, `effective_from_version: 1.5.0`. Task on **1.4.2** hotfix (**D11**) **not bound**; **1.5** task **bound**.
+
+**Refinement (~6:01 PM ET, still pending final yes):** **Deterministic applicable-rules extractor** — *rules* = ledger decision rows. The ledger can grow large across epochs, scopes, and semver windows; **neither agents nor Battleplan** should scan or reason over the full file at dispatch.
+
+| | |
+|--|--|
+| **Package** | Same **shared Node/TS CLI** as the scorer (**6-T** §0), **pinned version** (e.g. vendored `packages/battleplan-cli` or `@coin-catcher/battleplan-cli`) |
+| **Command** | **`rules`** or **`applicable`** (exact subcommand name **proposed**; one canonical name in implementation) |
+| **Logic** | Reuses **`isBindingDecision()`** (and upcoming filter per **D12**) — **no second binding implementation** in app or agent prompts |
+| **Inputs** | Path or stdin: `decision_ledger.json`; **context JSON:** `project_id`, `graph_id`, `task_id`, document `ledger_epoch` (+ per-graph epochs if present), `task_version` per **D11** |
+| **Outputs** | **Deterministic, sorted JSON** (+ optional **`--prompt-block`** markdown): **`binding_rules[]`**, **`upcoming_rules[]`** — each item: `decision_id`, `rule_type`, `scope`, version window fields, human-readable **text** (`question` + `chosen_option` or equivalent); **`excluded_counts`** by reason: `superseded`, `revoked`, `expired`, `wrong_epoch`, `out_of_version_window`, `out_of_scope`, `not_active`, … |
+| **Invariant** | Same inputs → **byte-identical** stdout (stable key order, stable sort: e.g. `decision_id` ascending within each list) |
+
+**Consumers:**
+
+- **Battleplan dispatch** (`decision-propagate.ts`): run CLI (or import same library entry as CLI) to build **Decisions already made — do not re-ask** and **Upcoming** blocks (**D10** / **D12**) — never inject the raw ledger.
+- **Cloud agents:** **standing instruction** after sync with **`develop`**: run **`rules`/`applicable`** first; treat **only CLI output** as binding policy — **never** interpret `decision_ledger.json` directly.
+
+**Conflicting applicable rules (precedence — recommendation below):** after supersede-chain collapse, if two **binding** rules still contradict on the same policy topic, **do not guess** — emit **`applicable_rules_conflict`** (or reuse **`decision_conflict`** shape with `source: applicable_rules`) and surface a **Needs attention** drawer item (**23-B**; recommended **Conflicts** tab or **Pending decisions** sub-queue).
+
+| Precedence option | Rule | Scenario |
+|-------------------|------|----------|
+| **PR-1** | **`epoch` > `graph` > `project`** (type order always) | Project *“always Postgres”* + epoch *“use SQLite while prototyping”* → **epoch** wins until **World changed**. |
+| **PR-2** | **`graph` > `project`**; **`epoch`** only as **temporary override** when `rule_type: epoch` and epoch gate passes | Same as PR-1 for epoch vs project; graph rule *“Redis for auth graph”* beats project *“Postgres everywhere”* on that graph without needing epoch. |
+| **PR-3** | **Narrowest scope only** (ignore type except epoch gate) | Subtree-scoped row beats graph-wide row on same graph — but epoch vs project tie unclear without type order. |
+
+**Recommendation: PR-2** — matches **F′** intent: **project** = broad baseline, **graph** = local default, **`epoch`** = explicit **temporary override** for the current generation. **Step 1:** only **`active`** heads of each **supersede** chain participate. **Step 2:** among heads that share the same **conflict key** (e.g. normalized `tag` / `question_id` — field **proposed**), apply **narrower scope wins** (task/subtree &gt; graph &gt; project). **Step 3:** if still tied at same scope, **`epoch` > `graph` > `project`**. Unresolved after step 3 → **Needs attention** item, **no** binding line in prompt until Chris resolves.
+
+**Tests (F′ extractor):** **golden-file** tests — fixture ledgers under e.g. `packages/battleplan-cli/fixtures/applicable-rules/` (many epochs, scopes, semver windows, supersede chains); snapshot **full JSON output** + optional markdown block; Vitest in package; Battleplan imports package for integration smoke.
 
 #### Alternatives / superseded (not approved)
 
@@ -675,22 +705,22 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 
 | Concern | Behavior |
 |---------|----------|
-| **Dispatch — binding** | `isBindingDecision(entry, { rule_type, scope, ledger_epoch, task_version, graph_id })` — epoch rules require `ledger_epoch_at_creation === ledger_epoch`; graph/project match scope + semver window. |
-| **Dispatch — upcoming** | **Decision 12** — `active` + semver `effective_from_version` &gt; `task_version` (any `rule_type`). |
-| **Dispatch — invalidated** | **Decision 10** — omit `expired` / `revoked` / `superseded` / stale **epoch** rules after World changed; graph/project unchanged by default bump. |
+| **Dispatch — binding** | **`rules`/`applicable` CLI** (or shared lib) — not ad-hoc ledger loops in renderer. Under the hood: `isBindingDecision(…)` + **PR-2** precedence + conflict detection. |
+| **Dispatch — upcoming** | Same CLI **`upcoming_rules[]`** (**Decision 12**). |
+| **Dispatch — invalidated** | **Decision 10** — excluded from CLI **`binding_rules`**; counts in **`excluded_counts`** (not in agent prompt by default). |
 | **`decision_conflict`** | Binding-only (**Decision 3**); dismiss if row fails `rule_type`/epoch/semver gate. |
 | **Agent invalidation** | **Decision 13** — auto-revoke/expire by threshold; respects `rule_type` (epoch-tier **13L** thresholds ≠ epoch **rule type**). |
 | **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `invalidation_events[]` `{ event_id, at, by, reason, epoch_before, epoch_after, invalidate_epoch_rules_only?, invalidate_graph_rules_graph_id?, invalidate_all_project_rules? }`. Entry: **`rule_type`:** `graph` \| `project` \| `epoch`; **`scope`** (graph id / project / subtree per kind); `ledger_epoch_at_creation` (required for `epoch` rules); `effective_from_version?`, `effective_until_version?`; status `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: `rule_type: graph`, epoch `1`. |
 | **UI (**23-B**)** | Badges: **`Graph rule`** \| **`Project rule`** \| **`Epoch rule`** + **Binding** / **Upcoming** / **Expired**; show **version window** when set; **World changed** dialog with default + danger options. |
 | **DONE fallback** | Inferred rows → **`rule_type: graph`**, current `graph_id`; semver only when parseable from text/JSON. |
 
-**Commit plan:** No extra commit — semver gate + `decision-semver.ts` fold into existing Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; version fields on project **Decisions** tab UI fold into **23-B** layer-1 commit.
+**Commit plan:** Fold semver + **`isBindingDecision`** + **`rules`/`applicable`** into Gap 3 commit *“temporal epoch, bulk invalidation, and binding filter at dispatch”*; **golden fixtures** live in shared CLI package (see [Build process](#build-process-approved)); Decisions tab UI in **23-B** layer-1.
 
 ---
 
 ### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-Applies to rows failed by **World changed** (epoch rules per **F′**), optional graph/project bulk wipes, **`expired`/`revoked`/`superseded`**, **`effective_until_version`** passed, or **agent auto-invalidation** (**Decision 13**) — **not** to **upcoming** rows (**Decision 12**). Right after auto-invalidation, the next dispatch on dependents **omits** that `decision_id` from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
+Applies to rows counted in **`rules`/`applicable`** **`excluded_counts`** (not in **`binding_rules`**) — **World changed** epoch drops, bulk wipes, **`expired`/`revoked`/`superseded`**, version window, scope, **D13** auto-invalidation — **not** **upcoming** (**D12**). Dispatch builds prompts from **CLI output only** (**F′ ~6:01 PM**); invalidated ids are **omitted** from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -719,7 +749,7 @@ Used by **F′** semver windows and **Decision 12** upcoming filters.
 
 ### Decision 12 — **Upcoming** (not-yet-effective) version-gated decisions in dispatch?
 
-Applies when `status === 'active'`, binding gates pass (**F′** `rule_type`/epoch), and `effective_from_version` &gt; `task_version` (any rule type).
+Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (same `isBindingDecision` gates except semver `effective_from_version` &gt; `task_version`). Battleplan/agents use CLI markdown/json for the optional **Upcoming** prompt section — not a separate ledger walk.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -1658,7 +1688,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 **Scenarios (per option):**
 
 - **24-A:** CI launches Battleplan.exe/.AppImage, marks task **A** DONE, waits for native gap-audit host — needs live Cursor or deep main-process mocks anyway.
-- **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt contains **A**’s decision id; zero `pageerror`.
+- **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt matches **`rules`/`applicable`** output for fixture context (contains **A**’s binding `decision_id`); zero `pageerror`.
 - **24-C:** Same as 24-B but WDIO config — team maintains two browser drivers.
 
 **24-B gap:** Does not execute real **main-process fs** or OS dialogs. **Mitigation (Chris, ~5:06 PM ET):** **[heuristics checklist](#electron-responsiveness-heuristics)** + IPC contract tests in Vitest/**24-B** so Electron rules are enforced without launching Electron every PR; optional/nightly **24-A** for residual risk (see [perf options](#d24--performance-testing-nfr-1)).
@@ -1747,7 +1777,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 | **D5-A (APPROVED)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
 | **D24-B (pending)** | **Follow-up PR** — Playwright functional spec + **heuristic perf** (**24-P-B**) | Proves **4-A′** / **23-B** UI; **IPC contract** tests share fixtures |
 
-**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; reply text blobs; Vitest → `MemoryRepository`; Playwright → IndexedDB seed.
+**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; reply text blobs; Vitest → `MemoryRepository`; Playwright → IndexedDB seed. Add **`applicable-rules-large-ledger.json`** (multi-epoch / scope / semver) for **D24** perf (**H13**) and cross-check against CLI golden files in **`packages/battleplan-cli/fixtures/applicable-rules/`** (**9 F′**).
 
 **Recommendation:** **24-B** when Chris approves; **reject 24-C** (WDIO); perf **24-P-B** (**unapproved**).
 
@@ -1951,17 +1981,18 @@ Template for **6-T** (today’s code):
 
 **Retained guardrails:** **S1**, **V1**, **C1**, **F1** under Option E; **S2**/**S3**/**F2** superseded.
 
-##### 0 — Shared deterministic scorer CLI (required for E)
+##### 0 — Shared deterministic CLI package (required for E + **9 F′**)
 
-Extract **D1** brief/config blast-radius and **D22** decision scoring into a **standalone** Node/TS package with a thin bash entry, e.g. **`npx @coin-catcher/battleplan-score`** or a **pinned vendored** script in repo (exact package name **proposed**).
+**One** Node/TS package (pinned / vendored), e.g. **`packages/battleplan-cli`** or **`npx @coin-catcher/battleplan-cli`** (name **proposed**) with subcommands:
 
-| | |
-|--|--|
-| **Inputs** | Proposed **change set JSON**; `task_graphs.json` + `decision_ledger.json`; **`battleplan/projects/{id}/scoring_config.json`** (from ref being scored — see **8-A′′′** drift rule) |
-| **Output** | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
-| **Invariant** | Same inputs → same output everywhere; package defaults if config file absent |
+| Subcommand | **Decision** | **Inputs** | **Output** |
+|------------|--------------|------------|------------|
+| **`score`** (required for **E**) | **1-A**, **D22**, **8-A′′′** | Change set JSON; `task_graphs.json` + `decision_ledger.json`; `scoring_config.json` | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
+| **`rules`** / **`applicable`** (**9 F′ ~6:01 PM**) | **D9–D12** dispatch | `decision_ledger.json` + context (`project_id`, `graph_id`, `task_id`, epochs, **`task_version`**) | `binding_rules[]`, `upcoming_rules[]`, `excluded_counts`, optional `--prompt-block`; **byte-identical** for same inputs |
 
-Keeps **Decision 1-A** intact: tiers come from **code/config**, not agent prompt rules. Agent runs CLI **before** choosing **E-auto** vs **E-review**.
+Shared library exports: **`isBindingDecision`**, semver helpers, **PR-2** precedence, conflict detection. Package defaults for scoring if config absent.
+
+Keeps **Decision 1-A** intact: tiers come from **code/config**, not agent prompt rules. Agent runs **`score`** before **E-auto** vs **E-review**; runs **`rules`/`applicable`** after **`develop`** sync before treating any ledger row as policy.
 
 ##### E-auto — under threshold
 
@@ -2140,12 +2171,14 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 - Each line includes **acceptance check** and **proving test** (unit, integration, or named scenario).
 - **Exclude** rejected and superseded options.
 
+**Phase placement note (**9 F′ ~6:01 PM**, **recommended**):** **`rules`/`applicable`** lands in **Phase 1** (Gap 3 dispatch depends on it); **package layout** is shared with Phase 2 **`score`** — one repo package, two subcommands, one **`isBindingDecision`** implementation. Phase 1 must not fork binding logic in `decision-propagate.ts`.
+
 **Phased PRs** (reorder a phase only if a hard dependency requires it, and record why in the plan):
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | Gap closure (Gaps **1–4** per approved **1**, **2**, **3**, **4-A′**, **5**, **20-A′**, **22-A**, **23-B**, etc.) | **1–5**, **20**, **22**, **23**, gap sections |
-| **2** | Shared **scorer CLI** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags) | **6-A′′**, **6-T** |
+| **1** | Gap closure (Gaps **1–4** …) including **dispatch binding** via **`rules`/`applicable`** when **9 F′** approved — **ship CLI subcommand + golden tests in monorepo package** (library import from Electron); **`score` subcommand** may stub until Phase 2 | **1–5**, **9** (pending), **20**, **22**, **23**, gap sections |
+| **2** | Complete shared CLI package: **`score`** + **6-T Option E** (E-auto / E-review / E-human, sub-branches, tags); publish/pin version for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
 | **3** | **D24** UI harness + **NFR-1** perf / heuristics (**24-P-B** when approved) | **24**, NFR-1 |
 | **4** | **D21** Docker local models fleet | **21** |
 
