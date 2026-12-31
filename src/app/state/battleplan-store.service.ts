@@ -680,6 +680,16 @@ export class BattleplanStore {
     return graphEdgesForRun(project, this.tasks());
   });
   readonly graphOrchestrationRun = computed(() => this.project()?.graph_orchestration ?? null);
+  readonly orchestrationGapAuditInFlight = computed(
+    () => this.graphOrchestrationRun()?.gap_audit?.in_flight ?? null,
+  );
+  readonly orchestrationPendingStructural = computed(
+    () => this.graphOrchestrationRun()?.gap_audit?.pending_structural ?? null,
+  );
+  readonly orchestrationGapAuditAmendmentLog = computed(
+    () => this.graphOrchestrationRun()?.gap_audit?.amendment_log ?? [],
+  );
+  readonly decisionLedgerEntries = signal<import('../core/decision-ledger').DecisionLedgerEntry[]>([]);
   readonly graphOrchestrationActive = computed(() => {
     const run = this.graphOrchestrationRun();
     return run?.status === 'running' || run?.status === 'paused';
@@ -2583,6 +2593,34 @@ export class BattleplanStore {
     });
   }
 
+  async loadDecisionLedger(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    const entries = await this.api.listDecisionLedgerEntries(projectId);
+    this.decisionLedgerEntries.set(entries);
+  }
+
+  async approveOrchestrationStructuralProposal(selectedOpIndexes?: number[]): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
+      await this.reloadTasks();
+      await this.refreshOrchestrationUiState();
+      this.notice.set('Orchestration structural graph changes applied.');
+    });
+  }
+
+  async rejectOrchestrationStructuralProposal(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.rejectOrchestrationStructuralProposal(projectId);
+      await this.refreshOrchestrationUiState();
+      this.notice.set('Orchestration structural proposal rejected.');
+    });
+  }
+
   async stopGraphOrchestration(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
@@ -3312,6 +3350,9 @@ export class BattleplanStore {
       item.project_id === project.project_id ? project : item
     )));
     this.syncProjectContext(project);
+    if (this.projectId() === project.project_id) {
+      void this.loadDecisionLedger();
+    }
   }
 
   private syncProjectContext(project: Project): void {

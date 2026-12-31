@@ -439,6 +439,7 @@ export class AppComponent implements OnInit {
   readonly graphOrchestrationTraceText = signal('');
   readonly graphOrchestrationTraceCopyNotice = signal('');
   readonly graphOrchestrationBlockersModalOpen = signal(false);
+  readonly orchestrationStructuralModalOpen = signal(false);
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -921,6 +922,24 @@ export class AppComponent implements OnInit {
 
   closeGraphOrchestrationBlockersModal(): void {
     this.graphOrchestrationBlockersModalOpen.set(false);
+  }
+
+  openOrchestrationStructuralModal(): void {
+    this.orchestrationStructuralModalOpen.set(true);
+  }
+
+  closeOrchestrationStructuralModal(): void {
+    this.orchestrationStructuralModalOpen.set(false);
+  }
+
+  async approveOrchestrationStructural(): Promise<void> {
+    await this.store.approveOrchestrationStructuralProposal();
+    this.closeOrchestrationStructuralModal();
+  }
+
+  async rejectOrchestrationStructural(): Promise<void> {
+    await this.store.rejectOrchestrationStructuralProposal();
+    this.closeOrchestrationStructuralModal();
   }
 
   async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {

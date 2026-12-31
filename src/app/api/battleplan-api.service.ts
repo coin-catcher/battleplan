@@ -471,6 +471,29 @@ export class BattleplanApi {
   agentHasQueuedCursorRuns(agentId: string): boolean {
     return this.engine.agentHasQueuedCursorRuns(agentId);
   }
+
+  listDecisionLedgerEntries(projectId: string) {
+    return this.engine.listDecisionLedgerEntries(projectId);
+  }
+
+  recordDecisionEntries(
+    projectId: string,
+    entries: import('../core/decision-ledger').DecisionLedgerEntry[],
+  ): Promise<void> {
+    return this.engine.recordDecisionEntries(projectId, entries);
+  }
+
+  approveOrchestrationStructuralProposal(projectId: string, selectedOpIndexes?: number[]): Promise<void> {
+    return this.engine.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
+  }
+
+  rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
+    return this.engine.rejectOrchestrationStructuralProposal(projectId);
+  }
+
+  revertOrchestrationGapAuditAmendment(projectId: string, auditId: string): Promise<void> {
+    return this.engine.revertOrchestrationGapAuditAmendment(projectId, auditId);
+  }
 }
 
 export type AgentEditorSaveInput = {
