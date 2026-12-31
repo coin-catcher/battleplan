@@ -22,6 +22,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **3** | **A** — **Conflicts** tab queues drive **supersede** / review-branch merge; **23-B** ledger edit for proactive fixes | **~4:50 PM ET** (Chris); **9-RC ~6:05 PM ET** | **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** on decisions review sub-branch (**6-T E-review**). Legacy fenced **`decision_conflict`** → migrate to token (**recommendation**). |
 | **9-RC** | **Rule conflict surfacing** — agent semantic check on extracted binding set only; proposed fix on **`--bp-decisions-review-*`**; **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`**; **Conflicts** tab (**4-A′**-style row) | **Dec 31, 2026, ~6:05 PM ET** (Chris **approved**) | Part of **[Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)**. |
 | **9** | **F′ (APPROVED)** — **`rule_type`** graph \| project \| epoch; semver window on any type; **World changed** (epoch rules only by default); **`rules`/`applicable` CLI**; deterministic precedence **PR-2** | **Dec 31, 2026, ~6:06 PM ET** (Chris) | Directions **~5:57–6:01 PM ET**; **9-RC ~6:05 PM ET**. Supersedes bulk-invalidate-all **F**. |
+| **10** | **A (APPROVED)** — **omit** invalidated rules from agent prompts; settled by **`rules`/`applicable`** (**F′**) — agents see applicable binding/upcoming only | **Dec 31, 2026, ~6:07 PM ET** (Chris) | **B** / **C** not pursued. [Decision 10](#decision-10--show-invalidated-decisions-in-dispatch-as-non-binding-context). |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
 | **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
@@ -32,7 +33,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **20** | **A′** — bundle **[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)** (**Apache 2.0**, **Feb 2026**) as default local judge: **Q4_K_M ~2.9 GB** ([bartowski](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF)); judge with **`enable_thinking: false`**; card proxies **IFEval 89.8** / **MMLU-Pro 79.1** (non-thinking, [README](https://huggingface.co/Qwen/Qwen3.5-4B)) | **Dec 31, 2026, ~4:09 PM ET** (Chris); **formally re-confirmed** same day | **Tiering:** **Qwen3.5-2B** lighter bundled/setting alternate (**~1.3 GB** Q4); **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** **fallback** if [ORI-1](#ori-1--battleplan-native-judge-benchmark-remaining-work) gate fails or low-RAM machines; **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** optional **high-end workstation** tier only. Optional **7B** / **Qwen3-4B dense** / **Qwen2.5-3B** user-download; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier. **20-D** / **20-E** unchanged. Locks **Decision 16** shipped default (**F** = Qwen3.5-4B). **Ship gate:** ORI-1 before releasing default bundle artefact. **Scope:** local judge for **decision invalidation only** (**Decision 13 / 13L**), **not** blast-radius tier (**Decision 1-A**). |
 | *(superseded)* **20-A** | **A** — **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** default | **Dec 31, 2026, ~4:01 PM ET** | Superseded by **20-A′**; **1.5B** remains **approved fallback** tier (not deleted from policy). |
 
-*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9** (**F′** + **PR-2** + **9-RC**), **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
+*All other numbered decisions except **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **10**, **20**, **22**, and **23**: **not approved** — recommendations stand for discussion only.*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -162,7 +163,8 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | Decision | Status |
 |----------|--------|
 | **9** | **APPROVED** — **F′** + **`rules`/`applicable`** + **PR-2** (Chris **~6:06 PM ET**); includes **9-RC** (~6:05 PM ET) |
-| 10–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
+| **10** | **APPROVED** — **A** omit invalidated; resolved by **`rules`/`applicable`** (Chris **~6:07 PM ET**) |
+| 11–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** leans **B** / **24-P-B**) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -738,7 +740,7 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 |---------|----------|
 | **Dispatch — binding** | **`rules`/`applicable` CLI** + **PR-2** in package; then **subtract** any `decision_id` in pending **`rule_conflict`** queue (**9-RC**). |
 | **Dispatch — upcoming** | Same CLI **`upcoming_rules[]`** (**Decision 12**). |
-| **Dispatch — invalidated** | **Decision 10** — **`excluded_counts`**; not in prompt by default. |
+| **Dispatch — invalidated** | **Decision 10 A (approved)** — omitted from agent prompts; **`excluded_counts`** only. |
 | **Conflicts tab** | **9-RC** token ingest + legacy fence (**Decision 3**); no Battleplan semantic judge. |
 | **Agent invalidation** | **Decision 13** — auto-revoke/expire by threshold; respects `rule_type` (epoch-tier **13L** thresholds ≠ epoch **rule type**). |
 | **`decision_ledger.json` (v2)** | `format_version: 2`. Document: `ledger_epoch`, `invalidation_events[]` `{ event_id, at, by, reason, epoch_before, epoch_after, invalidate_epoch_rules_only?, invalidate_graph_rules_graph_id?, invalidate_all_project_rules? }`. Entry: **`rule_type`:** `graph` \| `project` \| `epoch`; **`scope`** (graph id / project / subtree per kind); `ledger_epoch_at_creation` (required for `epoch` rules); `effective_from_version?`, `effective_until_version?`; status `active` \| `superseded` \| `revoked` \| `expired`. v1 migrate: `rule_type: graph`, epoch `1`. |
@@ -751,15 +753,14 @@ Dispatch uses **per-task effective version** `task_version` (**Decision 11**), n
 
 ### Decision 10 — Show **invalidated** decisions in dispatch as non-binding context?
 
-Applies to rows counted in **`rules`/`applicable`** **`excluded_counts`** (not in **`binding_rules`**) — **World changed** epoch drops, bulk wipes, **`expired`/`revoked`/`superseded`**, version window, scope, **D13** auto-invalidation — **not** **upcoming** (**D12**). Dispatch builds prompts from **CLI output only** (**F′ ~6:01 PM**); invalidated ids are **omitted** from the binding block (**Decision 10 A**); informational-only invalidations (&lt; threshold) never changed binding.
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~6:07 PM ET**. **Settled by [Decision 9 F′](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows)** **`rules`/`applicable` extractor** — agents (and Battleplan dispatch) only receive the **applicable** **`binding_rules`** / **`upcoming_rules`** sets, never stale or invalidated ledger rows. Rows that fail binding gates appear only in **`excluded_counts`** (audit/UI), not in Execute / feedback prompts.
 
-| Option | Description | Pros | Cons |
-|--------|-------------|------|------|
-| **A (recommended)** | **Omit** invalidated entries entirely from Execute / feedback prompts | Agents re-ask cleanly; no contradiction with new policy | Loses explicit “we reversed X” |
-| **B** | Block *“Historical decisions (not binding — may re-ask)”* + reason / invalidation | Thread continuity | Agents may honor stale text anyway |
-| **C** | **B** only for ids in `last_dispatch_decision_ids` that are no longer binding | Targeted | Extra bookkeeping |
+**Effective policy (**A**):** **Omit** invalidated entries entirely from agent-facing blocks. Covers **World changed** epoch drops, bulk wipes, **`expired`/`revoked`/`superseded`**, version window, scope mismatch, pending **`rule_conflict`** withholds (**9-RC**), and **D13** auto-invalidation (informational-only invalidations below threshold never entered binding). Distinct from **upcoming** (**Decision 12**).
 
-**Recommendation:** **A** for v1; **C** optional alongside **Decision 12 B** if Chris wants steering without full history.
+| Option | Status |
+|--------|--------|
+| **A (APPROVED)** | Omit invalidated — via extractor output only |
+| **B**, **C** | **Not pursued** (Chris **~6:07 PM ET**) |
 
 ---
 
@@ -788,7 +789,7 @@ Populated by **`rules`/`applicable`** **`upcoming_rules[]`** (same `isBindingDec
 | **B (recommended)** | Separate block *“Upcoming decisions (not binding until vX — do not implement yet)”* listing question + chosen_option + `decision_id` | Agents can park work / avoid wrong paths on 1.4 while preparing 1.5 | Must phrase “do not implement” clearly |
 | **C** | Include upcoming only when `task_version` is within one **minor** of `effective_from` (e.g. 1.4.x sees 1.5.0 scheduled) | Less noise far from release | Magic policy |
 
-**Recommendation:** **B** — symmetric to **Decision 10** (invalidated omitted by default; upcoming explicitly non-binding but visible). Ledger UI always shows **Upcoming** badge with target version.
+**Recommendation:** **B** — symmetric to **approved Decision 10 A** (invalidated omitted via extractor; upcoming explicitly non-binding but visible). Ledger UI always shows **Upcoming** badge with target version.
 
 ---
 
