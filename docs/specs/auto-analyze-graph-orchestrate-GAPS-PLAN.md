@@ -3,9 +3,48 @@
 **Branch:** `cursor/auto-analyze-graph-orchestrate-61b3`  
 **Approved spec:** `4da2a56` (`docs/specs/auto-analyze-graph-orchestrate.md`)  
 **Baseline report:** `docs/specs/auto-analyze-graph-orchestrate-REPORT.md`  
-**Status:** Plan only — **no implementation** until Chris approves this document.
+**Status:** Plan only — **partial Chris approval** (see [Decision register](#decision-register)). **No implementation** of unapproved options until recorded. **Approved requirements** below are binding for gap-closure work.
 
 Chris asked to close **four** known gaps vs the approved spec before opening a PR to `develop`. Per `AGENTS.md`, agents do **not** open PRs or merge; this plan ends with `npm run verify` green and a human-owned PR.
+
+---
+
+## Chris approvals & approved requirements
+
+### Approved decisions
+
+| ID | Approved option | When | Notes |
+|----|-----------------|------|-------|
+| **20** | **A** — bundle **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** (**Apache 2.0**) as default local judge | **Dec 31, 2026, ~4:01 PM ET** (Chris) | Optional upgrades: **Qwen2.5-7B-Instruct**, **Qwen3-4B-Instruct** (dense) via settings/user download; **Qwen2.5-3B-Instruct** **user-download only** ([Qwen Research](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE)); **MoE** (e.g. **Qwen3-30B-A3B**) a **separate optional tier**, not the default bundle path. Alternatives remain on record: **20-D** Ollama-only (no bundled weights); **20-E** Alibaba commercial license for bundled **3B**. Locks **Decision 16** default (**F** + **G** optional + **D** OpenJev unchanged). |
+
+*All other numbered decisions: **not approved** — recommendations stand for discussion only.*
+
+### Approved requirement — judge call telemetry (calibration v1)
+
+Every invalidation **judge call** (local logprob, OpenJev readout, or escalation backends that expose token-level scores) **must** persist, for each scored row:
+
+| Field | Purpose |
+|-------|---------|
+| **`logprob_yes`**, **`logprob_no`** | Raw next-token logprobs for the canonical Yes/No answer tokens (as returned by the runtime) |
+| **`raw_p_yes`** | Normalized **P(yes)** from those logprobs (same value as v1 **`raw_score`** / 0–100 **`likelihood`** before Platt) |
+| **`scope_tier`** | `epoch` \| `graph` \| `project` (etc.) used for threshold compare |
+| **`judge_model_id`** | Registry id / HF repo id (e.g. `Qwen/Qwen2.5-1.5B-Instruct`) |
+| **`judge_model_version`** | Pin when known (revision, GGUF release tag) |
+| **`judge_model_quant_hash`** | SHA-256 of the artefact file used (GGUF path or bundle hash) |
+| **`judge_prompt_template_version`** | Semver or hash of the Battleplan yes/no prompt template |
+| **`judged_at`** | ISO-8601 timestamp |
+
+Store on **`agent_invalidation_audit[]`** (and copy **`raw_p_yes`** into **`invalidation_label_records[]`** when labels are derived). Feeds **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** — **v1** ships logging + conservative thresholds; **v2** fits Platt/temperature from these rows.
+
+---
+
+## Decision register
+
+| Decision | Status |
+|----------|--------|
+| 1–19, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| **16** | **Not approved** as a standalone vote — **default bundle locked by approved 20-A**; option table kept for optional tiers |
+| **20** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:01 PM ET**) |
 
 ---
 
@@ -630,9 +669,9 @@ From **[openjev/openjev-GGUF](https://huggingface.co/openjev/openjev-GGUF)** (HF
 
 HF states readout uses llama.cpp **`/completion`** top-64 probs, not the production vLLM helper — **small calibration shift possible**; Q4 is **not** shown to destroy the probability readout on that subset ([GGUF card](https://huggingface.co/openjev/openjev-GGUF)).
 
-##### (c) OpenJev vs Qwen2.5-3B + post-hoc calibration
+##### (c) OpenJev vs Apache Qwen + post-hoc calibration
 
-| Dimension | **OpenJev (user-download, 24 GB GPU)** | **Qwen2.5-3B + logprobs (+ v2 Platt)** |
+| Dimension | **OpenJev (user-download, 24 GB GPU)** | **Qwen2.5-1.5B/7B + logprobs (+ v2 Platt)** |
 |-----------|----------------------------------------|--------------------------------------|
 | **Cold start (day one)** | **Fixed helper calibration** (`READOUT_T`, etc. on server) — usable thresholds without Battleplan labels ([OpenJev quick start](https://huggingface.co/openjev/openjev)) | **Uncalibrated** logprobs → rely on **conservative scope thresholds** until **v2** labels ([Future path](#future-path-calibrating-the-local-judge)) |
 | **Code / decision text** | Trained for **typed decisions** on long state (10k-question benchmarks include policy/legal rows on HF); **no Battleplan-specific** invalidation eval | **3B instruct** — weaker on long diffs; truncation likely |
@@ -711,9 +750,11 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 - **xAI structured JSON judge** — possible but **uncalibrated** and **no logprobs** on Grok 4.x.
 - **Task-agent self-reported %** — **audit-only** (never auto-apply).
 
-**Recommendation:** **(3) Tiered hybrid** — default **Qwen2.5-1.5B-Instruct** (Apache) for laptops/CPU (**Decision 16F**, **20A**); optional **7B / Qwen3-4B / user-supplied 3B** in settings; **optional OpenJev GGUF** when user downloads **Q4_K_M** (~16.5 GB) and **≥24 GB** VRAM. **OpenAI (2)** / **TypeSafe Jev API** opt-in escalation only. See **[How the local judge works](#how-the-local-judge-model-works-plain-language)**, **[OpenJev reconsidered](#openjev-reconsidered-license-hardware-decision-13l--16)**, **Decision 19**.
+**Recommendation:** **(3) Tiered hybrid** — default **Qwen2.5-1.5B-Instruct** (Apache) for laptops/CPU (**approved 20-A**); optional **7B / Qwen3-4B dense / user-supplied 3B / MoE tier (e.g. Qwen3-30B-A3B)** in settings; **optional OpenJev GGUF** when user downloads **Q4_K_M** (~16.5 GB) and **≥24 GB** VRAM. **OpenAI (2)** / **TypeSafe Jev API** opt-in escalation only. See **[How the local judge works](#how-the-local-judge-model-works-plain-language)**, **[OpenJev reconsidered](#openjev-reconsidered-license-hardware-decision-13l--16)**, **Decision 19**.
 
-**API design note:** Return `{ likelihood, likelihood_source, raw_logprobs?, escalation_tier }` from `decision-invalidation-score.ts` so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
+*Status:* **13L not approved** — hybrid shape above aligns with **approved 20-A** until Chris votes on **13L** explicitly.
+
+**API design note:** Return `{ likelihood, likelihood_source, logprob_yes, logprob_no, raw_p_yes, scope_tier, judge_model_id, judge_model_version, judge_model_quant_hash, judge_prompt_template_version, judged_at, escalation_tier? }` from `decision-invalidation-score.ts` (see [approved judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1)) so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
 
 **Future calibration:** See **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** (linked from **Decision 16**). v1 ships **uncalibrated** logprob scores + conservative scope thresholds.
 
@@ -763,11 +804,11 @@ Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`.
 
 #### Schema additions (`decision_ledger.json` v2)
 
-Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic` \| `local_logprob`), **`raw_score`**, **`scope_tier`**, **`judge_model_id`**, **`judge_prompt_hash`**; extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**.
+Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic` \| `local_logprob`), **`raw_score`** (= **`raw_p_yes`** × 100 when stored as 0–100), **`scope_tier`**, **`judge_model_id`**, **`judge_model_version`**, **`judge_model_quant_hash`**, **`judge_prompt_template_version`**, **`judged_at`**, **`logprob_yes`**, **`logprob_no`**, **`raw_p_yes`**, legacy **`judge_prompt_hash`** (hash of rendered prompt instance if distinct from template version); extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**. **Required** per [approved judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1).
 
 **Calibration / training labels (capture in v2 — cheap now, use in v2/v3):**
 
-- `invalidation_label_records[]` on document (or nested in each audit row): `{ record_id, decision_id, source_task_id, source_message_id, scope_tier, raw_p_yes, calibrated_p_yes?, label?: 'invalidated' | 'still_binding', label_source: 'human_revert' | 'human_confirm' | 'human_dismiss' | 'dispatch_implicit' | 'synthetic' | 'conflict_resolution', labeled_at, labeled_by, export_opt_in }`.
+- `invalidation_label_records[]` on document (or nested in each audit row): `{ record_id, decision_id, source_task_id, source_message_id, scope_tier, logprob_yes?, logprob_no?, raw_p_yes, calibrated_p_yes?, judge_model_id, judge_model_quant_hash?, judge_prompt_template_version?, judged_at?, label?: 'invalidated' | 'still_binding', label_source: 'human_revert' | 'human_confirm' | 'human_dismiss' | 'dispatch_implicit' | 'synthetic' | 'conflict_resolution', labeled_at, labeled_by, export_opt_in }`.
 - `project_config.calibration`: `{ enabled, calibrator_version?, temperature?, platt_a?, platt_b?, last_fit_at?, label_count_at_fit? }` (optional; local only).
 - Do **not** store full repo diffs in git ledger by default — store **hashes** + truncated excerpts; full text stays local IDB unless user opts into export (**Decision 18**).
 
@@ -895,6 +936,8 @@ Official family summary: all open Qwen2.5 sizes are dense decoders; **except 3B 
 
 ### Decision 16 — Default local model artefact?
 
+**Status:** **Not approved** (option table for discussion). **Shipped default** is **locked by [approved Decision 20-A](#approved-decisions)** — **F** bundled **Qwen2.5-1.5B-Instruct**; optional **G** upgrades (**7B**, **Qwen3-4B** dense); **Qwen2.5-3B** user-download only; **Qwen3 MoE** (e.g. **30B-A3B**) separate optional tier; **D** OpenJev user path; **20-D** / **20-E** remain alternatives.
+
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A** | **Qwen2.5-3B-Instruct Q4_K_M** bundled download | Good quality/size tradeoff | **Qwen Research** — **do not** default bundled weights for commercial/product use (**Decision 20**) |
@@ -903,12 +946,14 @@ Official family summary: all open Qwen2.5 sizes are dense decoders; **except 3B 
 | **D (recommended add-on)** | **OpenJev Q4_K_M** — **user-downloaded** optional judge; path in `project_config.local_ai.openjev_gguf` | Calibrated readout on **24 GB** rigs; no OpenAI | **NC** + attribution; not CPU-only |
 | **E** | **OpenJev + Apache Qwen tiered** | Matches **Decision 13L-3** | Multiple backends |
 | **F (recommended default)** | **Qwen2.5-1.5B-Instruct Q4_K_M** first-run download | **Apache 2.0**; **~2 GB** RAM class CPU laptop | Weaker than 3B/7B on long code |
-| **G (recommended optional)** | **Qwen2.5-7B-Instruct** or **Qwen3-4B-Instruct** in settings | Apache; better context/reasoning | Slower CPU; larger download |
+| **G (approved optional upgrades)** | **Qwen2.5-7B-Instruct** or **Qwen3-4B-Instruct** (dense) in settings / user download | Apache; better context/reasoning | Slower CPU; larger download |
+| **G2** | **Qwen3 MoE** (e.g. **Qwen3-30B-A3B-Instruct**) — **separate optional tier**, not bundled default | ~3B active params per token ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/), **Apr 29, 2025**)) | Routing + GPU; reasoning/thinking modes complicate logprob judge — see [open research](#open-research-items) |
+| **F3** | **Qwen2.5-3B-Instruct** — **user download only** (not installer bundle) | Quality/size | **Qwen Research** license |
 | **H** | **Llama 3.2 3B-Instruct** | Meta **commercial-allowed** community license ([card](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct), **Sep 25, 2024**)) | Custom license + AUP; not Qwen ecosystem |
 | **I** | **Phi-3-mini-4k-instruct** | **MIT** ([HF card](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct)) | 3.8B; Microsoft lineage |
 | **J** | **Gemma 2 2B-it** | Small | **Gemma Terms of Use** (not OSI Apache) — review before bundle |
 
-**Recommendation:** **E** implemented as **F** (default bundled) + **G** (user-selected upgrade) + **D** (OpenJev path). **Not A or C**. Read **[How the local judge works](#how-the-local-judge-model-works-plain-language)** before changing defaults.
+**Recommendation:** **E** implemented as **F** (default bundled) + **G** / **G2** / **F3** (optional) + **D** (OpenJev path). **Not A or C**. **Chris approved 20-A** — treat **F** as binding; read **[How the local judge works](#how-the-local-judge-model-works-plain-language)** before changing defaults.
 
 **Calibration roadmap:** **[Future path: calibrating the local judge](#future-path-calibrating-the-local-judge)** (Qwen path; OpenJev may reduce need for **v2** on workstations).
 
@@ -995,7 +1040,7 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 | Stage | Deliverable | Depends on |
 |-------|-------------|------------|
-| **v1** (gap closure) | Uncalibrated local **P(yes)** + scope thresholds **60/70/80** + conservative human **90%**; log **`raw_score`**, **`scope_tier`**, **`judge_model_id`** in audit | **Decision 13L-3** |
+| **v1** (gap closure) | Uncalibrated local **P(yes)** + scope thresholds **60/70/80** + conservative human **90%**; log full [judge telemetry](#approved-requirement--judge-call-telemetry-calibration-v1) on every call | **Approved 20-A** + **13L** hybrid (13L not yet approved as a vote) |
 | **v2** | **Platt / temperature** calibrator per **Decision 17**; UI “export labels” opt-in; reliability report in Analyze tab | **≥200** labels/tier (target; **uncertain**) |
 | **v3** | **QLoRA** adapter on **Decision 16** judge base → merged **GGUF**; versioned `judge_model_id`; optional A/B vs base | **≥1k–2k** clean labels (target per guides above) |
 
@@ -1041,17 +1086,59 @@ Compare **pre/post** Platt and **pre/post** LoRA on the **same** label set. **Do
 
 ### Decision 20 — Default bundled judge after Qwen2.5-3B license check?
 
+**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~4:01 PM ET**.
+
 *Not legal advice. **3B-Instruct** uses **[Qwen Research License](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE)** (NC research/eval; commercial requires Alibaba grant). Plan text that said **Apache 2.0 for 3B was wrong**.*
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **A (recommended)** | Bundle **Qwen2.5-1.5B-Instruct** GGUF only; document **7B / Qwen3-4B / 3B** as **user-download** or settings upgrade | **Apache 2.0** redistribution; fits CPU laptop | Weakest default judge |
+| **A (APPROVED)** | Bundle **Qwen2.5-1.5B-Instruct** GGUF only; **7B** / **Qwen3-4B dense** via settings or user download; **3B** user-download only; **MoE** (e.g. **Qwen3-30B-A3B**) separate optional tier | **Apache 2.0** redistribution; fits CPU laptop | Weakest default judge |
 | **B** | Bundle **Qwen2.5-7B-Instruct** | Apache; stronger judge | **~4.5 GB** Q4; slow on CPU |
 | **C** | Bundle **3B** anyway (free app, not sold) | Best 3B-quality/size among Qwen2.5 | **Qwen Research** NC/commercial ambiguity for **CoinCatcher** product development |
-| **D** | **No bundled weights** — Ollama/HF URL only | Zero redistribution risk | Worst first-run UX |
-| **E** | Request **Alibaba commercial license** for **3B** in installer | Keeps 3B default legally | Contract / timeline unknown |
+| **D (recorded alternative)** | **No bundled weights** — Ollama/HF URL only | Zero redistribution risk | Worst first-run UX |
+| **E (recorded alternative)** | Request **Alibaba commercial license** for **3B** in installer | Keeps 3B default legally | Contract / timeline unknown |
 
-**Recommendation:** **A** + optional **G** from **Decision 16** in settings; **3B** only via **user path** unless **E** closes.
+**Effective policy:** **A** + optional **Decision 16** tiers (**G**, **G2**, **F3**, **D**). **Not B/C** unless re-opened.
+
+#### Open research: benchmark comparison (invalidation judge candidates)
+
+*Research pass:* **Dec 31, 2026** (docs only). **Method:** Compile **primary** model-card / official-blog benchmarks and **HF `LICENSE`** checks; compare **first-token logprob** yes/no suitability (dense decoder **Instruct**, thinking **disabled** where applicable). **Did not run** Battleplan ledger fixtures — **no AUROC/ECE/Brier on invalidation rows** yet; rankings below are **proxy** scores for Chris to approve or schedule ORI-1 task eval later.
+
+**Task fit (judge):** Needs reliable **one-word Yes/No** under a fixed prompt → **IFEval** (instruction adherence) is the closest published proxy; **MMLU-Pro** / **HellaSwag** indicate background reasoning; **none** of these models publish **invalidation-specific logprob calibration** (post-hoc Platt still required — [GPT-4 report](https://arxiv.org/pdf/2303.08774.pdf) Fig. 8 on RLHF vs calibration, **Mar 23, 2023**, *verified primary*).
+
+**Qwen3 dense vs MoE (*verified primary*):** Open **Qwen3-0.6B … 32B** are **dense** decoders (**Apache 2.0** per [Qwen3 blog](https://qwenlm.github.io/blog/qwen3/), **Apr 29, 2025**)). **Qwen3-30B-A3B** / **235B-A22B** are **MoE** (128 experts, 8 active/token) — **out of scope** for bundled default; separate **G2** tier only.
+
+| Rank | Model (Instruct unless noted) | Params | Dense / MoE | License (*verified* HF/blog unless noted) | Q4_K_M GGUF | CPU laptop viability | IFEval / MMLU-Pro / HellaSwag (proxies) | Logprob / thinking notes |
+|------|------------------------------|--------|-------------|-------------------------------------------|-------------|----------------------|----------------------------------------|---------------------------|
+| **1** | **[Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)** — **approved 20-A default** | 1.54B | Dense | **Apache 2.0** ([LICENSE](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE)) | **940 MB** ([bartowski](https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF), HF API **Dec 2026**) | **Feasible** CPU; ~2 GB RAM class (*secondary* plan est.) | IFeval **42.5**; MMLU-Pro **28.5**; HellaSwag **68.3** (*verified* [Qwen2.5-LLM blog](https://qwenlm.github.io/blog/qwen2.5-llm/), **Sep 19, 2024**) | Standard 1-token Yes/No; uncalibrated logprobs |
+| **2 (proposed)** | **[Qwen3-1.7B-Instruct](https://huggingface.co/Qwen/Qwen3-1.7B-Instruct)** | 1.7B | **Dense** (no experts in Qwen3 dense family table) | **Apache 2.0** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) | ***Uncertain*** — no `bartowski/Qwen3-1.7B-*` Q4 found **Dec 2026**; ***estimate ~1.0–1.2 GB*** Q4 by param ratio vs 1.5B (*secondary*) | Same class as 1.5B (*estimate*) | IFeval **74.0** (*no extended thinking*) vs Qwen2.5-3B **65.6** ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) table, **2025**) | Set **`enable_thinking: false`** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) for first-token judge |
+| **3** | **[SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct)** | 1.7B | Dense | **Apache 2.0** (card) | **1006 MB** (bartowski, **Dec 2026**) | Feasible CPU | IFeval **56.7**; MMLU-Pro **19.3**; HellaSwag **66.1** (*verified* [SmolLM2 card](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct), paper [arXiv:2502.02737](https://arxiv.org/abs/2502.02737) **2025**) | No thinking tokens |
+| **4** | **[Qwen3-4B-Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct)** | 4B | **Dense** | **Apache 2.0** ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) | ***Estimate ~2.3–2.6 GB*** Q4 (*secondary*; no bartowski Q4 listing **Dec 2026**) | CPU OK but slower; ~4 GB RAM *est.* | IFeval **68.9** no-thinking; Global MMLU **65.1** ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)); base MMLU-Pro MCF **41.07** (*same table*) | **`enable_thinking: false`** required for logprob judge |
+| **5** | **[SmolLM3-3B](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)** | 3B | Dense | **Apache 2.0** (card) | GGUF via [SmolLM3 collection](https://huggingface.co/collections/HuggingFaceTB/smollm3-686d33c1fdffe8e635317e23) — quant sizes not pinned here | Feasible; hybrid reasoning default | IFeval **76.7** `/no_think` vs **71.2** extended ([SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B)) | **Must** disable thinking (`/no_think` or `enable_thinking=False`) |
+| **6** | **[Phi-4-mini-instruct](https://huggingface.co/microsoft/Phi-4-mini-instruct)** | 3.8B | Dense | **MIT** ([card](https://huggingface.co/microsoft/Phi-4-mini-instruct)) | No bartowski Q4 found **Dec 2026**; Phi-3.5-mini Q4 **2282 MB** reference | Feasible; flash-attn bias GPU | MMLU **67.3**; MMLU-Pro **52.8**; HellaSwag **69.1** (*verified* Microsoft card table) | Reasoning-trained; logprob calibration **unknown** |
+| **7** | **[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct)** (optional **16-G**) | 7.61B | Dense | **Apache 2.0** | **4466 MB** (bartowski, **Dec 2026**) | Heavy CPU; GPU or patience | IFeval **71.2**; MMLU-Pro **56.3** (*verified* [Qwen2.5 blog](https://qwenlm.github.io/blog/qwen2.5-llm/)) | Strong upgrade path |
+| **8** | **[Llama-3.2-3B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct)** | ~3B (1.23B–3B family) | Dense | **Llama 3.2 Community License** ([card](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct), **Sep 25, 2024**) — **not Apache** | **1925 MB** (bartowski) | Feasible CPU | IFeval **71.6** in SmolLM3 compare row; MMLU lower vs Qwen3-4B | Commercial allowed under Meta license + AUP |
+| **9** | **[Llama-3.2-1B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct)** | ~1.2B | Dense | **Llama 3.2** | **770 MB** (bartowski) | Lightest footprint | Fewer head-to-head invalidation proxies published on card (*gap*) | Same license posture as 3B |
+| **10** | **[Qwen2.5-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct)** | 3.09B | Dense | **Qwen Research** — NC / commercial grant ([LICENSE](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE)) | **1840 MB** (bartowski) | Feasible CPU | IFeval **58.2**; MMLU-Pro **43.7** (*verified* Qwen2.5 blog) | **User-download only** per **20-A** |
+| **11** | **[google/gemma-3-1b-it](https://huggingface.co/google/gemma-3-1b-it)** | 1B text | Dense (text head) | **Gemma Terms of Use** ([card](https://huggingface.co/google/gemma-3-1b-it)) | Not surveyed | OK on device per Google copy | HellaSwag **62.3** PT 1B (*verified* Gemma 3 card table) | Gemma redistribution ≠ Apache |
+| **12** | **[ibm-granite/granite-3.0-2b-instruct](https://huggingface.co/ibm-granite/granite-3.0-2b-instruct)** | ~2.5B | Dense | **Apache 2.0** (card, **Oct 21, 2024**) | Not surveyed | OK | IFeval **46.07** self-reported on HF (*primary card leaderboard*) | Enterprise summary tasks |
+| **13** | **[microsoft/Phi-3.5-mini-instruct](https://huggingface.co/microsoft/Phi-3.5-mini-instruct)** | 3.8B | Dense | **MIT** | **2282 MB** Q4 (bartowski) | Feasible | Superseded in Microsoft tables by Phi-4-mini on MMLU-Pro | Same family as Phi-4 |
+| **—** | **Inkling** ([`thinkingmachines/Inkling`](https://huggingface.co/thinkingmachines/Inkling), [`Inkling-2-Small`](https://huggingface.co/thinkingmachines/Inkling-2-Small)) | **975B / 41B act.**; **594B / 17B act.** | **MoE** multimodal | Apache 2.0 on flagship (*[model card](https://thinkingmachines.ai/model-card/inkling/)*, **Jul 15, 2026**) | **Not laptop** — Inkling 2 Small docs cite **≥500 GB aggregate VRAM** ([HF card](https://huggingface.co/thinkingmachines/Inkling-2-Small)) | **Not viable** for Battleplan local judge | High broad benchmarks; irrelevant at laptop scale | **Excluded** from bundle shortlist |
+
+**CPU latency (*secondary*, not invalidation-specific):** Public **~15 tok/s** class for **Qwen2.5-1.5B** CPU (*[AIContenders](https://www.aicontenders.dev/local/Qwen/Qwen2.5-1.5B-Instruct)*); **~35 tok/s** gen on desktop i7 for **Qwen2.5-3B** + llama.cpp (*[NEXUSPEC](https://www.nexuspec.com/articles/b-2026-11-02-llamacpp-cpu-qwen25-3b.html)*, **Nov 2026**). Single-token judge calls ≈ **one forward step** — expect **~0.1–2 s** on laptop CPU for 1.5B–3B class (*estimate*), **uncertain** until Battleplan pins a reference machine.
+
+**Calibration / logprob evidence:** No candidate publishes **yes/no logprob calibration** on legal or product-decision tasks. Treat all raw **P(yes)** as **uncalibrated** until **v2** labels ([Future path](#future-path-calibrating-the-local-judge)).
+
+##### Ranked shortlist (bundle default + optional)
+
+| Tier | Recommendation |
+|------|----------------|
+| **Keep bundled default** | **Qwen2.5-1.5B-Instruct** — **Chris-approved 20-A**; smallest **verified** Apache Q4 (**940 MB**); adequate IFeval; lowest redistribution risk narrative. |
+| **Proposed change (needs new Chris approval — *not* applied)** | **Qwen3-1.7B-Instruct** as bundled default — **Apache 2.0** dense, materially higher **IFeval (74 vs 42.5)** in published tables, similar param class; confirm GGUF artefact + CPU latency on reference laptop before **20-A′** vote. |
+| **Best optional Apache upgrades (settings)** | **Qwen3-4B-Instruct** (quality) or **Qwen2.5-7B-Instruct** (proven GGUF **4.5 GB**); **SmolLM3-3B** only with **`enable_thinking: false`**. |
+| **Avoid bundling** | **Qwen2.5-3B** (Qwen Research), **Gemma** (custom terms), **Inkling** (scale), **MoE** judges for default path. |
+
+**Newer Qwen small (*Dec 2026*):** **Qwen3-0.6B** also exists in the **Apache** dense set ([Qwen3 blog](https://qwenlm.github.io/blog/qwen3/)) — weaker than 1.7B; not ranked above **1.5B** on published IFeval comparisons in the SmolLM3 table.
 
 ---
 
@@ -1146,20 +1233,31 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 
 ---
 
+## Open research items
+
+### ORI-1 — Battleplan-native judge benchmark (remaining work)
+
+**Desk research completed** **Dec 31, 2026** → [Open research: benchmark comparison](#open-research-benchmark-comparison-invalidation-judge-candidates) under **Decision 20**.
+
+**Still open:** Run labelled **Battleplan invalidation** fixtures on a **reference Windows laptop** — report **AUROC**, **ECE**, **Brier**, **p50/p95 latency**, **peak RAM** per model; use results to confirm or reject **proposed Qwen3-1.7B** bundle change (**not** applied without Chris approval).
+
+---
+
 ## Open questions (non-blocking)
 
 - Should target-repo `AGENTS.md` document how to respond to Battleplan’s **follow-up** `blast-radius-llm-ratings` request (not upfront scoring)? (Doc-only follow-up if desired.)
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 - Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
 - **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
-- **Decision 13L:** confirm **hybrid local-default** vs require **zero** bundled model (Ollama-only).
-- **Decision 15–16:** MCP vs HTTP; default GGUF URL pinning and **commercial** use of any NC-licensed artefact.
+- **Decision 13L:** confirm **hybrid local-default** vs **20-D** Ollama-only ( **20-A** approved for bundle).
+- **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
+- **Decision 16/20:** covered by **approved 20-A** for default; optional tiers per **G** / **G2** / **F3** / **D**.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
 - **Decision 19:** pursue LoopAI **commercial** license for OpenJev vs **user-download only** permanently.
-- **Decision 20:** bundle **1.5B** vs **7B** default; whether to pursue **Alibaba commercial** for **3B**.
+- **20-E:** pursue **Alibaba commercial** for bundled **3B**? (only if Chris reopens default.)
 - Add **`LICENSE`** file to **`coin-catcher/battleplan`** before claiming OSS redistribution with Apache/GPL dependencies.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
-*Plan author: implementation agent. Awaiting Chris approval to build.*
+*Plan author: implementation agent. **Decision 20-A** and judge telemetry approved **Dec 31, 2026**; remainder awaiting Chris approval to build.*
