@@ -232,8 +232,10 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
 | `src/app/core/decision-ledger.ts` | Supersede/revoke payloads; **`isBindingDecision(entry, ctx)`** (epoch + semver + status) |
 | `src/app/core/decision-semver.ts` | **New** — coerce + compare (npm **semver** rules); `satisfiesBindingVersion(entry, taskVersion)` |
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
-| `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id`, likelihood 0–100 |
-| `src/app/core/decision-invalidation-apply.ts` | **New** — threshold compare, guardrails, auto-revoke/expire (**Decision 13**) |
+| `src/app/core/decision-invalidation-parse.ts` | **New** — parse `decision-invalidations`; validate `decision_id` |
+| `src/app/core/decision-invalidation-score.ts` | **New** — **Decision 13L** judge (local logprob / optional API) |
+| `tools/decision-judge/` (optional) | Local judge sidecar: llama.cpp server or thin MCP wrapper (**Decision 13L**, **15**) |
+| `src/app/core/decision-invalidation-apply.ts` | **New** — scope thresholds, guardrails, auto-revoke/expire (**Decision 13**) |
 | `src/app/core/decision-propagate.ts` | Binding block + optional upcoming block (**Decisions 10–12**); excludes agent-invalidated rows |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem`, `AgentDecisionInvalidationAuditItem`, project fields |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
@@ -551,17 +553,51 @@ Optional fenced block in any assistant message (Execute, feedback, gap-audit hos
 
 Battleplan then computes **`likelihood` 0–100** per row (**Decision 13L**) before threshold compare.
 
-#### Research — calibrated likelihood via Cursor vs xAI (Dec 2026)
+#### Research — hosted APIs (Cursor / xAI / OpenAI) — Dec 2026
 
 | Provider / surface | Fit for P(invalidate)? | Notes (sourced) |
 |--------------------|------------------------|-----------------|
-| **Cursor Cloud Agent API** (`api.cursor.com/v1`, task runs) | **No token logprobs** | Runs return assistant **text** (`result`); no documented probability API on create run ([OpenCursor Cloud REST summary](https://raw.githubusercontent.com/matu6968/opencursor/refs/heads/main/docs/cloud-rest-api.md)). Community `cursor-sdk` docs list **`logprobs` as not applicable** to Cursor models ([cursorpipe SDK limitations](https://abhi5h3k.github.io/cursorpipe/v2/limitations/)). |
-| **xAI Grok Chat Completions** | **`logprobs` / `top_logprobs` not usable on current Grok 4.x** | Official REST reference: on models **grok-4.20 and newer**, `logprobs` and `top_logprobs` are **silently ignored** ([xAI Chat Completions](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions), last updated **Oct 20, 2026**). Third-party verification reports accepted-but-null on grok-4.3 ([xAI chat-completions live notes](https://git.spboucher.ai/doc-api/blob/main/docs/xai/chat-completions.md), verified **2026-09-19**). **Structured outputs** (`json_schema`) are supported but a model-supplied `confidence` field is **not** calibration. |
-| **xAI cheap models** | **Cost-attractive inference, not calibrated scores** | **Grok 4 Fast** was marketed ~**$0.20 / $0.50 per M** tokens ([model card](https://data.x.ai/2025-09-19-grok-4-fast-model-card.pdf), **Sep 19, 2025**); API slugs later **redirected to grok-4.3** per deprecation notices (**May 15, 2026** — [catalog note](https://cch-plus.com/models-catalog/xai/grok-4-fast)). Use for short judge prompts, not logprob calibration on current ids. |
-| **OpenAI Chat Completions** (Battleplan already integrates OpenAI research agents) | **`logprobs` + `top_logprobs` (0–20)** on chat models | Documented on [`POST /v1/chat/completions`](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) (e.g. **`gpt-4o-mini`** example with logprobs in [OpenAPI samples](https://raw.githubusercontent.com/openai/openai-openapi/refs/heads/manual_spec/openapi.yaml)). Standard pattern: force single-token **Yes/No** (or logit bias), derive **P(yes) ∝ exp(logprob)** within `top_logprobs` — **heuristic**, not vendor-calibrated. |
-| **TypeSafe Jev** (external) | **Purpose-built calibrated P(yes) / Choice** | **System One** model: no long-form generation; returns **Noul** / **Choice** with **probabilities** tuned for calibration ([System One docs](https://docs.typesafe.ai/concepts/system-one), [confidence](https://docs.typesafe.ai/confidence)). Independent benchmark reports pooled ECE **0.028** on Choice tasks ([arXiv:2609.37647v1](https://arxiv.org/abs/2609.37647v1), **Sep 29, 2026**); binary Noul may need **threshold tuning** on training data (same paper). Separate API / billing from Cursor and xAI. |
+| **Cursor Cloud Agent API** | **No token logprobs** | Task runs return text only ([Cloud REST summary](https://raw.githubusercontent.com/matu6968/opencursor/refs/heads/main/docs/cloud-rest-api.md)). **`logprobs` not applicable** to Cursor models ([cursorpipe SDK limitations](https://abhi5h3k.github.io/cursorpipe/v2/limitations/)) — *secondary mirror of SDK behavior; verify against current Cursor docs if shipping.* |
+| **xAI Grok Chat Completions** | **Logprobs ignored on Grok 4.20+** | Official: `logprobs` / `top_logprobs` **silently ignored** on **grok-4.20 and newer** ([xAI Chat Completions](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions), **Oct 20, 2026**). Live notes: accepted but null on grok-4.3 ([doc-api notes](https://git.spboucher.ai/doc-api/blob/main/docs/xai/chat-completions.md), **2026-09-19**). |
+| **OpenAI Chat Completions** | **Logprobs supported** | `logprobs` + `top_logprobs` (0–20) on [`POST /v1/chat/completions`](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) — **paid credits**; Yes/No logprob → % is **ranking heuristic**, not vendor-calibrated ([Big Iron logprob guide](https://www.bigiron.cc/guides/token-logprobs-from-a-local-model-real-confidence-and-where-it-misleads), **Oct 2, 2026**). |
+| **TypeSafe Jev (hosted)** | **Calibrated Noul / Choice** | **Weights not open** ([Jev Hub](https://jevhub.io/is-jev-open-source), **Oct 28, 2026**); API returns calibrated probabilities ([System One](https://docs.typesafe.ai/concepts/system-one)). Benchmark: pooled Choice ECE **0.028** ([arXiv:2609.37647v1](https://arxiv.org/abs/2609.37647v1), **Sep 29, 2026**). **Paid API** — avoids OpenAI if Chris already buys TypeSafe. |
 
-**Conclusion:** Neither **Cursor agents** nor **current xAI Grok 4.x** expose a dependable **calibrated float** for invalidation. Practical paths: **OpenAI logprob yes/no** (cheap, uncached), **xAI structured short judge** (uncalibrated number in JSON), or **Jev Noul** (calibrated if Chris adds TypeSafe).
+#### Research — open / local judge-style candidates (Dec 2026)
+
+*Several rows cite community pages or single benchmarks — treat **parameter/RAM/latency** as indicative until Battleplan pins a GGUF and measures on a reference laptop.*
+
+| Candidate | Params | Download / RAM (indicative) | Calibration evidence | License | Laptop CPU-only? |
+|-----------|--------|----------------------------|----------------------|---------|------------------|
+| **TypeSafe Jev** | undisclosed (closed) | API only — no local weights | Strong on System One tasks (vendor + arXiv above) | Proprietary API | N/A (hosted) |
+| **[OpenJev `openjev/openjev`](https://huggingface.co/openjev/openjev)** | **~27B** | **~54 GB** BF16; **GGUF Q4_K_M ~16.5 GB** ([HF model card](https://huggingface.co/openjev/openjev), **CC BY-NC 4.0**) | Helper claims calibrated readout; **~80 ms** short text on **H100** (same page) | **CC BY-NC 4.0** — **commercial Battleplan needs separate licence** (card: email support@loopai.com) | **Impractical** — GGUF build targets **24 GB VRAM** class; not CPU-first |
+| **OpenJev GGUF (text)** | 27B quant | **16.5–28.6 GB** file per HF | Held-out accuracy vs served model (HF) | CC BY-NC 4.0 | Unlikely on typical 16 GB RAM laptops |
+| **JevLite (research)** | **Qwen3-4B** + LoRA readout | Not a single standard HF “one-click” consumer card in this research pass | **ECE ~0.052**, **64.5 ms/decision** on **one consumer GPU** ([arXiv html](https://arxiv.org/html/2609.23959v2), **Oct 24, 2025**) | Follows base model licence — *verify weight artifact before ship* | GPU-oriented recipe |
+| **[Prometheus 2 7B](https://huggingface.co/prometheus-eval/prometheus-7b-v2.0)** | **7.2B** | BF16 ~14 GB class; GGUF available | Correlates with human judges ([arXiv:2405.01535v2](https://arxiv.org/html/2405.01535v2), **Dec 4, 2024**); outputs **rubric scores**, not calibrated P(yes) | **Apache 2.0** | Possible with quant + patience; **heavy** for per-invalidation loop |
+| **[Qwen2.5-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF)** + **llama.cpp / Ollama logprobs** | **3.09B** | **Q4_K_M ~1.93 GB** file, **~3.1 GB** RAM ([bartowski GGUF](https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF)); **~15 tok/s** CPU (*[AIContenders](https://www.aicontenders.dev/local/Qwen/Qwen2.5-3B-Instruct)* — secondary) | **Not calibrated**; useful as **ranking** score ([Big Iron](https://www.bigiron.cc/guides/token-logprobs-from-a-local-model-real-confidence-and-where-it-misleads), **Oct 2, 2026**) | Apache 2.0 (Qwen2.5) | **Feasible** — 1-token Yes/No ≈ **0.1–2 s** CPU *estimate* (benchmark **35 tok/s** gen on desktop i7-14700K: [NEXUSPEC](https://www.nexuspec.com/articles/b-2026-11-02-llamacpp-cpu-qwen25-3b.html), **Nov 17, 2026**) |
+| **[finecat-nli-dbv3-m](https://huggingface.co/dleemiller/finecat-nli-dbv3-m)** | **184M** | Small transformer; **512-token** inputs | Claims **temperature-calibrated** entailment probs; CAL **7.2** on OpenNLI table (HF card) | Apache 2.0 | **CPU-feasible** — **~3,200 pairs/s** on GPU per card; CPU slower but tiny weights |
+| **`cross-encoder/nli-deberta-v3-base`** | 184M | ~0.7 GB class | **Poor calibration** vs alternatives (CAL **40.7** on same HF leaderboard); needs threshold tuning ([community calibration report](https://github.com/vbcherepanov/total-agent-memory/blob/main/benchmarks/results/nli-calibration-report.md), **2026-04-28**) | Apache 2.0 | CPU OK for short pairs; **weak on code/obsolescence semantics** |
+
+**OpenJev / OpenJEV naming:** Independent **[openjev](https://huggingface.co/openjev)** weights — **not** TypeSafe’s Jev checkpoint ([Made with Jev directory](https://madewithjev.com/open-source-jev), **Oct 15, 2026** — *secondary*). **No official TypeSafe open-weight release** found.
+
+**Local logprobs:** **Ollama** documents `logprobs` / `top_logprobs` on [`/api/chat`](https://docs.ollama.com/api/chat) (landed **[v0.12.11](https://github.com/ollama/ollama/releases/tag/v0.12.11)** per [issue #2415](https://github.com/ollama/ollama/issues/2415)). **llama.cpp** server exposes OAI-compatible logprobs ([server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), PR [#10783](https://github.com/ggerganov/llama.cpp/pull/10783) merged **Dec 19, 2024**).
+
+#### Packaging with Battleplan (Electron 35, Windows-first)
+
+| Approach | Installer impact | Model delivery | GPU vs CPU | Updates |
+|----------|------------------|----------------|------------|---------|
+| **Bundled `node-llama-cpp`** (CPU win-x64) | **~33 MB** unpacked runtime alone ([@node-llama-cpp/win-x64](https://www.npmmirror.com/package/@node-llama-cpp/win-x64), npm mirror); example Electron app **~255 MB** Windows x64 ([node-llama-cpp release example](https://github.com/withcatai/node-llama-cpp/releases/tag/v3.22.3), **Nov 5, 2026**) | **First-run download** of **Q4_K_M ~2 GB** GGUF (recommended; keep out of git) | CPU default; CUDA optional **+183–388 MB** if bundled ([blackbox notes](https://github.com/itriedcoding/blackbox)) | Ship binary via Electron auto-update; **model version** via manifest + re-download |
+| **External Ollama** | **No model in installer**; require user install | `ollama pull qwen2.5:3b` (~2 GB) | Uses user’s GPU if configured | Battleplan pins **min Ollama version** (≥0.12.11 for logprobs) |
+| **Sidecar llama.cpp server** | Ship `llama-server` binary + same GGUF policy | Same as above | Same | Same |
+
+**MCP vs direct IPC (Decision 15):**
+
+| Boundary | Pros | Cons |
+|----------|------|------|
+| **stdio MCP server** (“decision-judge”) | Consistent with agent tooling; easy to swap backend; testable in isolation | Extra process; MCP schema maintenance; Electron must spawn/lifecycle-manage |
+| **localhost HTTP** (`127.0.0.1`, loopback) from main process | Simple `fetch`; matches OpenJev shim pattern; no MCP framing | Not discoverable as MCP; document port / auth token |
+| **In-renderer `node-llama-cpp`** | Lowest latency | Blocks risk; memory pressure in UI process — **avoid** |
+
+**Recommendation (packaging):** **Main-process** inference worker + **loopback HTTP** *or* thin **MCP** wrapper around the same judge — **not** in-renderer. **First-run download** of default GGUF; optional **“Use Ollama”** if detected.
 
 #### Config — scope-based thresholds (Decision 8 layering)
 
@@ -586,16 +622,35 @@ Agent prompts describe the **fence** and that Battleplan scores likelihood; they
 
 #### Decision 13L — How is `likelihood` (0–100) produced?
 
-| Option | Description | Pros | Cons | Cost note |
-|--------|-------------|------|------|-----------|
-| **L1** | **Task agent self-reported `%`** in fence | Zero extra calls | Poorly calibrated; Chris concern | Included in Cursor run |
-| **L2** | **Battleplan → xAI** short judge; `json_schema` `{ "invalidate": boolean, "confidence": number }` | Same vendor family as Grok agents; fast non-reasoning | **Not** calibrated; grok-4.x **ignores logprobs** | ~1 small completion per candidate; see xAI model pricing on [console.x.ai](https://console.x.ai/) |
-| **L3** | **Battleplan → OpenAI** `gpt-4o-mini` (or similar): **Yes/No** single-token + **`logprobs`/`top_logprobs`** → map to % | Documented logprobs API; easy batching | Heuristic calibration; reasoning-model quirks | ~$0.15/M in class; tiny prompts |
-| **L4 (recommended v1)** | **L3 judge** for likelihood; fence **without** trusted `likelihood`; optional blend: `max(judge, deterministic_signals)` where signals = touched paths overlap `affects_brief_fields` / keyword match | Keeps scoring in Battleplan; cheap | Needs key + offline threshold tune | One mini call × candidates (cap **Decision 13G**) |
-| **L5** | **TypeSafe Jev Noul:** “Given task diff + decision text, is the decision obsolete?” → **P(yes)** | **Calibrated** per vendor benchmarks | Extra vendor, MCP/API wiring, not in Cursor/xAI | Vendor pricing; very small payloads |
-| **L6** | **Deterministic signals only** (diff paths, status transitions) — no LLM | Free, reproducible | Misses semantic invalidation | None |
+*Sources above are partly **secondary** (community guides, mirrors, single-machine benchmarks). **Verify** on a reference Windows laptop + pinned GGUF before locking thresholds.*
 
-**Recommendation:** **L4** for gap-closure PR (OpenAI mini + logprob yes/no + rationales from task agent fence). Offer **L5** behind config flag when Chris adds TypeSafe credentials. **Deprecate L1** for auto-apply (audit-only if present).
+| # | Option | Description | Pros | Cons | Rough cost / resources |
+|---|--------|-------------|------|------|-------------------------|
+| **1** | **Local judge** (default path) — **Qwen2.5-3B** (or **finecat-nli** for narrow pairs) via **`node-llama-cpp`**, **llama.cpp server**, or **Ollama**; **1-token Yes/No** with **logprobs** → map to 0–100 | **No OpenAI credits**; decisions + code stay **on device**; **offline** after model fetch; llama.cpp/Ollama **do expose logprobs** | Logprobs **not calibrated** — tune thresholds on fixtures; **+2 GB** model download; CPU latency **~0.1–2 s**/call; quality on **long code diffs** untested | **$0** marginal; **~3 GB** RAM + **~35 MB** runtime (excl. model); GPU optional |
+| **2** | **OpenAI** `gpt-4o-mini` (or similar) **Yes/No + logprobs** | Best-documented API; strong on messy code context | **Requires credits** Chris wants to avoid; same calibration caveats as local logprobs; **privacy** (decision text + diff sent to OpenAI) | **~$0.0001–0.001**/call order-of-magnitude (tiny prompts) — *estimate, verify pricing* |
+| **3 (recommended)** | **Hybrid** — **(1) local by default**; optional **escalation** to **(2) OpenAI** or **hosted TypeSafe Jev** when local score in **gray band** (e.g. 45–65%) or user enables `orchestration_defaults.invalidation_escalation`; task-agent fence **`likelihood` ignored** for auto-apply | Balances **cost, privacy, quality**; Chris can stay off OpenAI for the common case | Two code paths; escalation latency; more config | Mostly **local $0**; rare paid calls |
+| **4** | **Fixed signals only** — path overlap, brief field touches, status transitions; no judge model | Free, deterministic, fast | Misses semantic obsolescence (“auth refactor” without path hit) | None |
+
+**Comparison vs prior L4-only OpenAI recommendation:**
+
+| Dimension | **(1) Local logprobs** | **(2) OpenAI logprobs** |
+|-----------|------------------------|-------------------------|
+| **Calibration** | Ranking only unless fit on Battleplan fixtures | Same — heuristic |
+| **Code-context reasoning** | Weaker at 3B; may need truncated diff + decision text | Generally stronger mini models |
+| **Privacy** | Ledger + diffs stay local | Sends context to OpenAI |
+| **Offline** | Yes after model cached | No |
+| **Maintenance** | GGUF updates, CPU perf testing | API deprecations ([OpenAI model notes](https://developers.openai.com/api/reference/python/resources/chat/subresources/completions/methods/create)) |
+| **Credits** | None | Per-token billing |
+
+**Also available (config hooks, not default):**
+
+- **Hosted TypeSafe Jev Noul** — best **calibrated** P(yes) if Chris pays TypeSafe instead of OpenAI (**L5** legacy slot).
+- **xAI structured JSON judge** — possible but **uncalibrated** and **no logprobs** on Grok 4.x.
+- **Task-agent self-reported %** — **audit-only** (never auto-apply).
+
+**Recommendation:** **(3) Hybrid** with **(1)** as default judge: **Qwen2.5-3B-Instruct Q4_K_M** + logprob Yes/No through **node-llama-cpp** or Ollama; optional **finecat-nli** fast-path when premise+hypothesis fit **512 tokens**. **OpenAI (2)** and **Jev API** behind explicit opt-in. **OpenJev 27B** not recommended for Electron laptops (size + **NC licence**).
+
+**API design note:** Return `{ likelihood, likelihood_source, raw_logprobs?, escalation_tier }` from `decision-invalidation-score.ts` so UI and audit survive backend swaps without changing **Decision 13** threshold tables.
 
 #### Apply pipeline (client-side)
 
@@ -645,7 +700,7 @@ Auto-invalidation changes **row status** only; does **not** bump `ledger_epoch`.
 
 Document: `agent_invalidation_audit[]` with `likelihood`, `likelihood_source` (`openai_logprob` \| `xai_judge` \| `jev_noul` \| `agent_self_report` \| `deterministic`); extend `invalidation_events[]` for applied agent events. Entry: `agent_invalidation_likelihood`, `agent_invalidation_rationale`, `invalidated_by` add **`agent`**.
 
-**Commit plan:** Fold into Gap 3 commit **7** (parse + apply + tests); invalidation audit UI in commit **9–10** — **no** new commit row.
+**Commit plan:** Core scoring in Gap 3 commit **7**; optional `tools/decision-judge/` sidecar may be **follow-up** if Electron packaging exceeds gap scope — **no** extra commit row in main table until Chris approves bundling.
 
 ---
 
@@ -671,6 +726,30 @@ When `entry.scope` is `project` / `cross_graph` and `decided_by` is **not** huma
 | **B** | Require **`max(80, 90) = 90%`** for all project/cross_graph | Safer for wide policy | Negates 80% default for project-tier |
 
 **Recommendation:** **A** unless Chris enables **P-fold-B** in **Decision 13G**.
+
+---
+
+### Decision 15 — Local judge integration boundary (MCP vs loopback HTTP)?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A** | **Loopback HTTP** judge service spawned by Electron main | Minimal deps; easy `fetch` from `decision-invalidation-score.ts` | Custom port lifecycle |
+| **B (recommended with 13L-3)** | **stdio MCP** `decision-judge` wrapping same backend | Aligns with MCP ecosystem; swappable tools | Spawn + schema versioning |
+| **C** | **In-process `node-llama-cpp`** in main only (no MCP) | Fewest moving parts | Memory spikes; harder to kill hung inference |
+
+**Recommendation:** **B** or **A** — same binary underneath; pick **B** if Battleplan already ships MCP servers for other features, else **A** for v1 simplicity.
+
+---
+
+### Decision 16 — Default local model artefact?
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **A (recommended)** | **Qwen2.5-3B-Instruct Q4_K_M** GGUF, first-run download | Fits **CPU laptops** (~3 GB RAM); Apache licence | 3B may fumble long rationale |
+| **B** | **finecat-nli-dbv3-m** only | Fast, smaller, calibrated entailment | 512-token cap; awkward for full diffs |
+| **C** | **OpenJev GGUF Q4_K_M** | System One–style readout | **~16.5 GB**, **NC licence**, GPU-biased |
+
+**Recommendation:** **A**, with **B** as optional preprocessor when text fits.
 
 ---
 
@@ -752,7 +831,9 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - Cap `decision_conflicts_pending` and `gap_audit_history` sizes are already specified; confirm caps in implementation match spec (50 vs 500).
 - Final label for auto-applied invalidation: **`revoked`** vs **`expired`** (**Decision 13-E**) — Chris preference.
 - **Decision 14:** project-tier agent/system rows — **80%** vs **90%** floor.
-- **Decision 13L:** adopt **TypeSafe Jev** (L5) in v1 vs post-PR — requires API/MCP and threshold tuning on Battleplan fixtures.
+- **Decision 13L:** confirm **hybrid local-default** vs require **zero** bundled model (Ollama-only).
+- **Decision 15–16:** MCP vs HTTP; default GGUF URL pinning and **commercial** use of any NC-licensed artefact.
+- Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - Whether **epoch-tier** should include all `graph` agent decisions or only `subtree` (tighten to subtree-only if 60% proves too aggressive).
 
 *Plan author: implementation agent. Awaiting Chris approval to build.*
