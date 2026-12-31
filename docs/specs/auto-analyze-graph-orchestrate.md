@@ -10,7 +10,7 @@ Task graphs are created early (brainstorm / research / Generate Tasks) with limi
 
 **Goal:** While a task graph runs under **orchestration** (`Project.graph_orchestration.status === 'running'`), Battleplan automatically runs the same gap-audit analysis (hosted on the discovery / brainstorm root) on a configurable cadence (default: **after every task completion**). The run incorporates outputs from tasks that have finished. Outcomes:
 
-1. **Brief amendments** (scope, goal fine-tuning, acceptance, context, verify, etc.—same task identity and intent) → **auto-approved and applied** without the human.
+1. **Brief amendments** (finer details on the nine pstack brief fields; same task identity) → **auto-approved** when blast radius is **Low** or **Medium**, logged with revertible diff; **High** blast-radius changes to goal/scope/acceptance (and escalated verify/context) go to the human approval screen.
 2. **Structural changes** (new tasks, new edges, title/kind changes, splitting, dependency rewires) → **approval UI** with per-item accept/reject and rationale.
 
 ---
@@ -165,34 +165,131 @@ Steer the model away from `TASK_BRIEF_PATCH` for orchestration runs (optional: l
 
 **Git sync:** Call `syncTaskGraphsToGitMirror` before sending (same as manual). On failure, continue audit with local mirror and log warning (do not block orchestration indefinitely).
 
+### Task brief fields (canonical schema)
+
+Battleplan’s pstack brief is defined in `src/app/core/task-brief.ts` as **`TASK_BRIEF_FIELDS`** — exactly **nine** string fields on `TaskBrief`. (`TaskBrief.git.working_branch` is separate metadata on the same object, not one of the nine release fields.)
+
+| Field | One-line description |
+|-------|----------------------|
+| **goal** | What success looks like for this task — the outcome the agent should optimize for. |
+| **scope** | Boundaries of the work: what is in, what is explicitly out, and how it relates to sibling tasks. |
+| **context** | Background the agent needs: specs, WPs, homonyms, repo paths, and pointers to upstream decisions. |
+| **acceptance** | Testable completion criteria — owned deliverables, behaviors, and evidence the task must satisfy. |
+| **verify** | How to prove acceptance: commands, file paths, APIs, or review steps (including DoD for code tasks). |
+| **timebox** | Expected effort or deadline guidance for planning and grilling (not a hard scheduler). |
+| **forbidden** | Hard negatives: things the agent must not do (e.g. merge policy, scope creep, closing before a GAP is resolved). |
+| **report** | What to write back when finishing: summary shape, links, and ledger-style completion notes. |
+| **standing** | Persistent rules that apply across turns for this task (standing orders alongside DAR/chat). |
+
+**Not brief fields (never auto-amended via brief patch):** `ProjectTask` dependencies, `sibling_dependencies`, `task_graph_edges`, `graph_id`, `status`, agent ids (`code_agent_id`, `research_agent_id`), `connector_kind`, `node_kind`, `loop_mode`, `title`, `prompt` / DAR / `initial_prompt`. Changes to those use the **structural** path (`add_edge`, `patch_node` non-brief keys, etc.).
+
 ### Classifier: amendment vs structural
 
 Implement `classifyGraphDeltaOps(ops, tasksById, options)` in new module e.g. `src/app/core/graph-delta-classify.ts`:
 
 | Op | Classification | Notes |
 |----|----------------|-------|
-| `patch_node` with **only** `brief` | **Auto-amendment** | Validate task exists; optional field-level merge policy (below) |
-| `patch_node` with `title`, `node_kind`, `loop_mode`, or `prompt` | **Structural** | Prompt change = intent change |
-| `add_node`, `add_edge`, `graduate_fog`, `resolve_decision` | **Structural** | |
+| `patch_node` with **only** `brief` | **Candidate auto-amendment** | Split per-field; run blast-radius rubric for sensitive fields (below) |
+| `patch_node` with `title`, `node_kind`, `loop_mode`, or `prompt` | **Structural** | Prompt/title change = execute intent / identity change |
+| `patch_node` with `brief.git` / `working_branch` | **Structural** | Branch policy affects git sync and merges |
+| `add_node`, `add_edge`, `graduate_fog`, `resolve_decision` | **Structural** | Includes **all dependency / edge** changes |
 | Full `task_graphs.json` in reply | **Structural** | Never auto-apply under orchestration |
 
-**Per-task status rules (auto-amendment application):**
+### Auto-approval policy by brief field
+
+**Default:** fields not listed as sensitive below are **auto-approved** when present in a `patch_node.brief` (subject to global guardrails: amend partition, max ops, `BLOCKED`/`ABANDONED`).
+
+| Field | Sensitivity | Treatment |
+|-------|-------------|-----------|
+| **goal** | **High sensitivity** | Blast-radius rubric (Low / Medium / High). Low & Medium → auto + logged diff + revert; High → structural approval item (same modal as `add_node` / `add_edge`). |
+| **scope** | **High sensitivity** | Same rubric as **goal**. |
+| **acceptance** | **High sensitivity (deliverables / interfaces)** | Same rubric as **goal** — acceptance edits change what downstream tasks assume is “done” and what artifacts exist. |
+| **verify** | **Moderate** | Auto-approve **clarifications** (typos, reorder, same commands/paths). If diff introduces **new** path/command/API tokens not in the before text, or removes a verify step → run the **same rubric** as goal (treat as deliverable/interface change). |
+| **context** | **Moderate** | Auto-approve when diff only clarifies existing pointers. If diff adds **new** repo roots (`frontend/`, `faas/`, new `graph_id` / partition references) or new external surfaces → rubric on **goal** tier (often Medium). |
+| **forbidden** | **Moderate** | Auto-approve additive guardrails. If diff **removes** a prohibition or adds “do not merge / do not ship” that contradicts an in-flight `DOING` task → rubric; default **Medium** minimum. |
+| **timebox** | **Low** | Auto-approve; log diff. |
+| **report** | **Low** | Auto-approve; log diff (completion collateral only). |
+| **standing** | **Low–moderate** | Auto-approve unless diff changes merge/release policy language → then rubric as **acceptance**-class. |
+
+**Per-patch tier:** When a single `patch_node` changes multiple brief fields, compute tier **per sensitive field** and take the **maximum** (highest) tier for the whole op. Non-sensitive fields in the same op still apply on auto path when the op is not downgraded.
+
+**Per-task status (non-rubric overrides):**
 
 | Task status | Policy |
 |-------------|--------|
-| `TODO` | Apply brief patch; set `cross_graph_edit_rationale` summarizing GAP ids |
-| `DOING` / `REVIEW` | Apply brief patch to stored brief; set rationale for **next** agent steer / re-execute; **do not** abort current Cursor run |
-| `DONE` | Apply only if patch touches **non-goal** fields (`context`, `acceptance`, `verify`, `report`, `standing`) OR goal change is below similarity threshold (optional heuristic); otherwise downgrade to structural approval |
-| `BLOCKED` / `ABANDONED` | No auto apply; include in structural bundle for human |
+| `TODO` | Apply when tier is Low or Medium; set `cross_graph_edit_rationale` (GAP ids). |
+| `DOING` / `REVIEW` | Apply when tier is Low or Medium to stored brief; rationale on **next** steer / re-execute; **do not** abort current Cursor run. |
+| `DONE` | Rubric only (no separate “non-goal” bypass); status feeds **deterministic score** (below). |
+| `BLOCKED` / `ABANDONED` | **No auto apply** — entire op → structural bundle. |
 
-**Similarity / guardrails**
+### Blast-radius rubric (goal, scope, acceptance — and verify/context when escalated)
 
-- Reject auto patch if `goal` or `scope` string edit distance > 40% of longer string (configurable) → move op to structural bundle.
+**Purpose:** Replace string-similarity guards with a **blast radius** estimate: how much of the running graph would be invalidated if the amendment were wrong.
+
+**Outputs:** `low` | `medium` | `high` per sensitive field change (then max per op).
+
+| Tier | Orchestration behavior |
+|------|-------------------------|
+| **Low** | Auto-apply; append amendment log with field diff; user notice. |
+| **Medium** | Auto-apply + log + notice **highlighting Medium** (dependents count, status). |
+| **High** | Do **not** apply; attach op (or field-level sub-item) to **structural approval** queue with rubric explanation for the human. |
+
+**Combination rule:** Compute a **deterministic tier** and an **LLM-judged tier**. If they disagree, take the **higher** tier (more conservative).
+
+#### Deterministic signals (computable in `src/app/core/brief-blast-radius.ts`)
+
+Use project `task_graph_edges` (+ legacy `dependencies` / `sibling_dependencies` for reachability) and orchestration scope.
+
+| Signal | Computation | Tier bump (points) |
+|--------|-------------|-------------------|
+| **Dependent count** | Unique tasks with an incoming prerequisite from patched task: `outgoingEdges(patch.task_id)` → `to_task_id`, plus tasks listing `patch.task_id` in `dependencies` / `sibling_dependencies`. Count only tasks in orchestration scope unless `include_cross_scope_dependents` setting is on. | 0 if 0; +10 if 1–2; +25 if 3–5; +40 if ≥6 |
+| **Dependent depth** | BFS from patched task along prerequisite edges **to** dependents (max hops to reachable non-`DONE` tasks). | +5 × depth, cap +30 |
+| **Cross-partition dependents** | Any dependent with `graph_id !== patched.graph_id` (or child-root subtree mismatch). | +20 |
+| **Task status** | `BLOCKED`/`ABANDONED` → force **high** (stop). `DONE` → +25. `DOING`/`REVIEW` → +20. `TODO` → +0. |
+| **Deliverable delta** | On changed field text, compare bullet/list lines (`-`, `*`, numbered lists). **Clarify:** same bullet count, each line &lt;40% token edit. **Edit:** same count, larger edits. **Add/remove:** bullet count changes or explicit “new deliverable” / “out of scope” phrases. | clarify +0; edit +15; add/remove +35 |
+| **Interface / artifact delta** | New tokens matching path-like (`src/…`, `battleplan/…`), `` `npm …` ``, API/route/schema keywords in diff. | +10 per new path/command (cap +30) |
+| **Textual delta (goal∥scope∥field)** | Token-level Levenshtein ratio `change / max(len(before), len(after))` on the sensitive field being scored. | +0 if &lt;10%; +15 if 10–25%; +25 if 25–40%; +40 if &gt;40% |
+
+**Deterministic score → tier:** `sum(points)` → **low** 0–24, **medium** 25–59, **high** ≥60 (constants tunable in tests).
+
+**Deliverable clarify vs expand:** If bullet count unchanged and no new path/command tokens, treat as clarify even when wording changes (often **low** for leaf tasks).
+
+#### LLM-judged tier
+
+After deterministic scoring, call a **small, local classifier** (same host audit agent in structured JSON follow-up, or a dedicated cheap completion) with:
+
+- Before/after snippets for changed sensitive fields  
+- Dependent count / depth / titles (no secrets)  
+- Patched task status  
+
+Model returns `{ "blast_radius": "low"|"medium"|"high", "rationale": "..." }`.
+
+**Mapping:** low → low, medium → medium, high → high.
+
+**Disagreement:** `final_tier = max(deterministic_tier, llm_tier)` using order low &lt; medium &lt; high.
+
+**Failure:** If LLM unavailable, use deterministic tier only; if deterministic forced high, never downgrade.
+
+#### Worked examples
+
+**Example 1 — Low:** Task `T-leaf` (`TODO`, 0 dependents). **goal** fix: “Implement login API” → “Implement login API per OpenAPI spec section 2”. **scope** adds one sentence clarifying “no mobile client”. Deterministic: 0 dependents, clarify deliverables, ~8% text → score ~8 → **low**. LLM: **low**. **Auto-apply.**
+
+**Example 2 — Medium:** Task `T-mid` (`TODO`, 2 dependents in same `graph_id`, depth 1). **acceptance** adds explicit evidence path for an existing bullet (new `` `src/app/auth.service.spec.ts` `` in verify-style wording inside acceptance). Deterministic: +10 dependents +10 path +15 edit → ~35 → **medium**. LLM: low. **Max → medium. Auto-apply** with notice “2 downstream tasks”.
+
+**Example 3 — High:** Task `T-done` (`DONE`, 5 dependents, depth 2, one dependent in another partition). **goal** replaced: from “Spike Hermes connector” to “Ship production Hermes connector with SLA dashboards”. Deterministic: +40 dependents +10 depth +25 DONE +20 cross-partition +40 text → **high**. LLM: high. **Structural approval** — human must accept before brief stored.
+
+**Example 4 — Medium (signals disagree):** Task `T-run` (`DOING`, 1 dependent). **scope** expands to include `faas/` when before was `frontend/` only. Deterministic: +10 dependent +20 DOING +20 cross-surface paths → **medium**. LLM: **high** (“new backend surface while task in flight”). **Max → high** → approval required.
+
+### Global guardrails (all auto paths)
+
 - Cap ops per response (`max_amendments_per_run`).
-- Drop patches for `task_id` not in amend partition list (same rule as scoped audit).
+- Drop patches for `task_id` not in amend partition list.
 - No task deletes (not in graph-delta today).
+- Split a single agent op into **auto bundle** + **structural bundle** when only some fields hit **high**.
 
-**Brief merge vs replace:** Prefer **field-wise merge** for auto path: only overwrite brief fields present in patch; leave omitted fields unchanged. (Manual `applyGraphDeltaProposal` today replaces whole `brief` object—implement `applyBriefPatch(task.brief, patch.brief)` for orchestration auto path only.)
+**Brief merge vs replace:** **Field-wise merge** for auto path: only overwrite brief fields present in patch; omitted fields unchanged. (`applyBriefPatch` in orchestration auto path only.)
+
+**Amendment log entry** (extend): `blast_radius_tier`, `deterministic_score`, `llm_tier`, `dependents_summary`, per-field diffs.
 
 ### Auto-applied amendments: audit, notify, revert
 
@@ -212,13 +309,13 @@ interface OrchestrationGapAuditState {
 Each `GapAuditAmendmentLogEntry`:
 
 - `audit_id`, `at`, `trigger_task_ids`, `proposal_id`
-- `patches`: `{ task_id, title, fields_changed[], before: TaskBrief, after: TaskBrief, rationale? }`
+- `patches`: `{ task_id, title, fields_changed[], before: TaskBrief, after: TaskBrief, blast_radius_tier, deterministic_score?, llm_tier?, dependents_summary?, rationale? }`
 - `reverted_at?` / `revert_of?`
 
 **Apply path:** new `applyOrchestrationAutoAmendments(projectId, proposal, context)` in `local-engine.ts`:
 
-1. Classify + validate.
-2. For each allowed patch: `updateTask` brief + `cross_graph_edit_rationale`.
+1. Classify + split ops; run **brief blast-radius** per sensitive field; route **high** ops to `pending_structural`.
+2. For each Low/Medium patch: `updateTask` brief + `cross_graph_edit_rationale`.
 3. `flushTaskGraphsDocument` / git sync (async).
 4. Append amendment log; `orchTrace` event with counts.
 5. **Notify human:** project notice + optional badge on orchestration toolbar (“3 briefs auto-updated”) linking to amendment log modal.
@@ -238,6 +335,7 @@ Each `GapAuditAmendmentLogEntry`:
 
 - Shown automatically when structural ops non-empty; badge on orchestration toolbar until resolved.
 - List ops with checkboxes (default on); show **new edges** as `from → to (kind)` for `add_edge`; show new task titles and suggested parents.
+- For **high** blast-radius `patch_node` brief ops: show field-level diff summary, dependent count/depth, and deterministic + LLM rationale (same row as structural ops).
 - Actions: **Approve selected**, **Reject all**, **Defer** (keeps blocking dispatch—see behavior).
 - On approve: `applyGraphDeltaProposal` with filtered ops; record transition `kind: recover` or new `kind: gap_audit_apply_structural` with detail; clear pending; resume advance.
 - Per-item reject: remove op from bundle; if bundle empty, clear pending.
@@ -312,7 +410,8 @@ sequenceDiagram
 |------|--------|
 | `src/app/core/graph-orchestration.ts` | Extend `GraphOrchestrationRunState` with `gap_audit?: OrchestrationGapAuditState`; optional new transition kind `gap_audit_*` |
 | `src/app/core/graph-delta.ts` | Add source `orchestration_auto_gap_audit`; document dual-block convention |
-| `src/app/core/graph-delta-classify.ts` | **New** — classify ops, brief merge, status rules |
+| `src/app/core/graph-delta-classify.ts` | **New** — classify ops, split auto vs structural, brief merge |
+| `src/app/core/brief-blast-radius.ts` | **New** — dependents, deterministic score, tier + LLM hook |
 | `src/app/core/graph-delta-orchestration-parse.ts` | **New** — parse `auto-amendments` + `structural-proposal` from assistant markdown |
 | `src/app/core/brainstorm-frontier-probe.ts` | `buildOrchestrationScopedGapAuditMarkdown(...)` wrapping scoped audit + orchestration appendix |
 | `src/app/core/gap-audit-host.ts` | **New** — `resolveGapAuditHostTask`, partition ids for scope |
@@ -346,7 +445,8 @@ sequenceDiagram
 
 | File | Focus |
 |------|--------|
-| `graph-delta-classify.test.ts` | Op classification, DONE goal guard, merge |
+| `graph-delta-classify.test.ts` | Op classification, field sensitivity table, split high-tier ops |
+| `brief-blast-radius.test.ts` | Dependent graph, deterministic points → tier; disagreement = max; examples 1–4 |
 | `graph-delta-orchestration-parse.test.ts` | Dual JSON fences |
 | `gap-audit-host.test.ts` | Host resolution, partition ∩ scope |
 | `local-engine.orchestration-gap-audit.test.ts` | Trigger cadence, pause advance, apply + pending structural |
@@ -356,7 +456,7 @@ sequenceDiagram
 
 ## Testing plan
 
-1. **Unit:** Classifier, parser, host resolution, brief merge/diff, rate limits.
+1. **Unit:** Classifier, **brief blast-radius rubric** (deterministic + mocked LLM), parser, host resolution, brief merge/diff, rate limits.
 2. **Integration (local-engine):** Simulate completion → audit scheduled → mock assistant reply with dual proposals → auto patches on TODO + DOING tasks → structural pending blocks dispatch → approve → next task dispatches.
 3. **Regression:** Manual `runScopedGraphGapAudit` / `applyGapAuditFromLastAssistant` unchanged when orchestration idle.
 4. **Edge:** Completion during in-flight audit (deferred coalesce); git sync failure; empty structural ops; max amendments exceeded.
@@ -370,11 +470,11 @@ Branch: `cursor/auto-analyze-graph-orchestrate-61b3` (implementation continues o
 
 1. **docs:** This spec + lifecycle doc stub pointers (done in spec commit).
 2. **core types:** `OrchestrationGapAuditState`, transition kinds, settings defaults on `newGraphOrchestrationRun`.
-3. **classify + parse:** `graph-delta-classify.ts`, `graph-delta-orchestration-parse.ts`, tests.
+3. **classify + rubric + parse:** `graph-delta-classify.ts`, `brief-blast-radius.ts` (dependents, tiers, worked-example fixtures), `graph-delta-orchestration-parse.ts`, tests.
 4. **host + partitions:** `gap-audit-host.ts`, orchestration-scoped partition selection, tests.
 5. **prompt:** `buildOrchestrationScopedGapAuditMarkdown` + orchestration appendix in `brainstorm-frontier-probe.ts`, tests.
 6. **engine trigger:** Completion counter, schedule audit, in-flight mutex, pause `advanceGraphOrchestration` gate, trace events.
-7. **engine apply:** Auto-amend path with brief merge, amendment log, `cross_graph_edit_rationale`.
+7. **engine apply:** Auto-amend path (Low/Medium only) with brief merge, blast-radius metadata in amendment log, `cross_graph_edit_rationale`; route High brief ops into `pending_structural`.
 8. **engine structural queue:** Pending proposal persistence on run state; watch host task messages (hook into existing agent completion / message poll).
 9. **API surface:** approve/reject/revert endpoints on `BattleplanApiService` / `local-engine`.
 10. **store + UI:** Toolbar badges, structural approval modal, amendment log modal, optional cadence settings on orchestration start.
@@ -397,15 +497,9 @@ End deliverable for Chris: short implementation summary report (what shipped, ho
 
 **Recommendation:** A (matches cross-graph approval conservatism).
 
-### 2. Amend briefs on `DONE` tasks automatically?
+### 2. ~~Amend briefs on `DONE` tasks automatically?~~ **Resolved**
 
-| Option | Pros | Cons |
-|--------|------|------|
-| A. Allow only non-goal fields auto | Keeps historical “intent” stable | May leave wrong goal text |
-| **B. Allow full brief if goal/scope change &lt; threshold; else approval (recommended)** | Balances automation vs safety | Needs heuristic tuning |
-| C. Never auto-amend DONE | Safest | Less learning from completed work |
-
-**Recommendation:** B.
+Chris chose a **blast-radius rubric** on **goal / scope / acceptance** (and escalated verify/context): Low and Medium auto-apply with logged diff; **High** always uses the structural approval screen. `DONE` status adds deterministic points (+25), which often pushes substantive goal/scope edits to **High** but still allows clarifying Low-tier edits. See § “Blast-radius rubric”.
 
 ### 3. Cadence default = 1 (every task) in production?
 
@@ -460,6 +554,6 @@ End deliverable for Chris: short implementation summary report (what shipped, ho
 
 ## Summary for review
 
-Automatic orchestration gap audit reuses the existing scoped GAP prompt and graph-delta machinery, triggered after each task completion (configurable), hosted on the brainstorm/discovery root. The new work is primarily: **orchestration scheduling + dual JSON contract**, **op classification**, **auto brief merge with audit log**, **structural approval UI** modeled on cross-graph blockers, and **dispatch gating** while structural changes are pending. Manual analyze-tab flow stays intact when orchestration is not running.
+Automatic orchestration gap audit reuses the existing scoped GAP prompt and graph-delta machinery, triggered after each task completion (configurable), hosted on the brainstorm/discovery root. The new work is primarily: **orchestration scheduling + dual JSON contract**, **op classification**, **blast-radius rubric** for sensitive brief fields (nine-field schema from `task-brief.ts`), **auto brief merge with audit log** for Low/Medium, **structural approval UI** for graph ops and High blast-radius briefs, and **dispatch gating** while structural changes are pending. Manual analyze-tab flow stays intact when orchestration is not running.
 
 *Implementation waits on Chris’s approval of this plan.*
