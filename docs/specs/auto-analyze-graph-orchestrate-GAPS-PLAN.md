@@ -48,7 +48,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 2–19, **21**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
+| 2–19, **21**–**22**, 13L, 13R, 4–12, 14–15, 17–19 | **Not approved** |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **16** | **Not approved** as a standalone vote — **shipped default locked by approved 20-A′** (**invalidation** judge only); option table + tiers (**F** default, **F0** fallback, **G-lite**, **G2** high-end) |
 | **20** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:09 PM ET**; re-confirmed; supersedes **20-A**) |
@@ -60,7 +60,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 | Gap | Current state | Target (spec) |
 |-----|---------------|---------------|
 | **1. LLM blast-radius tier** | `scoreBriefFieldChange` accepts `llmTier` but nothing supplies it; classify uses deterministic only | Client-side **weighted signal engine** (deterministic); when gate fires → **cloud** `blast-radius-llm-ratings` follow-up (**approved Decision 1-A**); `final_tier = max(deterministic_tier, llm_tier)`; never downgrade deterministic **high** |
-| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
+| **2. DONE fallback extract** | No scan on task completion | On `DONE`, scan messages (+ optional manifest) for `decision` blocks / grilling Q&A; upsert ledger with dedupe; **system-inferred** rows scored by **Decision 22** (when approved); also ingest **`decision-invalidations`** (**Decision 13**) on assistant persist / DONE funnel |
 | **3. Ledger UI + conflicts + temporal lifecycle** | Analyze tab is read-only; `tryParseDecisionConflictsFromAssistant` exists, not persisted or surfaced; no bulk invalidation | Edit / revoke / supersede; queue `decision_conflict`; **epoch + audit trail** so Chris can invalidate one decision or **reset all binding decisions** (graph or project) without deleting history — see **Decision 9** |
 | **4. Orchestration gap-audit E2E** | Unit tests on classifier/parser/host + dispatch gate; no `local-engine.orchestration-gap-audit.test.ts` | Engine integration: completion → audit → auto-amend / structural pause / High → human / ledger at dispatch |
 
@@ -191,8 +191,10 @@ Invariant: **`final_tier = max(deterministic_tier, llm_tier)`** (low &lt; medium
    - Set `decided_by: 'system'`, attach `source_message_id` / `source_run_id` when known.
    - **Dedupe** via existing `dedupe_key` / `upsertDecisionEntry` semantics.
 
-2. **Trust / status policy** (see Chris decision **#2** below):
-   - **Recommended:** candidates that pass dedupe and have fenced `decision` blocks → `status: 'active'`; grilling-only extractions → `status: 'active'` only when Q&A pairs unambiguous, else add to `decision_ledger_pending_confirm[]` on project for UI confirm (lightweight vs full queue).
+2. **Trust / status policy** (see **Decision 2** + **Decision 22** when approved):
+   - **Human-confirmed** (`decided_by: human`, formal `decision` block, or **`decision-confirm`** acceptance) → **`active`** without D22 scoring.
+   - **System-inferred** (DONE scan, grilling pairs, free-text inference) → run **decision blast-radius** signal engine (**D22**); tiered outcome: **`active`**, **`active` with notice**, or **`pending_confirm`**.
+   - Until **D22** is approved, Gap 2 doc still describes **Decision 2-B** as the interim recommendation.
 
 3. **`afterTaskReachedDone(projectId, taskId)`** in `local-engine.ts` — single funnel called when task newly becomes `DONE`:
    - `updateTask` status `DONE`
@@ -438,13 +440,15 @@ Prerequisite (Chris, fixed): Battleplan’s **client-side** engine computes weig
 
 ### Decision 2 — DONE fallback: auto-activate extracted entries?
 
+**Status:** **Not approved** — Chris reviewing (**Dec 31, 2026**). **[Decision 22](#decision-22--decision-blast-radius-for-auto-inferred-ledger-rows)** refines the recommended path when approved.
+
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **A** | All deduped extractions → `status: 'active'` immediately | Simple; maximal capture | Grill pairing false positives propagate |
-| **B (recommended)** | Fenced `decision` blocks → **active**; grilling-only → **`pending_confirm`** until human accepts in ledger UI | Aligns with spec “lower trust”; uses Gap 3 UI | Slightly more UX |
+| **B (recommended, refined by D22)** | **Formal / human-confirmed** → **`active`**; **system-inferred** → scored by **D22** (not a single grilling=pending rule) | Separates high-trust captures from scanner risk; tiered outcomes | Requires D22 signal table + UI |
 | **C** | All extractions → `pending_confirm` | Safest | Humans must confirm everything; slows adoption |
 
-**Recommendation:** **B**. After **Decision 9** bulk invalidation, entries stuck in `pending_confirm` from DONE fallback should be **cleared or marked stale** (recommended: auto-dismiss pending_confirm tied to invalidated epochs / version generation).
+**Recommendation (pending D22):** **B** implemented as: **`decision` fence or `decision-confirm` acceptance** → **`active`**, **`decided_by: human`** where applicable; **DONE fallback / inference** → **`scoreDecisionBlastRadius()`** (**D22**). Legacy **B** text (“grilling-only → pending”) is **subsumed** by D22 ratio/forcing rules. After **Decision 9** bulk invalidation, **`pending_confirm`** rows tied to stale epochs should be **cleared or marked stale**.
 
 ---
 
@@ -1341,6 +1345,120 @@ Merge **per-project** overrides into `project_config.local_ai_fleet[]` (**roadma
 
 ---
 
+### Decision 22 — Decision blast radius for auto-inferred ledger rows?
+
+**Status:** **Not approved** — Chris (owner), **Dec 31, 2026, ~4:46 PM ET**. Refines **[Decision 2](#decision-2--done-fallback-auto-activate-extracted-entries)** while **D2** remains under review.
+
+#### Problem (Chris)
+
+Users mix **voice** and **typing**; **after-the-fact** DONE scanners can misread casual chat. A live agent would clarify ambiguity; the risk is **transcript replay** inferring a binding rule from stale or hedged language (e.g. user says “yes, add Google sign-in”, then ten messages later “actually hold off on Google until after launch” in passing).
+
+**Two clarification modes (agent contract, live task — not only scanner):**
+
+| Mode | Purpose |
+|------|---------|
+| **(1) Request clarification** | Disambiguate the **user’s ask** before work proceeds |
+| **(2) Decision-confirm step** | Agent restates a **suspected new project/delivery rule**: “I think this is a new rule: *X*. Record it?” Human **yes** → formal ledger entry, **`decided_by: human`** — **skips D22 scoring** |
+
+#### Agent contract — `decision-confirm-request` (proposed)
+
+Optional assistant fence **before** a formal `decision` block when the agent believes a durable rule was introduced:
+
+````markdown
+```decision-confirm-request
+{
+  "proposed_rule": "Do not ship Google sign-in until after public launch.",
+  "scope_suggestion": { "kind": "project" },
+  "source_rationale": "User said hold off on Google SSO until after launch in message …"
+}
+```
+````
+
+Battleplan (or UI) surfaces **Record / Dismiss**. On **Record**, user action creates a normal **`decision`** entry with **`decided_by: human`** (or promotes confirm → active row). **No D22 score** on that path.
+
+**D22 scoring applies only to `decided_by: system`** rows from: DONE fallback scan, grilling Q&A pairing, free-text inference — not formal blocks or human-confirmed rules.
+
+#### Deterministic signal table (starting weights — configurable)
+
+Reuse **[Gap 1](#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm)** engine shape: per-signal **`weight`**, **`cap`**, optional **`forcing`** (like `mandatory_llm`), `weighted_sum / max_possible_sum` ratio, merge helpers in **`decision-blast-radius-config.ts`** (new) + **`decision-blast-radius.ts`**.
+
+| Signal `id` | Weight | Cap | Forcing | Fires when (summary) |
+|-------------|--------|-----|---------|----------------------|
+| `source_formal_block` | **0** | — | no | Extraction from fenced `decision` JSON (should not reach scorer — route human/active) |
+| `source_clean_qa_match` | **1** | — | no | Grilling question + unambiguous user answer pairing |
+| `source_free_text_inference` | **3** | — | no | Inferred rule from free-form chat without confirm fence |
+| `input_mode_voice` | **1** | — | no | Source user message `input_mode: voice` (if metadata missing → **`unknown`** + config default treat-as-voice flag) |
+| `input_mode_typed` | **0** | — | no | `input_mode: typed` |
+| `hedge_lexicon` | **2** | — | no | `maybe`, `I guess`, `for now`, `probably`, `?` in evidence span |
+| `later_reversal` | **3** | — | **yes** | Same topic keywords + negation later in transcript (`hold off`, `don't`, `actually`, `scratch that`) |
+| `scope_task` | **0** | — | no | Inferred `scope.kind` task-local |
+| `scope_graph` | **1** | — | no | Graph scope |
+| `scope_project` | **3** | — | **yes** | Project / wide policy |
+| `absolute_rule_language` | **2** | — | no | `never`, `always`, `must not`, `only` |
+| `downstream_reach` | **3** | **40** | no | Dependent briefs sharing keywords/paths (reuse brief blast-radius grep reach) |
+| `high_risk_area` | **3** | — | optional **forcing** | Hit configurable list: auth, payments, schema, deps, licensing, public API |
+| `ledger_overlap_contradict_human` | **3** | — | **yes** | Overlaps active entry; **contradicts** `decided_by: human` decision |
+| `no_version_window` | **1** | — | no | Project-scope rule with no `effective_until_version` / expiry |
+
+**Schema note:** extend message metadata with **`input_mode?: 'voice' | 'typed' | 'unknown'`** when the host/client can supply it.
+
+**Outcomes by ratio** (defaults — tunable with **Decision 8** layering):
+
+| Ratio of `weighted_sum / max_possible` | Forcing fired? | Ledger status |
+|----------------------------------------|----------------|---------------|
+| **&lt; 30%** | no | **`active`** (`decided_by: system`) |
+| **30–60%** | no | **`active`** + **notice** banner + **one-click revert** to `pending_confirm` / revoke |
+| **&gt; 60%** | — | **`pending_confirm`** |
+| any | **yes** | **`pending_confirm`** (or immediate **`pending_confirm`** queue row) |
+
+Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_signals[]` for Orchestration / ledger UI.
+
+#### Interaction with **Decision 9** and **Decision 13**
+
+| Mechanism | Interaction |
+|-----------|-------------|
+| **D9 epoch bulk reset** | Scoring runs **at extract time** on the **then-current** transcript. After epoch bump, **`pending_confirm`** rows from old generation should be **stale-dismissed** (same as D2). **Active** system rows in a new epoch may still be **invalidated** by agents via **D13** if work supersedes them — scanner false positives should be **reverted** before they affect dispatch for long. |
+| **D13 invalidation** | Applies to **binding** `active` rows (human or system). A **`pending_confirm`** inferred row is **not binding** until promoted — **D13** does not apply until **active**. Agent **`decision-invalidations`** can still target a wrongly **active** low-score row after the fact. |
+| **Human promotion** | User accepts **`pending_confirm`** → `active`, optionally `decided_by: human` on confirm — future changes require normal ledger edit / supersede. |
+
+#### UI and config
+
+| Surface | Content |
+|---------|---------|
+| **Orchestration tab** (or project orchestration settings) | **Decision blast-radius signal table** editor alongside **brief blast-radius** table (**Decision 8** merge pattern): weights, caps, forcing, ratio cutoffs **30 / 60** |
+| **Analyze / ledger** | Row badge: **Inferred · score 42%** / **Pending confirm** / **Confirmed**; link to signal breakdown; **Revert** for notice-tier rows |
+| **Code defaults** | `src/app/core/decision-blast-radius-config.ts` — `DEFAULT_DECISION_BLAST_RADIUS_SIGNAL_TABLE`, ratio thresholds |
+
+#### Tests (when implemented)
+
+- Unit: **later_reversal** — “add Google sign-in” then “hold off on Google until launch” → forcing → `pending_confirm`.
+- Unit: **hedge + voice** — raises ratio into **notice** band without forcing.
+- Unit: **formal block** path bypasses scorer (handed to D2 human/active).
+- Unit: **ledger_overlap_contradict_human** → forcing.
+- Integration: DONE scan → scored row → dispatch omits `pending_confirm`; notice-tier row shows revert affordance.
+
+#### Options
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **22-A (recommended)** | Full **signal table** + **tiered outcomes** (`active` / **notice+revert** / `pending_confirm`) + **`decision-confirm-request`** contract | Matches Chris risk model; configurable; reuse Gap 1 engine patterns | More UI + config; tune weights on real transcripts |
+| **22-B** | **Binary** — ratio above single threshold → `pending_confirm`, else `active` | Simple to explain | Loses “active with notice” middle tier; more false binds or more friction |
+| **22-C** | **No scoring** — all system-inferred → `pending_confirm` | Safest | Same as **Decision 2-C**; adoption friction |
+| **22-D** | **22-A** + local **Qwen3.5-4B** **shadow** pass: “is this transcript span actually a decision?” (logprobs); **never** changes status | Research for ORI-style tuning; consistent with **D1/D20** (local judge **invalidation-only**, shadow elsewhere) | Extra compute; must not blur with blast-radius rating |
+
+**Concrete scenarios (per option):**
+
+- **22-A:** DONE scan infers project rule “only PostgreSQL in prod” from typed grilling Q&A with no hedge — ratio **~15%** → **`active`**. Same project, voice “maybe we should use Postgres only?” with later “scratch that, SQLite is fine for now” → **later_reversal** forcing → **`pending_confirm`** without binding dispatch.
+- **22-B:** Identical reversal transcript — if ratio **&gt; 50%** gate, **`pending_confirm`**; if scorer weights reversal lower than **22-A**, might wrongly stay **`active`** (no notice tier).
+- **22-C:** Every DONE grilling extraction → **`pending_confirm`** even for crisp fenced-adjacent Q&A — user must click confirm on “use MIT license for new deps” despite explicit typed yes/no.
+- **22-D:** **22-A** routes reversal to **`pending_confirm`**; shadow judge logs **`P(is_decision)=0.12`** on a casual joke message that falsely triggered `source_free_text_inference` — telemetry for tightening lexicon, **status unchanged**.
+
+**Recommendation:** **22-A** — deterministic table + tiered outcomes + **`decision-confirm-request`** for live human promotion; optional **22-D** shadow telemetry behind config flag (default **off**). Implement with **D2-B** as: confirmed/formal → **active**; inferred → **D22**.
+
+**PR placement:** Can land with **Gap 2** ledger extract once **D22** approved; may be **follow-up** if Chris wants DONE scan shipping under interim **D2-B** grilling rule first.
+
+---
+
 ## Roadmap note: per-project local AI fleet (vision only)
 
 *Not a feature plan, **no** commit scope, **no** timeline — design north star only. **Runtime direction:** [Decision 21](#decision-21--local-model-runtime-docker-container-per-model) (**Docker container-per-model**, **not approved**).*
@@ -1457,6 +1575,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
+- **Decision 22:** Chris approve **decision blast-radius** scoring + **D2-B** refinement; `input_mode` on messages; **`decision-confirm-request`** fence.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
