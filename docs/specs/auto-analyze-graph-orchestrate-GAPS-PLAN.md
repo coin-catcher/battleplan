@@ -53,7 +53,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | Decision | Status |
 |----------|--------|
-| 5–12, 14–19, **21**, 13L, 13R | **Not approved** |
+| 5–12, 14–19, **21**, **24**, 13L, 13R | **Not approved** (**24:** Chris leans **B**) |
 | **1** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:25 PM ET**) — deterministic client gate + **cloud** blast-radius follow-up |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
@@ -1516,6 +1516,114 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 ---
 
+### Decision 24 — Deterministic UI-level automated test harness?
+
+**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**). **Recommendation:** **24-B** (browser Playwright + full mock boundary), with optional **24-A** thin Electron smoke later.
+
+| Option | Description | Pros | Cons |
+|--------|-------------|------|------|
+| **24-A** | **Playwright `_electron.launch`** — drive packaged/dev **Electron** (real preload + main process) | Exercises true `IpcRepository` + on-disk `FileRepository`; closest to desktop | Playwright **Electron support is limited / often labeled experimental** — verify current `@playwright/test` docs at implementation; heavier CI; flaky on headless Linux without extra deps |
+| **24-B (Chris lean)** | **Playwright against Angular in Chromium** (`ng serve` or static `dist/` bundle) — **mock** everything that leaves the renderer’s trust boundary | Fast, deterministic, reuses existing `playwright/` + IndexedDB seed pattern (`playwright.config.ts`, `playwright/helpers/seed-mindmap.ts`); CI-friendly Docker image | **Does not** cover real Electron file I/O, native dialogs, or `electron/main.ts` handlers |
+| **24-C** | **WebdriverIO + `wdio-electron-service`** | Theoretical first-class Electron hooks | Ecosystem smaller than Playwright here; service maturity / API-mock story **weaker** than rolling 24-B; new stack beside existing `@playwright/test` **1.65** |
+
+**Scenarios (per option):**
+
+- **24-A:** CI launches Battleplan.exe/.AppImage, marks task **A** DONE, waits for native gap-audit host — needs live Cursor or deep main-process mocks anyway.
+- **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt contains **A**’s decision id; zero `pageerror`.
+- **24-C:** Same as 24-B but WDIO config — team maintains two browser drivers.
+
+**24-B gap:** Real **workspace filesystem**, **GitHub mirror push**, **update installer**, and **OS file dialogs** stay untested. **Mitigation:** optional later **24-A smoke** (open app, load project, no console errors) — not gap-closure scope.
+
+#### Repo investigation (renderer bridge, persistence, externals)
+
+**Electron bridge (desktop):** `electron/preload.ts` exposes generic `window.battleplan`:
+
+| Surface | Role |
+|---------|------|
+| `isElectron: true`, `platform` | Feature gating (`isElectronApp()` in `src/app/data/electron-bridge.ts`) |
+| `invoke(channel, …args)` | All privileged I/O |
+| `on(channel, listener)` | Main → renderer push (`update:*`, `menu:*`) |
+
+**IPC channels to mock if faking desktop** (from `electron/main.ts` + renderer callers): all `repo:*` (mirror `IpcRepository`), `config:read` / `config:write`, `project:export` / `project:import` (dialogs), `update:install` / `update:check`, `shell:openExternal`, `agent:testConnection`, `agent:listModels`, `agent:fetchStatistics`, `menu:sync-state`, `menu:rebuild`; push channels `update:available`, `update:status`, `update:progress`, `menu:action`, `menu:open-project`, `menu:theme`.
+
+**Persistence abstraction:** `BattleplanRepository` (`src/app/data/repository.ts`) — shared by **`LocalEngine`**. Implementations:
+
+| Implementation | When | Notes |
+|----------------|------|-------|
+| **`IpcRepository`** | `window.battleplan` present | Delegates every method to `repo:*` IPC; main uses `electron/file-repository.ts` on disk under Battleplan workspace |
+| **`IdbRepository`** | Plain browser (`createBattleplanRepository()` in `repository-factory.ts`) | **Still maintained** — IndexedDB `battleplan` DB + per-project blobs; `gitMirror` in-memory `Map` for `readGitMirrorFile` / `writeGitMirrorFile`; embeds `task_graphs_document` / `decision_ledger_document` on project row |
+| **`MemoryRepository`** | **Vitest only** today | Defined in `src/app/data/local-engine.test.ts` (Gap 4 plans extract to `memory-repository.ts`) — in-memory maps; implements full interface including ledger + git mirror stubs |
+
+**App preferences:** Electron → `config:read` / `config:write`; browser → `localStorage` keys (`battleplan-cursor-api-key`, `battleplan-github-pat`, `battleplan-current-project`, etc.) via `app-preferences.service.ts`.
+
+**`BattleplanApi`** (`battleplan-api.service.ts`) constructs `LocalEngine(createBattleplanRepository(), new BrowserCursor(…))` — no injectable seam yet; UI tests need **test bootstrap** or **route mocks** for Cursor.
+
+**Repository methods the harness must seed / observe** (load-save path):
+
+- Projects: `saveProject`, `getProject`, `listProjects`, `deleteProject`
+- Tasks: `saveTask`, `saveTasks`, `getTask`, `listTasks`, `deleteTask`
+- Messages: `listProjectMessages`, `listTaskMessages`, `saveMessage`
+- Outputs: `getCodeOutput` / `saveCodeOutput` / `clearCodeOutput`, research variants
+- Agents / usage: `listProjectAgents`, `saveProjectAgents`, `getAgentUsageLedger`, `saveAgentUsageLedger`
+- UI state: `getProjectUiState`, `saveProjectUiState`
+- Pending: `listPendingChanges`, `savePendingChanges`
+- Artifacts: `listArtifacts`, `saveArtifact`
+- Graphs / ledger: `readTaskGraphsDocument`, `writeTaskGraphsDocument`, `taskGraphsFileExists`, `readDecisionLedgerDocument`, `writeDecisionLedgerDocument`
+- Git mirror (browser: RAM): `writeGitMirrorFile`, `readGitMirrorFile`, `ensureLocalWorkspaceLayout`, `stageUpstreamInputsForTask`
+
+**External inputs to mock for deterministic UI runs:**
+
+| Kind | Source | Mock strategy (24-B) |
+|------|--------|----------------------|
+| **Cursor Cloud** | `BrowserCursor` → `fetch('https://api.cursor.com/v1/…')` | `page.route` state machine: `createAgent`, `createRun`, `getRun`, `streamRun*`, `listRuns`, artifacts — replay fixture JSON; capture `prompt.text` for assertions |
+| **GitHub REST** | `LocalEngine` git-backed sync (when project has `repo_url` + PAT) | Route `https://api.github.com/**` or use fixture projects **without** live sync in v1 UI test |
+| **Agent connection probes** | `AgentConnectionService` → IPC or `runAgentConnectionTest` | Return canned `ok` in test mode; skip LocalLLM desktop-only paths |
+| **Desktop-only** | Update check (`api.github.com` releases), `dialog.showOpenDialog`, `shell.openExternal` | N/A in 24-B (browser path) |
+| **Time / ids** | `LocalEngine` ctor `now()`, `newId()` defaults `Date` / `crypto.randomUUID` | Test providers: fixed clock + monotonic ids |
+| **Timers** | Cursor run polling / `scheduleCursorGetRun` | Fake client returns terminal runs immediately; optional `page.clock` for UI timers |
+
+#### 24-B design — full mock boundary (recommended)
+
+**Recommendation:** **Hybrid** already aligned with repo conventions:
+
+1. **`?battleplanTest=1`** (or `environment.e2e`) read in `main.ts` / `app.config.ts` to register **test providers**: `ScriptedCursorClient` (implements `CursorClient`), optional `now` / `newId` overrides if `BattleplanApi` is refactored to accept factory (small DI change in follow-up PR).
+2. **IndexedDB + localStorage seed** — extend `playwright/helpers/seed-mindmap.ts` / `e2e/seed-indexeddb.ts` with orchestration fixture (`project`, tasks **A**/**B**, `graph_orchestration`, messages, `decision_ledger_document`, agents).
+3. **`page.route('https://api.cursor.com/**')`** — backup / default until DI lands; script multi-step gap-audit (host reply with `auto-amendments` + High hold, then optional `blast-radius-llm-ratings`).
+4. **Do not** fake `window.battleplan` in 24-B — use native **`IdbRepository`** path (simpler than emulating 30+ IPC channels).
+
+**Assertions:**
+
+- Selectors: add **`data-testid`** on **Needs attention** badge, drawer tabs, approval rows, primary actions (mindmap today uses classes like `.map-node[data-node-id]` — gap-audit test should introduce testids per **4-A′** / **23-B** UI).
+- **Fail on** `page.on('pageerror')` and on `console` `error` (allowlist known benign warnings if any).
+- Optional **`window.__BATTLEPLAN_TEST_EVENTS__`** queue fed by engine/trace (`graphOrchestrationTraceLog` or thin test hook) for “B dispatched with decision id X” without scraping Cursor mocks.
+- **Artifacts:** `trace: 'on-first-retry'`, screenshot on failure (existing Playwright config pattern).
+
+**Runtime / CI:**
+
+- Docker: **`mcr.microsoft.com/playwright:v1.65.x-jammy`** (pin to lockfile `@playwright/test` version).
+- New workflow e.g. `.github/workflows/ui-e2e.yml`: `npm ci` → `npx playwright install --with-deps chromium` → `npm run test:playwright` (extend config with `playwright/gap-audit-orchestration.spec.ts`).
+- Keep **`npm run verify`** unchanged for gap-closure PR until Chris approves **D24** and wires job (doc-only now).
+
+**First UI test scenario (target spec):**
+
+1. Seed fixture: orchestration scope tasks **A** (DONE) → **B**; ledger contains binding decision on **A**; `startGraphOrchestration` state `gap_audit.in_flight`.
+2. Play scripted Cursor: gap-audit host message with **Low** timebox `patch_node` on **B** + **High** goal patch (matches Gap 4 integration fixture).
+3. UI: **Needs attention** badge **1** → drawer **Approvals** → collapsed row summary → **Approve**.
+4. Assert: **B** receives dispatch (`ScriptedCursorClient` last `createAgent` / `createRun` prompt contains decision id); no console errors.
+
+#### Relationship to Decision 5 (both unapproved)
+
+| Track | Scope | Role |
+|-------|--------|------|
+| **D5-A (recommended, pending)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + public `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
+| **D24-B (lean, pending)** | **Follow-up PR** — first Playwright spec above | Proves **4-A′** / **23-B** drawer + badge wiring |
+
+**Shared fixtures:** JSON under e.g. `src/app/data/fixtures/gap-audit-ab-orchestration.json` — project/tasks/ledger; text blobs for assistant replies (`auto-amendments`, `blast-radius-llm-ratings`); Vitest loads into `MemoryRepository`, Playwright seed into IndexedDB + route script shares reply bodies.
+
+**Recommendation:** **24-B** once approved; defer **24-A** to optional desktop smoke; reject **24-C** for this repo given existing Playwright investment.
+
+---
+
 ## Roadmap note: per-project local AI fleet (vision only)
 
 *Not a feature plan, **no** commit scope, **no** timeline — design north star only. **Runtime direction:** [Decision 21](#decision-21--local-model-runtime-docker-container-per-model) (**Docker container-per-model**, **not approved**).*
@@ -1568,6 +1676,8 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 | **C** | Extract `orchestration-gap-audit-engine.ts` pure module | Clean architecture | Larger refactor; defer past gap-closure PR |
 
 **Recommendation:** **A** for this PR scope once approved; **C** as optional later refactor. [Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test) assumes **A** in its approach text — hold implementation of the public seam until **D5** is recorded approved.
+
+**Relationship to [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness):** Proposed split — **D5-A** in-memory integration test in **gap-closure PR**; **D24-B** Playwright harness + first gap-audit UI spec in a **follow-up PR**; shared JSON reply/project fixtures. Both **unapproved**.
 
 ---
 
@@ -1639,6 +1749,7 @@ Applies when `needsLlmRating` was true (threshold and/or **mandatory_llm**) but 
 - **Decision 15:** MCP vs HTTP; GGUF URL pinning for **optional** tiers.
 - **Decision 16/20:** covered by **approved 20-A′** (**Qwen3.5-4B** default); optional tiers per **F0** / **G-lite** / **G** / **G2** / **G2-high** / **F3** / **D**; **ORI-1** ship gate.
 - **Decision 21:** Chris approve **Docker container-per-model** fleet (**follow-up PR**); install consent UX; Desktop subscription disclaimer.
+- **Decision 24:** approve **24-B** UI harness + CI job; optional **24-A** Electron smoke later.
 - Hosted **TypeSafe Jev** vs **OpenAI** as escalation target only.
 - **Decision 17–18:** calibrator scope and label-export opt-in before **v2** calibration work.
 - Minimum label counts per scope tier before enabling auto-apply tightening (vs keeping conservative v1 thresholds).
