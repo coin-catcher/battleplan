@@ -1,6 +1,8 @@
 import { applicableRulesFromLedger } from './applicable-rules';
 import type { DecisionLedgerEntry } from './decision-ledger';
+import { decisionDedupeKey, defaultGraphScopeForTask } from './decision-ledger';
 import { withheldDecisionIdsFromConflicts } from './decision-conflict-queue';
+import type { GrillingQuestion } from './agent-interaction-prompt';
 import type { Project } from './models';
 import type { ProjectTask } from './models';
 
@@ -53,3 +55,25 @@ export function ledgerEntryProvenanceLabel(
       return `Decision · from task ${fromTask}`;
   }
 }
+
+export function grillingQuestionText(question: GrillingQuestion): string {
+  return `${question.title}\n${question.description?.trim() || question.body}`.trim();
+}
+
+/** Active ledger row that already answers this grilling question (repeat-grill prevention). */
+export function ledgerEntryForGrillingQuestion(
+  entries: DecisionLedgerEntry[],
+  task: ProjectTask,
+  question: GrillingQuestion,
+): DecisionLedgerEntry | undefined {
+  const scope = defaultGraphScopeForTask(task);
+  const dedupe = decisionDedupeKey(scope, grillingQuestionText(question));
+  const byDedupe = entries.find((row) => row.status === 'active' && row.dedupe_key === dedupe);
+  if (byDedupe) return byDedupe;
+  if (question.id.match(/^[a-zA-Z]\d+$/)) {
+    return entries.find((row) => row.status === 'active' && row.decision_id === question.id);
+  }
+  return undefined;
+}
+
+export const ANSWERED_FROM_LEDGER_NOTE = 'Answered from ledger — agents should cite this decision_id and not re-ask.';

@@ -29,6 +29,37 @@
   }
 
   <app-collapsible-section
+    prefsKey="project-decisions:create"
+    title="Create ledger entry"
+    [summary]="createOpen() ? 'Form open' : 'Add decision'"
+    headingLevel="h4"
+  >
+    @if (!createOpen()) {
+      <button type="button" class="accent" data-testid="ledger-create-open" (click)="createOpen.set(true)">New decision</button>
+    } @else {
+      <div class="create-form" data-testid="ledger-create-form">
+        <label>Decision id <input type="text" [ngModel]="createId()" (ngModelChange)="createId.set($event)" placeholder="G-example" /></label>
+        <label>Question <textarea rows="2" [ngModel]="createQuestion()" (ngModelChange)="createQuestion.set($event)"></textarea></label>
+        <label>Chosen option <textarea rows="2" [ngModel]="createChosen()" (ngModelChange)="createChosen.set($event)"></textarea></label>
+        <label>Rationale <textarea rows="2" [ngModel]="createRationale()" (ngModelChange)="createRationale.set($event)"></textarea></label>
+        <label>Scope
+          <select [ngModel]="createScope()" (ngModelChange)="createScope.set($event)">
+            <option value="project">Project</option>
+            <option value="graph">Graph</option>
+          </select>
+        </label>
+        @if (createScope() === 'graph') {
+          <label>Graph id <input type="text" [ngModel]="createGraphId()" (ngModelChange)="createGraphId.set($event)" /></label>
+        }
+        <div class="row-actions">
+          <button type="button" class="ghost" (click)="createOpen.set(false)">Cancel</button>
+          <button type="button" class="primary" data-testid="ledger-create-submit" [disabled]="store.busy()" (click)="submitCreate()">Create</button>
+        </div>
+      </div>
+    }
+  </app-collapsible-section>
+
+  <app-collapsible-section
     prefsKey="project-decisions:ledger"
     title="Ledger entries"
     [summary]="ledgerEntriesSummary()"

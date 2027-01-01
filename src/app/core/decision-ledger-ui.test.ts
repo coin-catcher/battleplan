@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, ProjectTask } from './models';
-import { ledgerEntriesForTaskAnalyze, ledgerEntryProvenanceLabel } from './decision-ledger-ui';
+import {
+  ledgerEntriesForTaskAnalyze,
+  ledgerEntryForGrillingQuestion,
+  ledgerEntryProvenanceLabel,
+} from './decision-ledger-ui';
 import type { DecisionLedgerEntry } from './decision-ledger';
 
 const task = (partial: Partial<ProjectTask> & Pick<ProjectTask, 'task_id'>): ProjectTask => ({
@@ -50,6 +54,16 @@ describe('decision-ledger-ui', () => {
     expect(ids).toContain('graph-g1');
     expect(ids).toContain('proj');
     expect(ids).not.toContain('graph-g2');
+  });
+
+  it('matches grilling questions to ledger rows by id or dedupe key', () => {
+    const entries = [baseEntry({ decision_id: 'Q1', question: 'Session storage\nCookies or headers?' })];
+    const row = ledgerEntryForGrillingQuestion(
+      entries,
+      task({ task_id: 'task-b', graph_id: 'g1' }),
+      { id: 'Q1', title: 'Session storage', body: 'Cookies or headers?' },
+    );
+    expect(row?.decision_id).toBe('Q1');
   });
 
   it('formats graph provenance label', () => {

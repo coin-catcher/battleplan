@@ -72,6 +72,8 @@ export interface OrchestrationGapAuditInFlight {
   host_task_id: string;
   started_at: string;
   trigger_task_ids: string[];
+  /** Partition key — at most one in-flight audit per graph_key. */
+  graph_key?: string;
   /** Set for automatic ANALYZE-phase audits (graph-root scope, tiered critique). */
   analyze_phase?: AnalyzePhaseGapAuditScopePersisted;
 }
@@ -81,6 +83,10 @@ export interface OrchestrationGapAuditState extends OrchestrationGapAuditSetting
   audits_started: number;
   consecutive_empty_amendments?: number;
   in_flight?: OrchestrationGapAuditInFlight;
+  /** One in-flight gap audit per graph partition (serialized per graph). */
+  in_flight_by_graph?: Record<string, OrchestrationGapAuditInFlight>;
+  /** Per-graph audits waiting while that graph_key already has in_flight. */
+  gap_audit_queue?: Array<{ graph_key: string; trigger_task_ids: string[] }>;
   deferred_after_in_flight?: boolean;
   /** Tasks in ANALYZE waiting to run gap audit when `in_flight` or structural queue clears. */
   deferred_analyze_task_ids?: string[];
@@ -116,16 +122,64 @@ export function defaultOrchestrationGapAuditState(): OrchestrationGapAuditState 
   };
 }
 
+/** Decision-rule conflicts still halt all orchestration dispatch. */
+export function orchestrationGlobalDispatchBlocked(
+  project?: import('./models').Project,
+): boolean {
+  return Boolean(project && decisionConflictsBlockDispatch(project.decision_conflicts_pending));
+}
+
+/** @deprecated Use orchestrationGlobalDispatchBlocked + per-task structural checks. */
 export function orchestrationGapAuditBlocksDispatch(
   run: import('./graph-orchestration').GraphOrchestrationRunState | undefined,
   project?: import('./models').Project,
 ): boolean {
-  if (project && decisionConflictsBlockDispatch(project.decision_conflicts_pending)) return true;
-  const gap = run?.gap_audit;
-  if (!gap) return false;
-  if (gap.in_flight) return true;
-  if (gap.pending_structural?.status === 'pending') return true;
-  return false;
+  return orchestrationGlobalDispatchBlocked(project);
+}
+
+export function gapAuditGraphKeyForHost(host: { graph_id?: string; task_id: string }): string {
+  return host.graph_id?.trim() || host.task_id;
+}
+
+export function gapAuditInFlightForGraph(
+  gap: OrchestrationGapAuditState | undefined,
+  graphKey: string,
+): OrchestrationGapAuditInFlight | undefined {
+  if (!gap) return undefined;
+  const keyed = gap.in_flight_by_graph?.[graphKey];
+  if (keyed) return keyed;
+  if (gap.in_flight?.graph_key === graphKey || (!gap.in_flight?.graph_key && gap.in_flight)) {
+    return gap.in_flight;
+  }
+  return undefined;
+}
+
+export function setGapAuditInFlightForGraph(
+  gap: OrchestrationGapAuditState,
+  graphKey: string,
+  entry: OrchestrationGapAuditInFlight,
+): OrchestrationGapAuditState {
+  const in_flight_by_graph = { ...(gap.in_flight_by_graph ?? {}), [graphKey]: { ...entry, graph_key: graphKey } };
+  const first = Object.values(in_flight_by_graph)[0];
+  return {
+    ...gap,
+    in_flight_by_graph,
+    in_flight: first,
+  };
+}
+
+export function clearGapAuditInFlightForGraph(
+  gap: OrchestrationGapAuditState,
+  graphKey: string,
+): OrchestrationGapAuditState {
+  const in_flight_by_graph = { ...(gap.in_flight_by_graph ?? {}) };
+  delete in_flight_by_graph[graphKey];
+  const entries = Object.values(in_flight_by_graph);
+  return {
+    ...gap,
+    in_flight_by_graph: entries.length ? in_flight_by_graph : undefined,
+    in_flight: entries[0],
+  };
 }
 
 const TIER_RANK: Record<BlastRadiusTier, number> = { low: 0, medium: 1, high: 2 };

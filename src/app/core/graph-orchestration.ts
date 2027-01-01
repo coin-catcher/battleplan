@@ -11,6 +11,12 @@ import { isDispatchableNodeKind } from './task-node-kind';
 import { validateTaskBrief } from './task-brief';
 import { effectiveTaskExecutePrompt } from './task-fields';
 import { defaultOrchestrationGapAuditState } from './orchestration-gap-audit';
+import { structuralProposalBlockedTaskIds } from './orchestration-structural-blocks';
+import {
+  DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS,
+  clampMaxParallelOrchestrationTasks,
+} from './scoring-config';
+import type { Project } from './models';
 
 export const GRAPH_ORCHESTRATION_STATUSES = [
   'idle',
@@ -134,16 +140,25 @@ export function orchestrationTaskBriefAllowsDispatch(task: ProjectTask): boolean
   return validateTaskBrief(task.brief).length === 0;
 }
 
+export interface OrchestrationDispatchContext {
+  project?: Project;
+  structuralBlockedTaskIds?: Set<string>;
+}
+
 export function orchestrationDispatchBlockReason(
   task: ProjectTask,
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
+  context?: OrchestrationDispatchContext,
 ): string | undefined {
   if (task.status === 'BLOCKED') return 'status=BLOCKED';
   if (task.status !== 'TODO') return `status=${task.status}`;
   if (task.output_type === 'subproject') return 'output_type=subproject';
   if (!isDispatchableNodeKind(task.node_kind)) return `node_kind=${task.node_kind}`;
+  if (context?.structuralBlockedTaskIds?.has(task.task_id)) {
+    return 'structural graph change pending approval';
+  }
   if (!orchestrationPlanDependenciesMet(task, tasks, edges, run)) {
     const unmet = orchestrationUnmetDependencies(task, tasks, edges, run);
     if (unmet.some((row) => row.needs_approval)) return 'cross-graph dependencies need approval';
@@ -160,8 +175,60 @@ export function isOrchestrationDispatchCandidate(
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
+  context?: OrchestrationDispatchContext,
 ): boolean {
-  return orchestrationDispatchBlockReason(task, tasks, edges, run) === undefined;
+  return orchestrationDispatchBlockReason(task, tasks, edges, run, context) === undefined;
+}
+
+/** Scoped tasks consuming parallel orchestration capacity (excludes orchestration-paused). */
+export function orchestrationInFlightTaskCount(
+  scopedTasks: ProjectTask[],
+  run: GraphOrchestrationRunState,
+): number {
+  return scopedTasks.filter(
+    (task) => (
+      (task.status === 'DOING' || task.status === 'REVIEW' || task.status === 'ANALYZE')
+      && !run.paused_task_ids.includes(task.task_id)
+    ),
+  ).length;
+}
+
+export function orchestrationParallelSlotsAvailable(
+  scopedTasks: ProjectTask[],
+  run: GraphOrchestrationRunState,
+  maxParallel: number,
+): number {
+  const capped = clampMaxParallelOrchestrationTasks(maxParallel);
+  return Math.max(0, capped - orchestrationInFlightTaskCount(scopedTasks, run));
+}
+
+export function orchestrationStructuralBlockSet(
+  project: Project | undefined,
+  run: GraphOrchestrationRunState,
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+): Set<string> {
+  const scope = orchestrationScopeForRun(run, tasks);
+  const pending = run.gap_audit?.pending_structural;
+  return structuralProposalBlockedTaskIds(
+    pending?.proposal,
+    pending?.status,
+    tasks,
+    edges,
+    scope,
+  );
+}
+
+export function orchestrationDispatchContext(
+  project: Project | undefined,
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+  run: GraphOrchestrationRunState,
+): OrchestrationDispatchContext {
+  return {
+    project,
+    structuralBlockedTaskIds: orchestrationStructuralBlockSet(project, run, tasks, edges),
+  };
 }
 
 export function compareOrchestrationDispatchOrder(a: ProjectTask, b: ProjectTask): number {
@@ -170,32 +237,74 @@ export function compareOrchestrationDispatchOrder(a: ProjectTask, b: ProjectTask
     || a.task_id.localeCompare(b.task_id);
 }
 
-/** Scoped tasks that can execute now (dependencies satisfied, not paused, serial sibling rules). */
+/** Scoped tasks that can execute now (dependencies satisfied, not paused, independent sibling batch). */
 export function orchestrationExecutableTasks(
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
+  context?: OrchestrationDispatchContext,
 ): ProjectTask[] {
   const scope = orchestrationScopeForRun(run, tasks);
   const scopedTasks = tasksInOrchestrationScope(tasks, scope);
-  if (orchestrationScopeInFlight(scopedTasks, run)) return [];
   const ready = scopedTasks.filter(
-    (task) => isOrchestrationDispatchCandidate(task, tasks, edges, run)
+    (task) => isOrchestrationDispatchCandidate(task, tasks, edges, run, context)
       && !run.paused_task_ids.includes(task.task_id),
   );
   return independentBatch(ready, tasks);
 }
 
-/** One Cursor agent interaction per advance: lowest `order`, then title. */
+export interface OrchestrationParallelSnapshot {
+  maxParallel: number;
+  inFlight: number;
+  slotsAvailable: number;
+  /** Ready tasks that could run if capacity allowed (independent batch, sorted). */
+  readyWaitingOnCapacity: ProjectTask[];
+}
+
+export function orchestrationParallelSnapshot(
+  tasks: ProjectTask[],
+  edges: TaskGraphEdge[],
+  run: GraphOrchestrationRunState,
+  maxParallel: number = DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS,
+  context?: OrchestrationDispatchContext,
+): OrchestrationParallelSnapshot {
+  const scope = orchestrationScopeForRun(run, tasks);
+  const scopedTasks = tasksInOrchestrationScope(tasks, scope);
+  const capped = clampMaxParallelOrchestrationTasks(maxParallel);
+  const inFlight = orchestrationInFlightTaskCount(scopedTasks, run);
+  const slotsAvailable = Math.max(0, capped - inFlight);
+  const executable = orchestrationExecutableTasks(tasks, edges, run, context);
+  const sorted = [...executable].sort(compareOrchestrationDispatchOrder);
+  return {
+    maxParallel: capped,
+    inFlight,
+    slotsAvailable,
+    readyWaitingOnCapacity: slotsAvailable > 0 ? sorted : sorted,
+  };
+}
+
+/** Dispatch up to parallel capacity in compareOrchestrationDispatchOrder. */
 export function orchestrationDispatchBatch(
   tasks: ProjectTask[],
   edges: TaskGraphEdge[],
   run: GraphOrchestrationRunState,
+  options?: {
+    maxParallelTasks?: number;
+    context?: OrchestrationDispatchContext;
+  },
 ): ProjectTask[] {
-  const executable = orchestrationExecutableTasks(tasks, edges, run);
-  if (executable.length === 0) return [];
-  const sorted = [...executable].sort(compareOrchestrationDispatchOrder);
-  return [sorted[0]!];
+  const maxParallel = options?.maxParallelTasks ?? DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS;
+  const snapshot = orchestrationParallelSnapshot(tasks, edges, run, maxParallel, options?.context);
+  if (snapshot.slotsAvailable <= 0) return [];
+  const sorted = snapshot.readyWaitingOnCapacity;
+  if (sorted.length === 0) return [];
+  return sorted.slice(0, snapshot.slotsAvailable);
+}
+
+export function orchestrationParallelLimitWaitingLabel(snapshot: OrchestrationParallelSnapshot): string | undefined {
+  if (snapshot.slotsAvailable > 0) return undefined;
+  if (snapshot.readyWaitingOnCapacity.length === 0) return undefined;
+  return `at parallel limit (${snapshot.inFlight}/${snapshot.maxParallel})`;
 }
 
 export function terminalTaskIds(
@@ -405,7 +514,10 @@ export function isOrchestrationRunActive(run: GraphOrchestrationRunState | undef
   return run?.status === 'running' || run?.status === 'paused';
 }
 
-export { orchestrationGapAuditBlocksDispatch } from './orchestration-gap-audit';
+export {
+  orchestrationGapAuditBlocksDispatch,
+  orchestrationGlobalDispatchBlocked,
+} from './orchestration-gap-audit';
 
 export function orchestrationRunLabel(run: GraphOrchestrationRunState | undefined): string | null {
   if (!run || run.status === 'idle') return null;

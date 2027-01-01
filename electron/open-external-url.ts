@@ -9,6 +9,7 @@ export async function openExternalUrlIfAllowed(url: string): Promise<boolean> {
   const logPath = process.env['BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG'];
   if (logPath) {
     await appendFile(logPath, `${target}\n`, 'utf8');
+    return true;
   }
   await shell.openExternal(target);
   return true;

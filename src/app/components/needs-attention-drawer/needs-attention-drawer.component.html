@@ -31,6 +31,23 @@
 
       @if (activeTab() === 'approvals') {
         <section data-testid="needs-attention-approvals">
+          @for (task of mergeRecoveryTasks(); track task.task_id) {
+            <details class="approval-row" open [attr.data-testid]="'merge-recovery-row-' + task.task_id">
+              <summary>Merge recovery: {{ task.title }}</summary>
+              @if (task.merge_recovery; as recovery) {
+                <p>{{ mergeRecoveryReason(recovery) }}</p>
+              }
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="primary"
+                  [attr.data-testid]="'merge-recovery-retry-' + task.task_id"
+                  [disabled]="store.busy()"
+                  (click)="retryMergeRecovery(task.task_id)"
+                >Retry merge</button>
+              </div>
+            </details>
+          }
           @if (store.developCiNeedsAttention() && developCi(); as ci) {
             <details class="approval-row" open data-testid="develop-ci-red-row">
               <summary>Develop CI is red ({{ ci.workflow_name ?? 'Test develop' }})</summary>
@@ -40,6 +57,13 @@
               }
               <div class="row-actions">
                 <button type="button" class="ghost" (click)="refreshDevelopCi()">Refresh status</button>
+                <button
+                  type="button"
+                  class="primary"
+                  data-testid="develop-ci-merge-fix"
+                  [disabled]="store.busy()"
+                  (click)="mergeDevelopCiFix()"
+                >Merge fix</button>
               </div>
             </details>
           }
@@ -62,6 +86,7 @@
                 @if (review.summary) {
                   <p>{{ review.summary }}</p>
                 }
+                <p class="eyebrow">Merges review sub-branch <code>{{ review.review_branch }}</code> into the project working branch.</p>
                 <div class="row-actions">
                   <button type="button" class="ghost" (click)="toggleReviewDiff(review.review_id, review.review_branch)">Diff vs working</button>
                   <button type="button" class="ghost" data-testid="review-reject" (click)="rejectReview(review.review_id)">Delete branch / Reject</button>

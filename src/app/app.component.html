@@ -921,6 +921,7 @@
                 } @else if (prompt.questions.length > 0) {
                   <app-grilling-questions
                     [questions]="prompt.questions"
+                    [ledgerByQuestionId]="grillingLedgerByQuestionId()"
                     (askFullDetails)="requestGrillingFullDetails($event)"
                   />
                   <div class="agent-interaction-actions">
@@ -1032,7 +1033,12 @@
                       <p class="eyebrow">Decision IDs included in the most recent task-scoped agent prompt:</p>
                       <ul class="decision-id-chip-list">
                         @for (id of task.last_dispatch_decision_ids ?? []; track id) {
-                          <li><code>{{ id }}</code></li>
+                          <li data-testid="task-decision-dispatch-chip">
+                            <code>{{ id }}</code>
+                            @if (decisionDispatchChipNote(task, id); as note) {
+                              <span class="muted decision-dispatch-note">{{ note }}</span>
+                            }
+                          </li>
                         }
                       </ul>
                     }
@@ -1255,6 +1261,7 @@
                     } @else if (prompt.questions.length > 0) {
                       <app-grilling-questions
                         [questions]="prompt.questions"
+                        [ledgerByQuestionId]="grillingLedgerByQuestionId()"
                         (askFullDetails)="requestGrillingFullDetails($event)"
                       />
                       <div class="agent-interaction-actions">
@@ -1630,6 +1637,7 @@
                 } @else if (prompt.questions.length > 0) {
                   <app-grilling-questions
                     [questions]="prompt.questions"
+                    [ledgerByQuestionId]="grillingLedgerByQuestionId()"
                     (askFullDetails)="requestGrillingFullDetails($event)"
                   />
                   <div class="agent-interaction-actions">
@@ -2380,8 +2388,11 @@
           Critique return-path (cycle) edges do not block the first run.
         </p>
       </header>
-      @if (store.orchestrationDispatchBlockers().length === 0) {
-        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on an in-flight agent or paused tasks.</p>
+      @if (store.orchestrationParallelWaiting(); as parallelWait) {
+        <p class="orchestration-blockers-empty" role="status">{{ parallelWait }}</p>
+      }
+      @if (store.orchestrationDispatchBlockers().length === 0 && !store.orchestrationParallelWaiting()) {
+        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on paused tasks or agent capacity.</p>
       } @else {
         <ul class="orchestration-blockers-list">
           @for (row of store.orchestrationDispatchBlockers(); track row.task_id) {

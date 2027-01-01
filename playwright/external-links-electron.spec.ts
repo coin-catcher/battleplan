@@ -52,7 +52,7 @@ test.describe('External links (Electron)', () => {
 
       const beforeWindows = app.windows().length;
       await link.click({ noWaitAfter: true });
-      await window.waitForTimeout(500);
+      await window.waitForTimeout(400);
       expect(app.windows().length).toBe(beforeWindows);
 
       const log = await fs.readFile(logPath, 'utf8');

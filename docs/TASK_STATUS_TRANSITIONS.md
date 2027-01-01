@@ -25,6 +25,31 @@ Battleplan keeps **one workflow status** per task (mindmap/kanban) and per **roo
 
 **Dependencies:** only `DONE` / `ABANDONED` satisfy edges. `ANALYZE` blocks downstream dispatch (orchestration “Why waiting” shows `gap analysis`).
 
+## Merge recovery FSM (`merge_recovery` + `pending_action: 'merge'`)
+
+Persisted on each `ProjectTask` as `merge_recovery` (restart-safe). There is no separate `pending_merge` workflow status. Parallel orchestration serializes **approve merges per project Source branch** via `mergeBySourceBranchMutex`.
+
+| Phase | Meaning |
+| --- | --- |
+| `merge_requested` | Approve or `NO_HUMAN_REVIEW_NEEDED` auto-merge has started; `pending_action: 'merge'`. |
+| `syncing` | Working branch was behind Source (or PR conflict after sync); Cursor steer dispatched (`mergeSyncSteerPrompt`). |
+| `merge_retry` | Branches are ready; engine is re-entering `executeApproveMergeWhilePending` (with backoff, max **3** attempts per task). |
+| `needs_attention` | Automatic retries exhausted or non-recoverable error; task returns to **REVIEW**; **Needs attention → Retry merge**. |
+
+### Transitions
+
+1. **Enter `merge_requested`** — `prepareApprove` (manual approve) or `tryAutoApproveAfterAgentRun` (`intent: no_human_review`) sets `merge_recovery` and `pending_action: 'merge'`.
+2. **Try merge** — `executeApproveMerge` acquires per-`projectId:sourceBranch` lock, then `executeApproveMergeWhilePending`.
+3. **Behind / conflict** → **`syncing`** — `preflightWorkingBranchForApprove` / PR merge may call `handleMergeBehindDuringApprove` (GitHub fast-forward when possible; otherwise agent steer). Task stays **`DOING` + merge** (does **not** fall back to **REVIEW** on deferrable `BranchNotSyncedError`).
+4. **(a) Clean sync (GitHub or agent)** — When compare shows working **ahead** of Source and not behind, `continueTaskMergeRecovery` posts chat **`Branches synced — retrying merge automatically`** and enters **`merge_retry`** without a new `NO_HUMAN_REVIEW_NEEDED`.
+5. **(b) Sync with conflicts** — Steer: resolve conflicts from syncing **Source** into **working**, run tests, reply **`NO_HUMAN_REVIEW_NEEDED`** → then **`merge_retry`**.
+6. **Success** — Merge completes → clear `merge_recovery` → **`ANALYZE`** (`transitionTaskToAnalyzePhase`).
+7. **(c) Exhausted / hard failure** → **`needs_attention`** + **REVIEW**; human uses **Retry merge** in Needs attention (`retryTaskMergeRecovery` resets attempts).
+
+**Poll / watch:** `listTaskMessages` / `applyTaskRun` call `continueTaskMergeRecovery` while phase is `syncing` or `merge_retry`. `agent-session-watch` keeps polling while `pending_action === 'merge'`.
+
+Tests: `src/app/data/local-engine.merge-recovery.test.ts`, `src/app/data/local-engine.pending-merge.test.ts`, merge paths in `local-engine.test.ts`.
+
 Subproject tasks follow the **parent task** row; subproject **project** chat drives the parent via `applySubprojectParentRun`.
 
 Root **project** nodes use the same status enum on `Project.status` (shimmed through `applyProjectStatusTransition`).
@@ -62,5 +87,5 @@ Cursor run `status` values are normalized to uppercase (`cursor-browser.mapRun`,
 ## User actions (no Cursor)
 
 - **Execute / Send:** `markTaskDoingOnAgentChat` + optimistic `DOING` in store.
-- **Approve:** `prepareApprove` → `DOING` + `pending_action: merge`; merge → `DONE`.
+- **Approve:** `prepareApprove` → `DOING` + `pending_action: merge` + `merge_recovery`; merge → **ANALYZE** → **DONE**.
 - **Manual status:** `applyStatus` with `manual` trigger (reconcile disabled on that read via `reconcileStatus: false` where applicable).

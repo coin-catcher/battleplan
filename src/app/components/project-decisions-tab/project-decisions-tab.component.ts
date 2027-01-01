@@ -29,6 +29,13 @@ export class ProjectDecisionsTabComponent {
   readonly editingId = signal<string | null>(null);
   readonly editChosen = signal('');
   readonly editRationale = signal('');
+  readonly createOpen = signal(false);
+  readonly createId = signal('');
+  readonly createQuestion = signal('');
+  readonly createChosen = signal('');
+  readonly createRationale = signal('');
+  readonly createScope = signal<'project' | 'graph'>('project');
+  readonly createGraphId = signal('');
 
   readonly bindingMm = computed(() => bindingMajorMinorForProject(null));
   readonly upcomingRules = computed(() =>
@@ -113,5 +120,23 @@ export class ProjectDecisionsTabComponent {
 
   provenanceLabel(entry: DecisionLedgerEntry): string {
     return ledgerEntryProvenanceLabel(entry, this.store.taskTitleById());
+  }
+
+  async submitCreate(): Promise<void> {
+    await this.store.createDecisionLedgerEntry({
+      decision_id: this.createId(),
+      question: this.createQuestion(),
+      chosen_option: this.createChosen(),
+      rationale: this.createRationale() || undefined,
+      scope: this.createScope(),
+      graph_id: this.createGraphId() || undefined,
+    });
+    if (!this.store.error()) {
+      this.createOpen.set(false);
+      this.createId.set('');
+      this.createQuestion.set('');
+      this.createChosen.set('');
+      this.createRationale.set('');
+    }
   }
 }

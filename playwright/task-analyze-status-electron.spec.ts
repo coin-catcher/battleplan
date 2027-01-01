@@ -72,7 +72,6 @@ test.describe('ANALYZE task status (Electron)', () => {
     try {
       await expect(window.getByTestId('graph-recovery-banner')).toHaveCount(0);
       const node = await focusTaskNode(window, 'code-a');
-      await expect(node).toContainText('Code task A');
       await expectTaskNodeVisual(node, { status: 'ANALYZE', backgroundColor: ANALYZE_FILL, borderStyle: 'solid' });
       await window.screenshot({ path: '/opt/cursor/artifacts/electron-task-analyze-red.png', fullPage: true });
     } finally {

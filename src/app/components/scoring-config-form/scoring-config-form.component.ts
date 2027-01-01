@@ -76,6 +76,13 @@ export class ScoringConfigFormComponent {
     this.onDraftChange();
   }
 
+  updateMaxParallelTasks(value: number): void {
+    const next = structuredClone(this.draft());
+    next.orchestration.max_parallel_tasks = value;
+    this.draft.set(next);
+    this.onDraftChange();
+  }
+
   save(): void {
     const errors = validateScoringConfig(this.draft());
     this.validationErrors.set(errors);

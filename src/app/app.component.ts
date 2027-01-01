@@ -54,7 +54,11 @@ import { ScoringConfigFormComponent } from './components/scoring-config-form/sco
 import { ProjectDecisionsTabComponent } from './components/project-decisions-tab/project-decisions-tab.component';
 import { ProjectAnalysisTabComponent } from './components/project-analysis-tab/project-analysis-tab.component';
 import type { DecisionLedgerEntry } from './core/decision-ledger';
-import { ledgerEntryProvenanceLabel as formatLedgerEntryProvenance } from './core/decision-ledger-ui';
+import {
+  ANSWERED_FROM_LEDGER_NOTE,
+  ledgerEntryForGrillingQuestion,
+  ledgerEntryProvenanceLabel as formatLedgerEntryProvenance,
+} from './core/decision-ledger-ui';
 import {
   defaultScoringConfig,
   type ScoringConfigDocument,
@@ -416,6 +420,20 @@ export class AppComponent implements OnInit {
       });
     }
     return null;
+  });
+
+  readonly grillingLedgerByQuestionId = computed(() => {
+    const prompt = this.agentInteractionPrompt();
+    const task = this.store.selectedTask();
+    const project = this.store.project();
+    if (!prompt?.questions.length || !task || !project) return {};
+    const entries = this.store.decisionLedgerEntries();
+    const map: Record<string, DecisionLedgerEntry> = {};
+    for (const question of prompt.questions) {
+      const row = ledgerEntryForGrillingQuestion(entries, task, question);
+      if (row) map[question.id] = row;
+    }
+    return map;
   });
 
   readonly planBuildEligible = computed(() => {
@@ -1525,6 +1543,16 @@ export class AppComponent implements OnInit {
 
   projectGitRepoFolder(project: import('./core/models').Project): string {
     return battleplanProjectDir(project.project_id);
+  }
+
+  decisionDispatchChipNote(task: ProjectTask, decisionId: string): string | null {
+    const entry = this.store.decisionLedgerEntries().find((row) => row.decision_id === decisionId);
+    if (!entry) return null;
+    const applicable = this.store.applicableLedgerEntriesForTask(task.task_id);
+    if (applicable.some((row) => row.decision_id === decisionId)) {
+      return ANSWERED_FROM_LEDGER_NOTE;
+    }
+    return formatLedgerEntryProvenance(entry, this.store.taskTitleById());
   }
 
   taskDecisionsSentSummary(task: ProjectTask): string {

@@ -5,7 +5,7 @@
       @if (q.description?.trim()) {
         <p class="grilling-description" data-testid="grilling-description">{{ q.description }}</p>
       } @else if (q.body.trim()) {
-        <p class="grilling-description">{{ q.body }}</p>
+        <p class="grilling-description" data-testid="grilling-description">{{ q.body }}</p>
       }
       @if (q.options?.length) {
         <ul class="grilling-options">
@@ -33,6 +33,13 @@
       }
       @if (q.scenario?.trim()) {
         <p class="grilling-scenario"><span>Scenario:</span> {{ q.scenario }}</p>
+      }
+      @if (ledgerByQuestionId()[q.id]; as ledgerRow) {
+        <p class="grilling-ledger-answer" data-testid="grilling-answered-from-ledger">
+          <span class="badge" data-testid="answered-from-ledger-badge">Answered from ledger</span>
+          <strong>{{ ledgerRow.decision_id }}</strong> — {{ ledgerRow.chosen_option }}
+          <span class="muted">{{ answeredFromLedgerNote }}</span>
+        </p>
       }
       @if (!hasFullFormat(q)) {
         <button

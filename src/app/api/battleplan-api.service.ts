@@ -466,6 +466,10 @@ export class BattleplanApi {
     return this.engine.executeApproveMerge(taskId);
   }
 
+  retryTaskMergeRecovery(taskId: string): Promise<ProjectTask> {
+    return this.engine.retryTaskMergeRecovery(taskId);
+  }
+
   approve(taskId: string): Promise<ProjectTask> {
     return this.engine.approve(taskId);
   }
@@ -563,6 +567,10 @@ export class BattleplanApi {
 
   refreshDevelopCiAttention(projectId: string) {
     return this.engine.refreshDevelopCiAttention(projectId);
+  }
+
+  dispatchDevelopCiMergeFix(projectId: string) {
+    return this.engine.dispatchDevelopCiMergeFix(projectId);
   }
 
   clearImpactAnalysisAttention(projectId: string) {

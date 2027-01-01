@@ -52,6 +52,21 @@
     </table>
   </app-collapsible-section>
 
+  <app-collapsible-section prefsKey="orchestration:parallel" title="Parallel dispatch" [summary]="'Max parallel tasks: ' + draft().orchestration.max_parallel_tasks">
+    <label>
+      Max parallel agent tasks (1–20)
+      <input
+        type="number"
+        min="1"
+        max="20"
+        data-testid="orchestration-max-parallel-tasks"
+        [ngModel]="draft().orchestration.max_parallel_tasks"
+        (ngModelChange)="updateMaxParallelTasks($event)"
+      />
+    </label>
+    <p class="task-meta-hint">Counts DOING, REVIEW, and ANALYZE tasks in scope toward this limit.</p>
+  </app-collapsible-section>
+
   <app-collapsible-section prefsKey="orchestration:gap-audit" title="Gap audit" [summary]="'Max new tasks: ' + draft().gap_audit.gap_audit_max_new_tasks_per_audit">
     <label>
       Max new tasks per audit

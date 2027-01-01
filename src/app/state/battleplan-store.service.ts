@@ -136,6 +136,9 @@ import {
   compareOrchestrationDispatchOrder,
   isOrchestrationRunActive,
   orchestrationDispatchBlockReason,
+  orchestrationDispatchContext,
+  orchestrationParallelLimitWaitingLabel,
+  orchestrationParallelSnapshot,
   orchestrationRunLabel,
   orchestrationScopeForRun,
   tasksInOrchestrationScope,
@@ -562,9 +565,14 @@ export class BattleplanStore {
     return state?.status === 'pending';
   });
 
+  readonly mergeRecoveryAttentionTasks = computed(() =>
+    this.tasks().filter((task) => task.merge_recovery?.phase === 'needs_attention'),
+  );
+
   readonly needsAttentionCount = computed(() => {
     const structural = this.orchestrationPendingStructural();
     let count = structural?.status === 'pending' ? 1 : 0;
+    count += this.mergeRecoveryAttentionTasks().length;
     count += this.planningReviewsPending().filter((row) => row.status === 'pending' || row.status === 'stale').length;
     count += this.decisionConflictsPending().filter((row) => row.status === 'pending').length;
     count += this.decisionConfirmsPending().filter((row) => row.status === 'pending').length;
@@ -595,6 +603,18 @@ export class BattleplanStore {
     return run?.status === 'running' || run?.status === 'paused';
   });
 
+  /** When ready tasks wait only because parallel capacity is full. */
+  readonly orchestrationParallelWaiting = computed(() => {
+    const run = this.graphOrchestrationRun();
+    const project = this.project();
+    if (!run || !project || !this.graphOrchestrationActive()) return null;
+    const tasks = this.tasks();
+    const edges = graphEdgesForRun(project, tasks);
+    const context = orchestrationDispatchContext(project, tasks, edges, run);
+    const snapshot = orchestrationParallelSnapshot(tasks, edges, run, undefined, context);
+    return orchestrationParallelLimitWaitingLabel(snapshot);
+  });
+
   /** Scoped tasks blocked from orchestration dispatch, with dependency detail for the UI. */
   readonly orchestrationDispatchBlockers = computed(() => {
     const run = this.graphOrchestrationRun();
@@ -602,6 +622,7 @@ export class BattleplanStore {
     if (!run || !project || !this.graphOrchestrationActive()) return [];
     const tasks = this.tasks();
     const edges = graphEdgesForRun(project, tasks);
+    const context = orchestrationDispatchContext(project, tasks, edges, run);
     const scoped = tasksInOrchestrationScope(tasks, orchestrationScopeForRun(run, tasks));
     const rows: Array<{
       task_id: string;
@@ -610,7 +631,7 @@ export class BattleplanStore {
       diagnostics: OrchestrationTaskDispatchDiagnostics;
     }> = [];
     for (const task of scoped.sort(compareOrchestrationDispatchOrder)) {
-      const reason = orchestrationDispatchBlockReason(task, tasks, edges, run);
+      const reason = orchestrationDispatchBlockReason(task, tasks, edges, run, context);
       if (!reason) continue;
       rows.push({
         task_id: task.task_id,
@@ -2732,6 +2753,17 @@ export class BattleplanStore {
     });
   }
 
+  async retryTaskMergeRecovery(taskId: string): Promise<void> {
+    await this.run(async () => {
+      const updated = await this.api.retryTaskMergeRecovery(taskId);
+      this.replaceTask(updated);
+      this.continueTaskWatch(taskId);
+      this.agentComms.ensureTaskWatch(taskId);
+      this.notice.set('Retrying merge after manual recovery reset.');
+      void this.finishApproveMerge(taskId);
+    });
+  }
+
   async rejectPlanningReview(reviewId: string): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
@@ -2739,6 +2771,16 @@ export class BattleplanStore {
       await this.api.rejectPlanningReview(projectId, reviewId);
       await this.reloadProjects();
     });
+  }
+
+  async dispatchDevelopCiMergeFix(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.dispatchDevelopCiMergeFix(projectId);
+      await this.reloadProjects();
+    });
+    if (!this.error()) this.notice.set('Merge fix steer sent to the project agent.');
   }
 
   async refreshDevelopCiAttention(force = false): Promise<void> {
@@ -2764,6 +2806,49 @@ export class BattleplanStore {
       await this.api.clearImpactAnalysisAttention(projectId);
       await this.reloadProjects();
     });
+  }
+
+  async createDecisionLedgerEntry(input: {
+    decision_id: string;
+    question: string;
+    chosen_option: string;
+    rationale?: string;
+    scope: 'project' | 'graph';
+    graph_id?: string;
+  }): Promise<void> {
+    const projectId = this.projectId();
+    const project = this.project();
+    if (!projectId || !project) return;
+    const task = this.selectedTask();
+    const decision_id = input.decision_id.trim();
+    if (!decision_id || !input.question.trim() || !input.chosen_option.trim()) {
+      this.error.set('Decision id, question, and chosen option are required.');
+      return;
+    }
+    if (input.scope === 'graph' && !input.graph_id?.trim()) {
+      this.error.set('Graph id is required for graph-scoped decisions.');
+      return;
+    }
+    const at = new Date().toISOString();
+    const scope = input.scope === 'graph'
+      ? { kind: 'graph' as const, graph_id: input.graph_id!.trim() }
+      : { kind: 'project' as const };
+    const entry: import('../core/decision-ledger').DecisionLedgerEntry = {
+      decision_id,
+      question: input.question.trim(),
+      chosen_option: input.chosen_option.trim(),
+      rationale: input.rationale?.trim() || undefined,
+      decided_by: 'human',
+      decided_at: at,
+      source_task_id: task?.task_id ?? projectId,
+      scope,
+      status: 'active',
+    };
+    await this.run(async () => {
+      await this.api.recordDecisionEntries(projectId, [entry]);
+      await this.loadDecisionLedger();
+    });
+    if (!this.error()) this.notice.set(`Decision ${decision_id} added to the ledger.`);
   }
 
   async updateDecisionLedgerEntry(
@@ -3300,7 +3385,7 @@ export class BattleplanStore {
         this.applyTaskConversation(refreshed);
         this.continueTaskWatch(taskId);
         this.agentComms.ensureTaskWatch(taskId);
-        this.notice.set('Working branch is behind the source branch — the task agent is syncing. Retry Approve after the push.');
+        this.notice.set('Working branch is behind source — syncing; Battleplan will retry the merge automatically when branches match.');
       } else if (message.includes(MERGE_CONFLICT_AGENT_RECOVERY_SENTINEL)) {
         const refreshed = await this.api.listTaskMessages(taskId);
         this.applyTaskConversation(refreshed);

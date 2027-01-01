@@ -199,6 +199,8 @@ export interface ProjectTask {
   cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
   pending_action?: 'merge';
+  /** Approve / NO_HUMAN_REVIEW auto-merge recovery (serialized per Source branch). */
+  merge_recovery?: import('./task-merge-recovery').TaskMergeRecoveryState;
   /** Bound research agent from the project library (optional). */
   research_agent_id?: string;
   /** Bound code agent from the project library (optional). */

@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { BattleplanStore } from '../../state/battleplan-store.service';
 import { ExternalLinksClickDirective } from '../../core/external-link-click.directive';
+import { mergeRecoveryNeedsAttentionReason } from '../../core/task-merge-recovery';
 
 export type NeedsAttentionTab = 'approvals' | 'conflicts' | 'pending';
 
@@ -20,6 +21,8 @@ export class NeedsAttentionDrawerComponent {
   readonly tabChange = output<NeedsAttentionTab>();
   readonly closeDrawer = output<void>();
 
+  readonly mergeRecoveryTasks = computed(() => this.store.mergeRecoveryAttentionTasks());
+  readonly mergeRecoveryReason = mergeRecoveryNeedsAttentionReason;
   readonly structural = computed(() => this.store.orchestrationPendingStructural());
   readonly conflicts = computed(() => this.store.decisionConflictsPending() ?? []);
   readonly reviews = computed(() => this.store.planningReviewsPending() ?? []);
@@ -33,6 +36,7 @@ export class NeedsAttentionDrawerComponent {
 
   readonly approvalsCount = computed(() => {
     let n = this.structural()?.status === 'pending' ? 1 : 0;
+    n += this.mergeRecoveryTasks().length;
     if (this.store.impactAnalysisNeedsAttention()) n += 1;
     if (this.store.developCiNeedsAttention()) n += 1;
     n += this.reviews().filter((r) => r.status === 'pending').length;
@@ -93,6 +97,14 @@ export class NeedsAttentionDrawerComponent {
 
   async refreshDevelopCi(): Promise<void> {
     await this.store.refreshDevelopCiAttention(true);
+  }
+
+  async mergeDevelopCiFix(): Promise<void> {
+    await this.store.dispatchDevelopCiMergeFix();
+  }
+
+  async retryMergeRecovery(taskId: string): Promise<void> {
+    await this.store.retryTaskMergeRecovery(taskId);
   }
 
   async revertAmendment(auditId: string): Promise<void> {
