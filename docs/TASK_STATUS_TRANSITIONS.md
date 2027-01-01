@@ -9,8 +9,21 @@ Battleplan keeps **one workflow status** per task (mindmap/kanban) and per **roo
 | `TODO` | `DOING` | `execute_or_send` | User **Execute** or **Send**; orchestration dispatch; engine reconcile while latest run is **non-terminal** and task was `TODO` |
 | `DOING` | `REVIEW` | `agent_finished` | Latest run `FINISHED` + substantive reply (`applyTaskRun`) |
 | `REVIEW` | `DOING` | `execute_or_send` / `approve_start` | User **Send** feedback; **Approve and merge** starts |
-| `REVIEW` / `DOING` | `DONE` | `approve_merge` | GitHub merge completed (`executeApproveMerge`) |
+| `REVIEW` / `DOING` | `ANALYZE` | `approve_merge` / `enter_analyze` | Work accepted: GitHub merge completed (`executeApproveMerge`) or agent `NO_HUMAN_REVIEW_NEEDED` with branch on Source |
+| `ANALYZE` | `DONE` | `analyze_complete` | Per-task graph gap audit finished; auto-applied brief amendments; structural proposals approved/rejected in Needs attention |
 | any | any | `manual` | User status dropdown on mindmap |
+
+### ANALYZE phase (who triggers what)
+
+| Transition | Triggered by |
+| --- | --- |
+| → `ANALYZE` | **Battleplan** `LocalEngine` after merge success or no-human-review auto path (`transitionTaskToAnalyzePhase`). Runs decision fallback scan on entry (`afterTaskReachedDone`). |
+| Gap audit start | **Battleplan** on `ANALYZE` entry (`beginTaskAnalyzeGapAudit` → `runOrchestrationGapAudit` for that `task_id`). Replaces batch “audit after DONE”. |
+| Hold in `ANALYZE` | **Battleplan** when gap audit queues `pending_structural` (Needs attention). |
+| → `DONE` | **Battleplan** when audit completes with no pending structural, or after human approve/reject of structural proposal (`completeTaskAnalyzeToDone`). |
+| Cursor agent | Does **not** set `ANALYZE` or `DONE`; agent finishes at `REVIEW` (or stays `DOING` until substantive reply). |
+
+**Dependencies:** only `DONE` / `ABANDONED` satisfy edges. `ANALYZE` blocks downstream dispatch (orchestration “Why waiting” shows `gap analysis`).
 
 Subproject tasks follow the **parent task** row; subproject **project** chat drives the parent via `applySubprojectParentRun`.
 

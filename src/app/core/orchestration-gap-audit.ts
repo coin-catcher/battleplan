@@ -72,6 +72,8 @@ export interface OrchestrationGapAuditState extends OrchestrationGapAuditSetting
   consecutive_empty_amendments?: number;
   in_flight?: OrchestrationGapAuditInFlight;
   deferred_after_in_flight?: boolean;
+  /** Tasks in ANALYZE waiting to run gap audit when `in_flight` or structural queue clears. */
+  deferred_analyze_task_ids?: string[];
   pending_structural?: PendingStructuralProposal;
   amendment_log: GapAuditAmendmentLogEntry[];
 }

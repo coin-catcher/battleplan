@@ -149,7 +149,11 @@ export function orchestrationDispatchDiagnosticsForRun(
 }
 
 export function formatOrchestrationUnmetDependency(dep: OrchestrationUnmetDependency): string {
-  const statusNote = dep.from_status === 'DONE' ? '' : ` (status ${dep.from_status})`;
+  const statusNote = dep.from_status === 'DONE'
+    ? ''
+    : dep.from_status === 'ANALYZE'
+      ? ' (gap analysis)'
+      : ` (status ${dep.from_status})`;
   const kindNote = dep.block_kind === 'cross_graph'
     ? 'cross-graph — approve or complete upstream'
     : dep.block_kind === 'parent_child'

@@ -216,7 +216,10 @@ function orchestrationScopeInFlight(
   run: GraphOrchestrationRunState,
 ): boolean {
   return scoped.some(
-    (task) => (task.status === 'DOING' || task.status === 'REVIEW') && !run.paused_task_ids.includes(task.task_id),
+    (task) => (
+      (task.status === 'DOING' || task.status === 'REVIEW' || task.status === 'ANALYZE')
+      && !run.paused_task_ids.includes(task.task_id)
+    ),
   );
 }
 

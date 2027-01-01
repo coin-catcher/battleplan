@@ -2,6 +2,7 @@
   --status-todo: #2f6fed;
   --status-doing: #f5c518;
   --status-review: #7c5cbf;
+  --status-analyze: #d64545;
   --status-done: #2f8f5b;
   --status-blocked: #d64545;
   --status-abandoned: #111111;
@@ -586,6 +587,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .map-node[data-status="DOING"] { background: var(--status-doing); color: #1c1915; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="REVIEW"] { background: var(--status-review); color: #fff; --node-stroke: var(--map-contrast-border); }
+.map-node[data-status="ANALYZE"] { background: var(--status-analyze); color: #fff; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="DONE"] { background: var(--status-done); color: #fff; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="BLOCKED"] { background: var(--status-blocked); color: #fff; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="ABANDONED"] { background: var(--status-abandoned); color: #f4efe6; --node-stroke: var(--map-contrast-border); }
@@ -1092,6 +1094,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .legend li::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--status-todo); }
 .legend li[data-status="DOING"]::before { background: var(--status-doing); }
 .legend li[data-status="REVIEW"]::before { background: var(--status-review); }
+.legend li[data-status="ANALYZE"]::before { background: var(--status-analyze); }
 .legend li[data-status="DONE"]::before { background: var(--status-done); }
 .legend li[data-status="BLOCKED"]::before { background: var(--status-blocked); }
 .legend li[data-status="ABANDONED"]::before { background: var(--status-abandoned); }

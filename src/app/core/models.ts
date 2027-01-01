@@ -12,8 +12,31 @@ import type { LoopMode, TaskNodeKind } from './task-node-kind';
 import type { TaskBrief } from './task-brief';
 import type { TaskHandoff } from './task-handoff';
 
-export const TASK_STATUSES = ['TODO', 'DOING', 'REVIEW', 'BLOCKED', 'DONE', 'ABANDONED'] as const;
+export const TASK_STATUSES = [
+  'TODO',
+  'DOING',
+  'REVIEW',
+  'ANALYZE',
+  'BLOCKED',
+  'DONE',
+  'ABANDONED',
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** Persisted gap-analysis phase while task status is ANALYZE (restart-safe). */
+export type TaskAnalyzePhase =
+  | 'starting'
+  | 'audit_in_flight'
+  | 'awaiting_structural'
+  | 'completing';
+
+export interface TaskAnalyzeState {
+  started_at: string;
+  phase: TaskAnalyzePhase;
+  audit_id?: string;
+  /** Why the task entered ANALYZE (merge vs no-human-review auto path). */
+  trigger?: 'approve_merge' | 'no_human_review';
+}
 export type OutputType = 'code' | 'research' | 'subproject' | 'execute' | 'add_workflow';
 
 export interface PendingChange {
@@ -217,6 +240,8 @@ export interface ProjectTask {
   handoff?: TaskHandoff;
   /** Decision ledger ids injected on the most recent Execute dispatch. */
   last_dispatch_decision_ids?: string[];
+  /** Graph gap audit lifecycle after work is accepted (status ANALYZE). */
+  analyze_state?: TaskAnalyzeState;
   /** Explicit context inclusion (git + Mnemosyne pointers). */
   context_manifest?: TaskContextManifest;
   /** Canonical graph type (research | code | critique) for discovery / mindmap semantics. */

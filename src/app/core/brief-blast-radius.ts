@@ -127,7 +127,9 @@ export function deterministicBlastRadiusScore(options: {
     points += 20;
   }
   if (patched.status === 'DONE') points += 25;
-  if (patched.status === 'DOING' || patched.status === 'REVIEW') points += 20;
+  if (patched.status === 'DOING' || patched.status === 'REVIEW' || patched.status === 'ANALYZE') {
+    points += 20;
+  }
   if (SENSITIVE_FIELDS.has(options.field) || options.field === 'acceptance') {
     points += deliverableDeltaPoints(before, after);
   }

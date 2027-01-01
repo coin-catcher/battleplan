@@ -281,11 +281,16 @@ import {
   buildStructuralProposal,
   classifyGraphDeltaOps,
 } from '../core/graph-delta-classify';
-import type {
-  GapAuditAmendmentLogEntry,
-  GapAuditHistoryEntry,
-  OrchestrationGapAuditState,
+import {
+  defaultOrchestrationGapAuditState,
+  type GapAuditAmendmentLogEntry,
+  type GapAuditHistoryEntry,
+  type OrchestrationGapAuditState,
 } from '../core/orchestration-gap-audit';
+import {
+  appendDeferredAnalyzeTaskId,
+  shiftDeferredAnalyzeTaskId,
+} from '../core/task-analyze-lifecycle';
 import { briefFieldDiffs, mergeTaskBriefFields } from '../core/task-brief-diff';
 import { battleplanDecisionLedgerGitRelativePath } from '../core/decision-ledger-document';
 import {
@@ -371,9 +376,18 @@ function rootProjectStatus(project: Project): TaskStatus {
 }
 
 function applyProjectStatusTransition(project: Project, to: TaskStatus, trigger: TaskTransitionTrigger): void {
-  const shim = { status: rootProjectStatus(project) } as ProjectTask;
-  applyTaskStatusTransition(shim, to, trigger);
-  project.status = shim.status;
+  const from = rootProjectStatus(project);
+  if (from === to) return;
+  if (trigger === 'manual') {
+    project.status = to;
+  } else if (trigger === 'approve_merge' && to === 'DONE') {
+    // Root project release skips per-task ANALYZE; task rows use REVIEW/DOING → ANALYZE → DONE.
+    project.status = to;
+  } else {
+    const shim = { status: from } as ProjectTask;
+    applyTaskStatusTransition(shim, to, trigger);
+    project.status = shim.status;
+  }
   if (to !== 'DOING') project.pending_action = undefined;
 }
 
@@ -3255,6 +3269,158 @@ export class LocalEngine {
     await this.repo.saveTask(task);
   }
 
+  /**
+   * Work accepted (merge or NO_HUMAN_REVIEW on Source): enter ANALYZE, run per-task gap audit, then DONE.
+   * Decision fallback scan runs on ANALYZE entry (not on final DONE).
+   */
+  private async transitionTaskToAnalyzePhase(
+    task: ProjectTask,
+    trigger: 'approve_merge' | 'enter_analyze',
+  ): Promise<void> {
+    if (task.status === 'ANALYZE' || task.status === 'DONE') return;
+    const transitionTrigger: TaskTransitionTrigger = trigger === 'approve_merge' ? 'approve_merge' : 'enter_analyze';
+    applyTaskStatusTransition(task, 'ANALYZE', transitionTrigger);
+    task.analyze_state = {
+      started_at: this.now(),
+      phase: 'starting',
+      trigger: trigger === 'approve_merge' ? 'approve_merge' : 'no_human_review',
+    };
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    await this.afterTaskReachedDone(task.project_id, task.task_id);
+    await this.beginTaskAnalyzeGapAudit(task.project_id, task.task_id);
+    void this.autoDispatchReadyTasks(task.project_id);
+  }
+
+  private async completeTaskAnalyzeToDone(projectId: string, taskId: string): Promise<void> {
+    const task = await this.requireTaskById(taskId);
+    if (task.status !== 'ANALYZE') return;
+    if (task.analyze_state) {
+      task.analyze_state = { ...task.analyze_state, phase: 'completing' };
+    }
+    applyTaskStatusTransition(task, 'DONE', 'analyze_complete');
+    task.analyze_state = undefined;
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    void this.autoDispatchReadyTasks(projectId);
+  }
+
+  private async tryFinishTaskAnalyzePhase(projectId: string, taskId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const gap = project.graph_orchestration?.gap_audit;
+    const structural = gap?.pending_structural;
+    if (structural?.status === 'pending') {
+      const task = await this.requireTaskById(taskId);
+      if (task.status !== 'ANALYZE') return;
+      task.analyze_state = {
+        started_at: task.analyze_state?.started_at ?? this.now(),
+        phase: 'awaiting_structural',
+        audit_id: structural.audit_id,
+        trigger: task.analyze_state?.trigger,
+      };
+      task.updated_at = this.now();
+      await this.repo.saveTask(task);
+      return;
+    }
+    await this.completeTaskAnalyzeToDone(projectId, taskId);
+  }
+
+  private async finalizeAnalyzePhaseForTriggerTasks(
+    projectId: string,
+    triggerTaskIds: string[],
+  ): Promise<void> {
+    for (const taskId of triggerTaskIds) {
+      const task = await this.repo.getTask(taskId);
+      if (task?.status === 'ANALYZE') {
+        await this.tryFinishTaskAnalyzePhase(projectId, taskId);
+      }
+    }
+  }
+
+  private async completeAnalyzeTasksAfterStructuralDecision(
+    projectId: string,
+    auditId: string,
+  ): Promise<void> {
+    const tasks = await this.listTasks(projectId);
+    for (const task of tasks) {
+      if (task.status !== 'ANALYZE') continue;
+      const waiting = task.analyze_state?.phase === 'awaiting_structural';
+      const sameAudit = !task.analyze_state?.audit_id || task.analyze_state.audit_id === auditId;
+      if (waiting && sameAudit) {
+        await this.completeTaskAnalyzeToDone(projectId, task.task_id);
+      }
+    }
+  }
+
+  private async flushDeferredTaskAnalyzeGapAudits(projectId: string): Promise<void> {
+    let project = await this.requireProject(projectId);
+    let run = project.graph_orchestration;
+    if (!run?.gap_audit?.deferred_analyze_task_ids?.length) return;
+    let gap = { ...run.gap_audit };
+    while (gap.deferred_analyze_task_ids?.length) {
+      if (gap.in_flight || gap.pending_structural?.status === 'pending') break;
+      const shifted = shiftDeferredAnalyzeTaskId(gap);
+      gap = shifted.gap;
+      run = { ...run, gap_audit: gap, updated_at: this.now() };
+      project = { ...project, graph_orchestration: run, updated_at: this.now() };
+      await this.repo.saveProject(project);
+      if (shifted.taskId) {
+        const task = await this.repo.getTask(shifted.taskId);
+        if (task?.status === 'ANALYZE') {
+          await this.beginTaskAnalyzeGapAudit(projectId, shifted.taskId);
+        }
+      }
+      project = await this.requireProject(projectId);
+      run = project.graph_orchestration;
+      if (!run?.gap_audit) break;
+      gap = { ...run.gap_audit };
+    }
+  }
+
+  private async beginTaskAnalyzeGapAudit(projectId: string, taskId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const task = await this.requireTaskById(taskId);
+    if (task.status !== 'ANALYZE') return;
+
+    task.analyze_state = {
+      ...(task.analyze_state ?? { started_at: this.now(), phase: 'starting' }),
+      phase: 'audit_in_flight',
+    };
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+
+    const run = project.graph_orchestration;
+    let gap = run ? this.gapAuditState(run) : defaultOrchestrationGapAuditState();
+    if (!gap.auto_gap_audit_enabled || !run) {
+      await this.tryFinishTaskAnalyzePhase(projectId, taskId);
+      return;
+    }
+    if (gap.in_flight || gap.pending_structural?.status === 'pending') {
+      gap = appendDeferredAnalyzeTaskId(gap, taskId);
+      project.graph_orchestration = { ...run, gap_audit: gap, updated_at: this.now() };
+      await this.repo.saveProject(project);
+      return;
+    }
+    if (gap.audits_started >= gap.auto_gap_audit_max_runs_per_orchestration) {
+      await this.tryFinishTaskAnalyzePhase(projectId, taskId);
+      return;
+    }
+    await this.runOrchestrationGapAudit(projectId, [taskId], gap);
+  }
+
+  private async resumeStaleTaskAnalyzePhases(projectId: string): Promise<void> {
+    const tasks = await this.listTasks(projectId);
+    for (const task of tasks) {
+      if (task.status !== 'ANALYZE') continue;
+      const phase = task.analyze_state?.phase;
+      if (phase === 'awaiting_structural') continue;
+      const project = await this.requireProject(projectId);
+      const inFlight = project.graph_orchestration?.gap_audit?.in_flight;
+      if (inFlight?.trigger_task_ids.includes(task.task_id)) continue;
+      await this.beginTaskAnalyzeGapAudit(projectId, task.task_id);
+    }
+  }
+
   private async decisionPromptExtras(
     task: ProjectTask,
     project: Project,
@@ -3596,7 +3762,6 @@ export class LocalEngine {
     if (task.output_type === 'code') await this.repo.saveCodeOutput(mergedOutput);
     else await this.repo.saveResearchOutput(mergedOutput as import('../core/models').TaskResearchOutput);
     await this.recomputePendingChanges(task.project_id);
-    applyTaskStatusTransition(task, 'DONE', 'approve_merge');
     const researchPath = task.output_type === 'research'
       ? (mergedOutput as TaskResearchOutput).path
       : undefined;
@@ -3609,8 +3774,6 @@ export class LocalEngine {
       metadata: { pr_link: pull.html_url, output_type: task.output_type },
       completedAt: this.now(),
     });
-    task.updated_at = this.now();
-    await this.repo.saveTask(task);
     await this.record({
       scope: 'task',
       project_id: task.project_id,
@@ -3619,8 +3782,8 @@ export class LocalEngine {
       content: 'Approved. Merged pull request into the base branch.',
       intent: 'approve',
     });
-    await this.autoDispatchReadyTasks(task.project_id);
-    return task;
+    await this.transitionTaskToAnalyzePhase(task, 'approve_merge');
+    return await this.requireTaskById(taskId);
   }
 
   async approve(taskId: string): Promise<ProjectTask> {
@@ -4594,7 +4757,6 @@ export class LocalEngine {
           ?? `research/${task.project_id}/${task.task_id}/`,
       });
     }
-    applyTaskStatusTransition(task, 'DONE', 'approve_merge');
     task.handoff = buildTaskHandoff({
       summary: mergedOutput.pr_message,
       branch,
@@ -4610,10 +4772,10 @@ export class LocalEngine {
       fn: 'completeTaskWhenAgentDeclaresNoReviewAndBranchOnSource',
       task_id: task.task_id,
       orchestration_run_id: project.graph_orchestration?.run_id,
-      detail: 'DONE (branch already on Source, no PR merge needed)',
+      detail: 'ANALYZE (branch already on Source, no PR merge needed)',
       meta: { branch },
     });
-    await this.autoDispatchReadyTasks(task.project_id);
+    await this.transitionTaskToAnalyzePhase(task, 'enter_analyze');
   }
 
   private async applySubprojectParentRun(projectId: string, run: CursorRun): Promise<void> {
@@ -5560,6 +5722,9 @@ export class LocalEngine {
         orchestration_run_id: run.run_id,
         detail: 'no_host',
       });
+      for (const taskId of triggerTaskIds) {
+        await this.tryFinishTaskAnalyzePhase(projectId, taskId);
+      }
       return;
     }
     const { searchGraphIds, amendGraphIds } = gapAuditPartitionsForOrchestration(project, tasks, run, host);
@@ -5614,6 +5779,9 @@ export class LocalEngine {
         orchestration_run_id: run.run_id,
         detail: error instanceof Error ? error.message : String(error),
       });
+      for (const taskId of triggerTaskIds) {
+        await this.tryFinishTaskAnalyzePhase(projectId, taskId);
+      }
     }
   }
 
@@ -5750,8 +5918,9 @@ export class LocalEngine {
       nextRun = { ...nextRun, gap_audit: gap };
       project.graph_orchestration = nextRun;
       await this.repo.saveProject(project);
-      await this.scheduleOrchestrationGapAuditAfterCompletions(projectId, triggerTaskIds);
     }
+    await this.finalizeAnalyzePhaseForTriggerTasks(projectId, triggerTaskIds);
+    await this.flushDeferredTaskAnalyzeGapAudits(projectId);
     void this.autoDispatchReadyTasks(projectId);
   }
 
@@ -5870,6 +6039,7 @@ export class LocalEngine {
         updated_at: this.now(),
       };
       await this.repo.saveProject(project);
+      await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
       void this.autoDispatchReadyTasks(projectId);
       return;
     }
@@ -5884,6 +6054,8 @@ export class LocalEngine {
     );
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
+    await this.flushDeferredTaskAnalyzeGapAudits(projectId);
     void this.autoDispatchReadyTasks(projectId);
   }
 
@@ -5895,6 +6067,8 @@ export class LocalEngine {
     gap.pending_structural = { ...pending, status: 'rejected' };
     project.graph_orchestration = { ...project.graph_orchestration!, gap_audit: gap, updated_at: this.now() };
     await this.repo.saveProject(project);
+    await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
+    await this.flushDeferredTaskAnalyzeGapAudits(projectId);
     void this.autoDispatchReadyTasks(projectId);
   }
 
@@ -6014,10 +6188,8 @@ export class LocalEngine {
     this.orchHandoff(projectId, 'autoDispatchReadyTasks', 'recordOrchestrationCompletions', undefined, {
       orchestration_run_id: project.graph_orchestration!.run_id,
     });
-    const completed = await this.recordOrchestrationCompletions(projectId);
-    if (completed.length > 0) {
-      await this.scheduleOrchestrationGapAuditAfterCompletions(projectId, completed);
-    }
+    await this.resumeStaleTaskAnalyzePhases(projectId);
+    await this.recordOrchestrationCompletions(projectId);
     const fresh = await this.requireProject(projectId);
     if (orchestrationGapAuditBlocksDispatch(fresh.graph_orchestration, fresh)) {
       this.orchTrace(projectId, {
@@ -6050,7 +6222,7 @@ export class LocalEngine {
     const tasks = await this.listTasks(projectId);
     const completed = run.active_task_ids.filter((taskId) => {
       const task = tasks.find((item) => item.task_id === taskId);
-      return task?.status === 'DONE';
+      return task?.status === 'DONE' || task?.status === 'ANALYZE';
     });
     if (completed.length === 0) {
       this.orchTrace(projectId, {

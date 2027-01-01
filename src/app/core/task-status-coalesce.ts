@@ -3,7 +3,14 @@ import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from './agen
 import { isSubstantiveAgentResponse, isTerminalAgentRunStatus, type AgentRunTextSource } from './agent-run-response';
 import { taskNeedsDoingBackgroundPoll } from './task-state-machine';
 
-const TERMINAL_WHILE_POLLING: TaskStatus[] = ['TODO', 'REVIEW', 'DONE', 'BLOCKED', 'ABANDONED'];
+const TERMINAL_WHILE_POLLING: TaskStatus[] = [
+  'TODO',
+  'REVIEW',
+  'ANALYZE',
+  'DONE',
+  'BLOCKED',
+  'ABANDONED',
+];
 
 /** Higher rank wins when merging live store rows with chat cache or engine snapshots. */
 const WORKFLOW_STATUS_RANK: Record<TaskStatus, number> = {
@@ -11,8 +18,9 @@ const WORKFLOW_STATUS_RANK: Record<TaskStatus, number> = {
   DOING: 1,
   BLOCKED: 2,
   REVIEW: 3,
-  DONE: 4,
-  ABANDONED: 5,
+  ANALYZE: 4,
+  DONE: 5,
+  ABANDONED: 6,
 };
 
 export function preferredTaskWorkflowStatus(left: TaskStatus, right: TaskStatus): TaskStatus {
