@@ -38,6 +38,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **D3** | **Hard cutover (APPROVED)** — all gap-closure agent→Battleplan handoffs = **plain-line tokens**; **delete** fence parsers (not read-only) | **~10:25 PM ET** (Chris) | [D3](#d3--hard-cutover-plain-line-agent-handoffs-approved). |
 | **D2 / D22 caps (APPROVED)** | **(1)** `gap_audit_history_by_graph` **50** / graph (retrospective only; ops stay on `gap_audit`); **(2)** `decision_conflicts_pending` **50** / project + dispatch pause; **(3)** `gap_audit_max_new_tasks_per_audit` default **10** → **Approvals** / E-review | **~10:29 PM ET** (Chris) | [Caps](#d2--d22--queue-caps--gap-audit-limits-approved). |
 | **Repo license** | **MIT-0 (APPROVED)** — **`Copyright (c) 2026 CoinCatcher`**, **`package.json`** `"license": "MIT-0"`, **third-party notices** — **Phase 1** | **~10:32–10:33 PM ET** (Chris) | [MIT-0](#repo-license-mit-0-approved). |
+| **Build** | **CHECKLIST + GO (APPROVED)** — [**BUILD-CHECKLIST**](auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md); **Phase 1** implementation authorized ~10:35 PM ET | Chris | [Build process](#build-process-approved). |
 | **24** | **B + CI + auto-fix + xvfb Electron perf (APPROVED)** — **`test-develop.yml`** / **`test-branch.yml`**; **Electron perf under `xvfb` in same job** (~10:30 PM ET) | **~10:00–10:30 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [xvfb](#d24-xvfb-electron-perf-in-ci-approved). |
 | **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
@@ -2477,7 +2478,7 @@ Chris **Dec 31, 2026, ~10:14 PM ET**. **Supersedes** the recommended **“scorin
 
 Chris **Dec 31, 2026, ~5:36 PM ET**.
 
-**When checklist is created (not yet):** After **remaining decisions** in this plan are settled, generate a separate **`docs/specs/auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md`** from approved requirements only:
+**Checklist (APPROVED ~10:35 PM ET):** [**`docs/specs/auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md`**](auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md) — generated from approved requirements only:
 
 - One line per **buildable** item.
 - Tags: **source decision id** (e.g. `1-A`, `6-T`, `23-B`).
@@ -2505,7 +2506,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 **Between phases:** Battleplan bot verifies the phase against the checklist and sends Chris a **summary report** before starting the next phase. Long phases may use a **fresh agent session** seeded with the checklist plus the relevant approved decision excerpts.
 
-**Explicit:** This section does **not** authorize generating **`BUILD-CHECKLIST.md`** yet.
+**Implementation:** Chris **GO ~10:35 PM ET** — agents execute **Phase 1** first per checklist; **Phase 2+** only after Chris approves phase completion report.
 
 ---
 
@@ -2737,13 +2738,9 @@ Engine: extend dispatch gate (or project-level `dispatchBlockedReasons`) alongsi
 
 ## Gap-closure PR — decisions and sub-details still open {#gap-closure-pr--decisions-and-sub-details-still-open}
 
-Chris has **not** fully closed these for **this** PR (implement only what is **approved** above; stop and flag on the rest):
+**Policy decisions:** closed for gap-closure (**~10:35 PM ET**). **Implementation** tracks [**BUILD-CHECKLIST**](auto-analyze-graph-orchestrate-BUILD-CHECKLIST.md).
 
-| Area | What’s open |
-|------|-------------|
-| **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after Chris confirms gap-closure decisions are settled (**~10:34 PM ET** — policy/config rows closed) |
-
-**Not gap-closure blockers (tracked elsewhere):** **D11 / factory** (`versions check`) — [deferred factory](#deferred--battleplan-project-onboarding--software-factory); optional target-repo **`AGENTS.md`** for **6-T** impact-analysis tags (follow-up doc).
+**Not gap-closure blockers:** **D11 / factory** (`versions check`) — [deferred factory](#deferred--battleplan-project-onboarding--software-factory); optional target-repo **`AGENTS.md`** for **6-T** impact-analysis tags (follow-up doc).
 
 ---
 
