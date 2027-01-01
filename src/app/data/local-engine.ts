@@ -174,7 +174,7 @@ import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
 import type { GraphDeltaProposal } from '../core/graph-delta';
 import { decisionsFromGrillingAnswers } from '../core/decision-grilling-capture';
 import { decisionsForTask } from '../core/decision-ledger';
-import { tryParseDecisionBlocksFromAssistant } from '../core/decision-json-extract';
+import { tryParseBattleplanDecisionFromAssistant } from '../core/decision-plain-line-parse';
 import { DECISION_LEDGER_AGENT_CONTRACT, formatDecisionsAlreadyMadeBlock } from '../core/decision-propagate';
 import { parseGrillingQuestions } from '../core/agent-interaction-prompt';
 import { appendDecisionEntries, readDecisionLedgerEntries } from './decision-ledger-engine';
@@ -5328,7 +5328,7 @@ export class LocalEngine {
 
   private async captureAssistantDecisionBlocks(task: ProjectTask, content: string): Promise<void> {
     const project = await this.requireProject(task.project_id);
-    const entries = tryParseDecisionBlocksFromAssistant(content, {
+    const entries = tryParseBattleplanDecisionFromAssistant(content, {
       task,
       decided_by: 'agent',
       at: this.now(),
