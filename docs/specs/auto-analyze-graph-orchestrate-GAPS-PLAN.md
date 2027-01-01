@@ -35,8 +35,9 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Echoes **`rule_type` + scope** per **9 F′**. |
 | **24** | **B + `develop` CI + CI auto-fix loop (APPROVED)** — **`test-develop.yml`** + **`test-branch.yml`**; dispatch → **`test-branch`** gate → **workflow auto-merge** or drawer fallback | **~10:00–10:07 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [failure loop](#d24-b-ci-failure--auto-dispatch-approved) · [fix merge policy](#d24-ci-fix--approved-policy). |
+| **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
-*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **24** (**B** + CI cadence), **Local scope A**, and **Build** (3 phases). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
+*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **24** (**B** + CI cadence), **NFR-1** (**A** + **S1**), **Local scope A**, and **Build** (3 phases, **S1** order). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -65,7 +66,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 | ID | Requirement | When recorded |
 |----|-------------|---------------|
-| **NFR-1** | Every **UI interaction** must show **visible response within 1 second** (click → feedback). Enforce via **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** (aligned with [Electron performance](https://www.electronjs.org/docs/latest/tutorial/performance)) — **lint + contract tests + browser perf** that apply in **24-B** and carry over to desktop — not mainly a real-Electron perf gate. See [NFR-1](#nfr-1--ui-responsiveness-1s) and [D24 perf options](#d24--performance-testing-nfr-1). | **Dec 31, 2026, ~5:05 PM ET** (Chris); **heuristics-first** direction **~5:06 PM ET** |
+| **NFR-1** | **Option A + S1 (APPROVED ~10:09–10:10 PM ET)** — **all H1–H16** build-failing; **Phase 1** perf before ledger/drawer/extractor/scorer | **~5:05 PM ET** (≤1s SLA) | [Option A](#nfr-1-enforcement--option-a-approved) · [S1](#nfr-1-build-sequencing) |
 | **MONO-1** | User repos Battleplan manages are **monorepos** with many SemVer **sub-projects**; **MAJOR.MINOR** locked equal repo-wide; **PATCH** may differ per sub-project (**principle** — cross-manifest **sync enforcement shelved** **~6:13 PM ET**) | **~6:11 PM ET** (Chris **requirement**) | **[Decision 11 A′](#decision-11--monorepo-major.minor-line-task-binding-version)** (**approved** ~6:15 PM ET). Sync/bump → **[Deferred — software factory](#deferred--battleplan-project-onboarding--software-factory)**. |
 | **FIX-FWD** | **Fix-forward** — no historical hotfix lines; a defect on an older line is fixed on the **current** **`version_line.json`** MAJOR.MINOR (e.g. issue found while thinking about **1.4** work ships on **1.5**) | **Dec 31, 2026, ~6:15 PM ET** (Chris **policy**) | **Dropped** per-task **`binding_major_minor`** override (**11-T1**). |
 
@@ -92,7 +93,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 |---------|--------|-------------|
 | Click → first visual feedback (`data-testid` or aria live) | **< 100 ms** p50 locally | Log warning **> 50 ms** long-task correlation |
 | Click → R2 acknowledgement | **≤ 1000 ms** hard | Playwright / Electron perf tests **fail** |
-| Main-thread **Long Task** after interaction | — | **> 50 ms** counted; **> 200 ms** warning in dev overlay |
+| Main-thread **Long Task** after interaction | — | **> 50 ms** counted (**H10**); **> 200 ms** **fail** in CI / overlay |
 | IPC contract (serialized size / call count per action) | **H6–H9** thresholds | Vitest fail; optional nightly Electron RTT sample |
 | Main process lag | **H4**, **H15** code rules | Nightly **`contentTracing`** optional — not PR gate under **24-P-B** |
 
@@ -106,7 +107,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 ### Electron responsiveness heuristics
 
-Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** approved ~10:00 PM ET). **Status:** **approved** for lint/grep + Vitest contract + Playwright paths in [CI gate](#d24-b-ci--develop-gate-approved).
+Each rule maps to automated **build-failing** enforcement per **[NFR-1 Option A](#nfr-1-enforcement--option-a-approved)** (~10:09 PM ET Chris). Wired into **`npm run verify`** and **`develop` / `test-branch` CI** ([CI gate](#d24-b-ci--develop-gate-approved)).
 
 #### Static analysis / CI grep
 
@@ -133,7 +134,7 @@ Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** a
 
 | Rule | Enforcement |
 |------|-------------|
-| **H10** — Long Task on click path: flag **> 50 ms**, fail **> 200 ms** | `PerformanceObserver(longtask)` in test bootstrap; Playwright reads log |
+| **H10** — Long Task on click path: flag **> 50 ms**, **CI fail > 200 ms** | `PerformanceObserver(longtask)` in test bootstrap; Playwright + **`__BATTLEPLAN_PERF_LOG__`** fail |
 | **H11** — Large `JSON.parse` / stringify off hot path → **Web Worker** or chunked | Unit test + optional `grep` for `JSON.parse` in `battleplan-store` / component click handlers |
 | **H12** — **OnPush** / **signals** for hot lists (mindmap, ledger, drawer) | Lint convention + Angular compiler; perf test on 200-row fixture |
 | **H13** — **Virtualize** lists beyond threshold (~50 rows) | Test: scroll ledger tab fixture L — DOM node count bounded |
@@ -148,7 +149,37 @@ Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** a
 
 #### Interaction tracer (supports H10, H14)
 
-**`InteractionTracer`** (renderer): `performance.mark` on `[data-testid]` click → first feedback mark; export `window.__BATTLEPLAN_PERF_LOG__` for Playwright. Optional dev overlay `?perfOverlay=1`. Deep dives: Chrome Performance tab; Electron [`contentTracing`](https://www.electronjs.org/docs/latest/tutorial/performance) (Measure, Measure, Measure) — **nightly/optional**, not PR gate per **24-P-B**.
+**`InteractionTracer`** (renderer): `performance.mark` on `[data-testid]` click → first feedback mark; export `window.__BATTLEPLAN_PERF_LOG__` for Playwright and baseline capture. Dev overlay **`?perfOverlay=1`** (**in scope**, ~10:09 PM ET). Deep dives: Chrome Performance tab; Electron [`contentTracing`](https://www.electronjs.org/docs/latest/tutorial/performance) — **nightly/optional** supplement, not substitute for **H1–H16**.
+
+#### NFR-1 enforcement — Option A (APPROVED) {#nfr-1-enforcement--option-a-approved}
+
+Chris **Dec 31, 2026, ~10:09 PM ET**. **Chosen path:** **heavy performance refactor** — Chris reports current responsiveness can make the app **basically unusable** at times. **Policy:** enforce **all [H1–H16](#electron-responsiveness-heuristics)** as **build-failing** checks (lint/grep, Vitest IPC contracts, Playwright click paths, startup budget for **H16** where scripted in CI).
+
+| Theme | Binding work (maps to rules) |
+|-------|------------------------------|
+| **Instrumentation** | Ship **`InteractionTracer`** + **`?perfOverlay=1`**; baseline JSON before refactor ([below](#nfr-1-baseline-measurement)) |
+| **IPC / data layer** | **Payload limits** (**H6**); **batched/paginated** `listProjects` / `listTasks` — **no** N×`getTask` on open (**H7**, **H8**); remove **`locateTask`** global scan (**H8**, **H9**) |
+| **Renderer** | **Virtualized** hot lists (**H13**); **JSON.parse** off click path → **workers** (**H11**); **OnPush** / **signals** on mindmap, ledger, **drawer** (**H12**) |
+| **Main** | **`utilityProcess` / `worker_threads`** for graph rebuild / import (**H15**); **lazy** `require()` (**H5**); **deferred** non-critical startup (**H16**) |
+| **Feedback SLA** | **Spinner / pending UI ≤ 100 ms** (**H14**); **long tasks fail > 200 ms** on instrumented paths (**H10**) |
+
+**New UI in this PR** (**23-B** drawer, ledger tabs, orchestration lists) must meet **H12** / **H13** from **first commit** — no “perf pass later.”
+
+##### NFR-1 baseline measurement {#nfr-1-baseline-measurement}
+
+**Before** large refactors: on current **`develop`** (or branch tip), run scripted click paths with **`InteractionTracer`** (or Playwright export of **`__BATTLEPLAN_PERF_LOG__`**) for **project open**, **tab switch**, **drawer open**, **ledger scroll**; save **`docs/perf/baseline-YYYY-MM-DD.json`** (or committed golden under `test/fixtures/perf/`). Post-refactor CI compares regression budgets ([D24](#d24--performance-testing-nfr-1)) so improvements are **provable**.
+
+##### NFR-1 build sequencing {#nfr-1-build-sequencing}
+
+Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work **first** surfaces fixes that **de-risk** ledger, drawer, extractor, and scorer phases later in the same PR. Renumbered phases: [build process](#build-process-approved).
+
+| ID | Order | Concrete scenario | Risk | PR size |
+|----|-------|-------------------|------|---------|
+| **S1 (APPROVED)** | **Phase 1** = [baseline](#nfr-1-baseline-measurement) → heavy refactor → **all H1–H16** + **CI gate** (+ harness needed for perf); **then** gap/extractor; **then** scorer | IPC pagination lands before **23-B** lists; tracer proves drawer &lt; 1s on **L** fixture when built in Phase 2 | **Low** UI-debt; Phase 1 **large** | **One** PR |
+| **S2 (not chosen)** | Separate perf PR to **`develop`** first | Same as prior table | Two review cycles | Two PRs |
+| **S3 (not chosen)** | Perf after features | Drawer without **H12/H13** foundation | **High** rework | — |
+
+**Binding:** **[Build Phases 1–3](#build-process-approved)** follow **S1** (~10:10 PM ET).
 
 #### Known hot spots → rule → fix
 
@@ -177,6 +208,7 @@ Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** a
 | **Local scope** | **APPROVED Option A** (~6:25 PM ET) — **no** local model in gap-closure PR |
 | **20**, **13L**, **13G**, **13R**, **14–19**, **21**, judge telemetry, **ORI-1** | **Deferred** — [follow-up PR: local agents](#deferred--follow-up-pr-local-agents); prior approved/pending preserved there |
 | **24** | **APPROVED** — **24-B** + **`develop` CI** + **CI auto-fix** (dispatch, **a2** auto-merge, **b2** `test-branch`, **c1** in-flight) (~10:07 PM ET Chris) |
+| **NFR-1** | **APPROVED Option A + S1** (~10:09–10:10 PM ET) — **H1–H16** + **Phase 1** perf/CI before gap closure |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -1899,13 +1931,13 @@ While a fix agent is **running** for the current lineage: **do not** dispatch an
 | Track | Scope | Role |
 |-------|--------|------|
 | **D5-A (APPROVED)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
-| **D24-B (APPROVED)** | **Build Phase 3** — Playwright + heuristics; **`test-develop.yml`** + **`test-branch.yml`** + CI auto-fix loop | Proves **4-A′** / **23-B** UI; IPC contract tests share fixtures |
+| **D24-B (APPROVED)** | **Phase 1** — CI gate + perf harness; **Phase 2** — feature Playwright (**4-A′** / **23-B**) | **`test-develop.yml`** / **`test-branch.yml`** + contracts in Phase 1 per **S1** |
 
 **Shared fixtures (gap-closure / Phase 3):** `gap-audit-ab-orchestration.json`; **`version_line.json`** + **`applicable-rules-*`** CLI goldens (**D11**, **9 F′**); **`rule-conflict-agent-reply.txt`** (**9-RC**); Playwright IndexedDB seed (orchestration **A→B**, ledger, **Needs attention** flows). **Not this PR:** **`monorepo-version-fixture/`** (factory) or invalidation judge evidence cards (**local agents**). Vitest **`MemoryRepository`** for Gap 4.
 
 #### D24 — Performance testing (NFR-1)
 
-**Status: APPROVED for `develop` gate** (~10:00 PM ET) — implemented as **lint + heuristics + unit + Playwright** in [**CI gate**](#d24-b-ci--develop-gate-approved)**.** **Supersedes** **24-P-B** as a separate “unapproved PR policy” — the **heuristics-first** bundle (**H1–H14** where scripted) runs in that workflow. **Requirement:** perf covers instrumented interactions (mindmap, tabs, drawer, ledger, orchestration), not only gap-audit.
+**Status: APPROVED for `develop` gate** (~10:00 PM ET) + **[NFR-1 Option A](#nfr-1-enforcement--option-a-approved)** (~10:09 PM ET) — **lint + full H1–H16 + unit + Playwright** in [**CI gate**](#d24-b-ci--develop-gate-approved). **Requirement:** perf covers instrumented interactions (mindmap, tabs, **drawer**, ledger, orchestration), not only gap-audit; **long task > 200 ms** fails (**H10**).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
@@ -2296,15 +2328,15 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 **Amended ~6:25 PM ET (Chris):** **Three phases only** for this PR. **No** local model bundle, **13L**, or **D21** Docker fleet ([deferred](#deferred--follow-up-pr-local-agents)). **`versions check`** / software factory **not** in Phases 1–3.
 
-**Phase placement notes (recommended):** **Phase 1:** **`rules`/`applicable`** + **`version_line.json`** → **`binding_major_minor`** (**D11 A′**); gap-closure ledger UI/conflicts/temporal; golden extractor fixtures; **`score`** stub until Phase 2.
+**Phase placement (amended ~10:10 PM ET — [NFR-1 S1 APPROVED](#nfr-1-build-sequencing)):** **Phase 1** = perf + CI gate **before** ledger/drawer/extractor/scorer. Harness needed to enforce **H1–H16** and perf regression moves **up** with Phase 1 (not a late bolt-on).
 
-**Phased PRs** (reorder only if a hard dependency requires it; record why in the plan):
+**Phased PRs** (Chris **S1** ~10:10 PM ET; reorder only if a hard dependency requires it — record why):
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B**; **`score`** stub | **1–5**, **9**–**13**, **22**, **23** |
-| **2** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); pin CLI for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
-| **3** | **Harness + CI** — **24-B** specs; **`test-develop.yml`** (`push` → `develop`); **`test-branch.yml`** (`cursor/ci-fix-*`); failure **AUTO-DISPATCH** + **a2** auto-merge on green branch CI + drawer fallback; **c1** in-flight guard; **`CURSOR_API_KEY`** | **24**, NFR-1, **23-B** |
+| **1** | **Perf baseline + refactor + CI gate** — [baseline](#nfr-1-baseline-measurement); **`InteractionTracer`** + **`?perfOverlay=1`**; **heavy perf refactor** (IPC limits, paginated **`listProjects`/`listTasks`**, no **`locateTask`** scan, workers, **`utilityProcess`**, lazy/deferred startup); **all H1–H16** in **`npm run verify`**; **24** harness **for perf** (Playwright perf/long-task/**S+L** fixtures, Vitest IPC contracts); **`.github/workflows/test-develop.yml`** + **`test-branch.yml`** + CI auto-fix (**`CURSOR_API_KEY`**) | **NFR-1**, **24** (gate + perf harness) |
+| **2** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`**, **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B** drawer/tabs/ledger (on Phase 1 APIs); **24-B** UI specs for gap-audit / Needs attention flows; **`score`** stub if needed | **1–5**, **9**–**13**, **22**, **23**, **24-B** (feature UI) |
+| **3** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); **8-A′′′** **`scoring_config.json`** orchestration UX; pin CLI for cloud agents | **6-A′′**, **6-T**, **8** |
 
 **Agent execution rules:**
 
@@ -2379,7 +2411,6 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 | Area | What’s open |
 |------|-------------|
 | **D24** | **xvfb** Electron: same **`test-develop`** job vs separate **nightly**? (**CI-fix a2/b2/c1 approved ~10:07 PM ET**) |
-| **NFR-1** | Which **H1–H16** ship in Phase 3 scripts vs doc-only; **`InteractionTracer`** / `?perfOverlay=1` in scope? |
 | **6-T Option E** | Sub-details **not binding:** review sub-branch naming, **`BATTLEPLAN_*` tag spellings**, merge vs cherry-pick on approve, metadata/trailers vs sidecar JSON, **M1** stale review / **U1** merge conflict / **A1** abandoned-branch TTL, max pending reviews per kind |
 | **6 git mechanics** | **B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`** — **recommended**, not Chris-approved |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
@@ -2423,4 +2454,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process** (Phases **1–3**), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (**a2/b2/c1**, ~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
+*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3** (perf → gap/extractor → scorer), **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
