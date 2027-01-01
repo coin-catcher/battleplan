@@ -50,6 +50,11 @@ import type { AgentOptionDefinition } from './core/agent-types';
 import { isAgentDraftId } from './core/agent-id';
 import { AgentStatsComponent } from './components/agent-stats/agent-stats.component';
 import { NeedsAttentionDrawerComponent } from './components/needs-attention-drawer/needs-attention-drawer.component';
+import { ScoringConfigFormComponent } from './components/scoring-config-form/scoring-config-form.component';
+import {
+  defaultScoringConfig,
+  type ScoringConfigDocument,
+} from './core/scoring-config';
 import { AgentConnectionService } from './data/agent-connection.service';
 import { buildChatTimeline, type ChatTimelineItem } from './core/chat-timeline';
 import { isMarkdownPath, prepareMarkdown } from './core/markdown';
@@ -165,7 +170,14 @@ import { ExternalLinksClickDirective } from './core/external-link-click.directiv
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, MarkdownComponent, AgentStatsComponent, NeedsAttentionDrawerComponent, ExternalLinksClickDirective],
+  imports: [
+    FormsModule,
+    MarkdownComponent,
+    AgentStatsComponent,
+    NeedsAttentionDrawerComponent,
+    ScoringConfigFormComponent,
+    ExternalLinksClickDirective,
+  ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
@@ -302,7 +314,9 @@ export class AppComponent implements OnInit {
   taskTitle = '';
   taskInitialPrompt = '';
   readonly taskPageTab = signal<'chat' | 'analyze' | 'details' | 'graph'>('chat');
-  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'>('chat');
+  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'orchestration'>('chat');
+  readonly projectScoringConfig = signal<ScoringConfigDocument>(defaultScoringConfig());
+  readonly projectScoringConfigLoaded = signal(false);
   readonly battleplanPromptDefinitions = BATTLEPLAN_PROMPT_DEFINITIONS;
   battleplanPromptForm: Record<BattleplanPromptId, string> = battleplanPromptFormFromProject(null);
   taskBriefForm: TaskBrief = emptyTaskBrief();
@@ -1381,11 +1395,42 @@ export class AppComponent implements OnInit {
     return this.editorIsDirty();
   }
 
-  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph'): void {
+  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'orchestration'): void {
     this.projectPageTab.set(tab);
     if (tab === 'graph') {
       this.logGraphUi('project_graph_tab_opened');
     }
+    if (tab === 'orchestration') {
+      void this.loadProjectScoringConfig();
+    }
+  }
+
+  async loadProjectScoringConfig(): Promise<void> {
+    const project = this.store.project();
+    if (!project) return;
+    try {
+      const config = await this.store.readProjectScoringConfig(project.project_id);
+      this.projectScoringConfig.set(config);
+      this.projectScoringConfigLoaded.set(true);
+    } catch (error) {
+      this.store.error.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async saveProjectScoringConfig(config: ScoringConfigDocument): Promise<void> {
+    const project = this.store.project();
+    if (!project) return;
+    try {
+      await this.store.saveProjectScoringConfig(project.project_id, config);
+      this.projectScoringConfig.set(config);
+      this.store.notice.set('Scoring config saved to Source branch; agents steered to refresh.');
+    } catch (error) {
+      this.store.error.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  resetProjectScoringConfigDefaults(): void {
+    this.projectScoringConfig.set(defaultScoringConfig());
   }
 
   private logGraphUi(

@@ -7,6 +7,7 @@ export interface PlanningPushInput {
   decisionLedgerUtf8?: string;
   taskGraphsUtf8?: string;
   versionLineUtf8?: string;
+  scoringConfigUtf8?: string;
 }
 
 async function pushWithRetry(fn: () => Promise<unknown>, retries = 3): Promise<void> {
@@ -63,6 +64,10 @@ export async function pushPlanningFilesToBranch(
   if (files.versionLineUtf8) {
     const path = `battleplan/projects/${project.project_id}/version_line.json`;
     await pushOne(path, files.versionLineUtf8, 'version_line');
+  }
+  if (files.scoringConfigUtf8) {
+    const path = `battleplan/projects/${project.project_id}/scoring_config.json`;
+    await pushOne(path, files.scoringConfigUtf8, 'battleplan');
   }
 
   return { paths };

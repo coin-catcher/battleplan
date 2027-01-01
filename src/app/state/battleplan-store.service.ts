@@ -2650,6 +2650,20 @@ export class BattleplanStore {
     });
   }
 
+  async readProjectScoringConfig(projectId: string) {
+    return this.api.readProjectScoringConfig(projectId);
+  }
+
+  async saveProjectScoringConfig(
+    projectId: string,
+    config: import('../core/scoring-config').ScoringConfigDocument,
+  ): Promise<void> {
+    await this.run(async () => {
+      await this.api.saveProjectScoringConfig(projectId, config);
+      await this.reloadProjects();
+    });
+  }
+
   async stopGraphOrchestration(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;

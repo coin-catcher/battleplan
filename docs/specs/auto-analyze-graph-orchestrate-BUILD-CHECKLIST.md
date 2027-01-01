@@ -68,8 +68,8 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 
 | Done | ID | Item | Acceptance | Proves | Plan |
 |------|-----|------|------------|--------|------|
-| [ ] | **P3-01** | **`score`** CLI + library | Same output as app scorer | Golden tests | [6-T](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-6-t--planning-mixture-approved-in-principle) |
-| [ ] | **P3-02** | **`battleplan/bin/battleplan-cli.mjs`** | Bundled in managed repo layout | Build artifact committed or scripted | [Managed CLI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#managed-cli-distribution-approved) |
-| [ ] | **P3-03** | **6-T Option E** sub-branches + tokens | E-auto / E-review / E-human | CLI + git tests | [6-T E](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-t-option-e-sub-details-approved) |
-| [ ] | **P3-04** | **Orchestration tab** `scoring_config` **form** | Save → P1 develop + steer | Component test / manual | [8 form UX](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-orchestration-tab--scoring_config-form-ux-approved) |
-| [ ] | **P3-GATE** | **`npm run verify` green** + Phase 3 report | All P3 boxes | `npm run verify` |
+| [x] | **P3-01** | **`score`** CLI + library | Same output as app scorer | Golden tests | [6-T](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-6-t--planning-mixture-approved-in-principle) |
+| [x] | **P3-02** | **`battleplan/bin/battleplan-cli.mjs`** | Bundled in managed repo layout | Build artifact committed or scripted | [Managed CLI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#managed-cli-distribution-approved) |
+| [x] | **P3-03** | **6-T Option E** sub-branches + tokens | E-auto / E-review / E-human | CLI + git tests | [6-T E](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-t-option-e-sub-details-approved) |
+| [x] | **P3-04** | **Orchestration tab** `scoring_config` **form** | Save → P1 develop + steer | Component test / manual | [8 form UX](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-orchestration-tab--scoring_config-form-ux-approved) |
+| [x] | **P3-GATE** | **`npm run verify` green** + Phase 3 report | All P3 boxes | `npm run verify` |

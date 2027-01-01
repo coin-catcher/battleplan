@@ -664,6 +664,7 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'orchestration'" (click)="setProjectPageTab('orchestration')">Orchestration</button>
               </nav>
               <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
@@ -742,6 +743,20 @@
                 <h2 class="task-details-title">Skills library</h2>
                 <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
               </section>
+            }
+            @if (projectPageTab() === 'orchestration') {
+              <div class="project-settings-panel">
+                @if (projectScoringConfigLoaded()) {
+                  <app-scoring-config-form
+                    [config]="projectScoringConfig()"
+                    [busy]="store.busy()"
+                    (saveConfig)="saveProjectScoringConfig($event)"
+                    (resetDefaults)="resetProjectScoringConfigDefaults()"
+                  />
+                } @else {
+                  <p class="task-meta-hint">Loading scoring configuration…</p>
+                }
+              </div>
             }
             @if (projectPageTab() === 'graph') {
               <div class="task-graph-panel project-graph-panel">

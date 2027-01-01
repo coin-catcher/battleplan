@@ -506,6 +506,17 @@ export class BattleplanApi {
   ): Promise<void> {
     return this.engine.resolveDecisionConflict(projectId, conflictId, status);
   }
+
+  readProjectScoringConfig(projectId: string) {
+    return this.engine.readProjectScoringConfig(projectId);
+  }
+
+  saveProjectScoringConfig(
+    projectId: string,
+    config: import('../core/scoring-config').ScoringConfigDocument,
+  ): Promise<void> {
+    return this.engine.saveProjectScoringConfig(projectId, config);
+  }
 }
 
 export type AgentEditorSaveInput = {
