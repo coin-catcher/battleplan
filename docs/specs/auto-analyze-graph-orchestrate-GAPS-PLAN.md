@@ -2639,7 +2639,7 @@ Chris **~10:22 PM ET**. Replace plaintext **`project.secrets.json`** with Electr
 
 ## D2 / D22 — Queue caps & gap-audit limits (APPROVED) {#d2--d22--queue-caps--gap-audit-limits-approved}
 
-Chris **Dec 31, 2026, ~10:27–10:28 PM ET**. Replaces open **50 vs 500** ambiguity.
+**Status: APPROVED** — Chris **Dec 31, 2026, ~10:29 PM ET** (all three caps). Drafted ~10:27–10:28 PM ET; closes former **50 vs 500** open row.
 
 #### Code verification — `gap_audit_history` (Jan 2027 checkout)
 
@@ -2651,9 +2651,13 @@ Chris **Dec 31, 2026, ~10:27–10:28 PM ET**. Replaces open **50 vs 500** ambigu
 | **What actually holds operational state?** | **`project.graph_orchestration.gap_audit`**: `in_flight` (blocks dispatch via [`orchestrationGapAuditBlocksDispatch`](../../src/app/core/orchestration-gap-audit.ts)), `pending_structural` (structural hold → **4-A′** / **Approvals**), `amendment_log` (last **100** entries — **revert** UI uses this via `revertOrchestrationGapAuditAmendment`, exposed in store as `gap_audit.amendment_log`). |
 | **Retrospective-only?** | **Yes** today — `GapAuditHistoryEntry` is audit_id, counts, trigger_task_ids, timestamp; suitable for a **trimmed per-graph log**, not for correctness. |
 
-**Approved shape:** Replace flat **`project.gap_audit_history[]`** with **`gap_audit_history_by_graph: Record<graph_id, GapAuditHistoryEntry[]>`** (or equivalent), **50 entries per graph**, drop oldest on append. **Do not** move `amendment_log` / `pending_structural` into this array — they stay on **`graph_orchestration.gap_audit`** (operational). Optional future UI: “recent audits” per graph reads the capped log only.
+#### (1) `gap_audit_history` — 50 per task graph (**APPROVED ~10:29 PM ET**)
 
-#### `decision_conflicts_pending` (project-wide, **APPROVED**)
+Replace flat **`project.gap_audit_history[]`** with **`gap_audit_history_by_graph: Record<graph_id, GapAuditHistoryEntry[]>`** (or equivalent), **50 entries per graph**, prune oldest on append.
+
+**Verification (Jan 2027):** nothing reads this array for behavior — **no split required** beyond keeping **`graph_orchestration.gap_audit`** as the operational home for **`in_flight`**, **`pending_structural`**, and **`amendment_log`** (revert). The per-graph log remains **retrospective-only**. Optional UI: recent audits per graph.
+
+#### (2) `decision_conflicts_pending` — 50 per project (**APPROVED ~10:29 PM ET**)
 
 | Rule | Detail |
 |------|--------|
@@ -2664,7 +2668,7 @@ Chris **Dec 31, 2026, ~10:27–10:28 PM ET**. Replaces open **50 vs 500** ambigu
 
 Engine: extend dispatch gate (or project-level `dispatchBlockedReasons`) alongside gap-audit / rule-conflict withholds.
 
-#### Per-audit new-task cap (**APPROVED**)
+#### (3) Per-audit new-task cap — default 10 (**APPROVED ~10:29 PM ET**)
 
 | Rule | Detail |
 |------|--------|
