@@ -1878,12 +1878,24 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   align-items: center;
   justify-content: flex-end;
   padding: 6px 8px 0;
+  position: relative;
+  z-index: 2;
+}
+
+.orchestration-toolbar .needs-attention-badge,
+.orchestration-toolbar .orchestration-structural-approval,
+.orchestration-toolbar .orchestration-gap-audit-badge {
+  position: relative;
+  z-index: 3;
 }
 
 .orchestration-toolbar .orchestration-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
 }
 
 .update-notes {

@@ -46,7 +46,7 @@ test.describe('Needs attention / gap audit (24-B)', () => {
     await page.locator('.map-stage .map-node').first().waitFor({ timeout: 60_000 });
     const needsAttention = page.locator('button.needs-attention-badge');
     await needsAttention.waitFor({ state: 'visible', timeout: 30_000 });
-    await needsAttention.evaluate((el) => (el as HTMLButtonElement).click());
+    await needsAttention.click();
     const drawer = page.getByTestId('needs-attention-drawer');
     await expect(drawer).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('approval-row-structural')).toBeVisible();
