@@ -34,7 +34,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Echoes **`rule_type` + scope** per **9 F′**. |
-| **24** | **B + develop CI cadence (APPROVED)** — **24-B** Playwright; **`test-develop.yml`** on **`push` → `develop` only** (post-merge; **no** PR trigger) | **~10:00–10:02 PM ET** (Chris) | [D24-B CI gate](#d24-b-ci--develop-gate-approved). Supersedes **24-P-B** optional-Electron-as-PR-gate wording for **`develop`**. |
+| **24** | **B + `develop` CI + failure auto-dispatch (APPROVED)** — **`test-develop.yml`**; **`push` → `develop` only**; **AUTO-DISPATCH** fix agent on failure | **~10:00–10:05 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [failure handling](#d24-b-ci-failure--auto-dispatch-approved). |
 
 *Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **24** (**B** + CI cadence), **Local scope A**, and **Build** (3 phases). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
 
@@ -176,7 +176,7 @@ Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** a
 | **13** | **APPROVED** — **folded into 9-RC** (~6:19 PM ET); clashes only in this PR |
 | **Local scope** | **APPROVED Option A** (~6:25 PM ET) — **no** local model in gap-closure PR |
 | **20**, **13L**, **13G**, **13R**, **14–19**, **21**, judge telemetry, **ORI-1** | **Deferred** — [follow-up PR: local agents](#deferred--follow-up-pr-local-agents); prior approved/pending preserved there |
-| **24** | **APPROVED** — **24-B** + **`develop` CI cadence** (~10:00–10:02 PM ET Chris) |
+| **24** | **APPROVED** — **24-B** + **`develop` CI** + **failure auto-dispatch** (~10:00–10:05 PM ET Chris) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -1851,10 +1851,61 @@ Chris **Dec 31, 2026, ~10:00–10:02 PM ET**. Runs on **every** update to **`dev
 | **Runner** | `ubuntu-latest` |
 | **Container** | **`mcr.microsoft.com/playwright:v1.65.1-noble`** (pin **with** `@playwright/test` **1.65.x** in `package.json` — bump image tag and devDependency together) |
 | **Steps** | `actions/checkout` → `setup-node` → **`npm ci`** → **lint** + **[Electron heuristics](#electron-responsiveness-heuristics)** (grep/ESLint per Phase 3 scripts) + **unit** (Vitest / `test:local` subset as implemented) → **`npx playwright test`** headless → upload Playwright **HTML report** + **traces** as workflow artifacts |
-| **Secrets / network** | **None** required — all inputs mocked in **24-B**; no live Cursor/GitHub in CI |
+| **Secrets / network** | **Test job:** no secrets (mocked **24-B**). **Failure dispatch job:** GitHub Actions secret **`CURSOR_API_KEY`** (proposed name) — Cursor Cloud Agent API key; repo **Settings → Secrets and variables → Actions**; workflow reads secret only in `if: failure()` step/job |
 | **Electron perf** | **Sub-option (recommend):** optional **24-A**-style Electron checks in the **same** Playwright image under **`xvfb`** — either appended to this job or a **nightly** workflow — **not** blocking **`develop`** unless Chris later arms it |
 
 **Local / agent:** **`npm run verify`** (build + `test:local` + coverage) remains the Battleplan agent commit gate per **`AGENTS.md`**; **`develop`** additionally requires the GitHub workflow green after merge.
+
+#### D24-B CI failure — AUTO-DISPATCH (APPROVED) {#d24-b-ci-failure--auto-dispatch-approved}
+
+Chris **Dec 31, 2026, ~10:05 PM ET**. When **`test-develop.yml`** fails (lint, heuristics, unit, or Playwright), a **follow-up step or job** with **`if: failure()`** calls the **Cursor Cloud Agent API** to launch a **fix agent**.
+
+| Piece | Rule |
+|-------|------|
+| **Base ref** | Branch from **`develop`** at the **failing commit SHA** (`github.sha` on the failed run) |
+| **Prompt payload** | Failing step name(s), failed test names (Vitest/Playwright), **log excerpt** (size-capped), link to GitHub Actions run, links to uploaded **Playwright HTML report + traces** artifacts |
+| **Setup** | Document in repo (e.g. `docs/CI_DEVELOP.md` or README): create Cursor API key, add **`CURSOR_API_KEY`** to Actions secrets; workflow must not log the secret |
+| **Loop guard** | **Max 2** automatic fix dispatches per **failure lineage** — track via git commit trailer **`Battleplan-Fix-Attempt: <n>`** (and/or label) plus stable **`Battleplan-Failing-Sha: <sha>`** on fix commits; at **`n ≥ 2`**, workflow **does not** dispatch again |
+| **Battleplan UI** | **Needs attention** drawer row **“develop is red”** — status: **fix agent running** \| **attempts exhausted — needs you** \| (clears when **`develop` CI** green). Links to failing run, artifacts, and active fix agent session when known. Extends **23-B** badge/drawer (new queue or dedicated row kind — implementation detail) |
+| **In-flight policy** | See [open sub-questions](#d24-ci-fix--open-sub-questions) if a second **`develop`** push fails while a fix is already running |
+
+#### D24 CI fix — open sub-questions {#d24-ci-fix--open-sub-questions}
+
+Not approved — options, scenarios, and **recommendation** for Chris.
+
+##### (a) How does the fix agent’s branch land on `develop`?
+
+**Context:** **`AGENTS.md`** — Battleplan/coding agents **do not** open PRs; humans or Battleplan merge.
+
+| Option | Description | Scenario | Pros | Cons |
+|--------|-------------|----------|------|------|
+| **a1** | **Battleplan drawer — one-click merge** fix branch → **`develop`** after Chris reviews diff | Fix agent pushes `cursor/ci-fix-develop-*`; Chris sees **develop is red** row → **Merge fix** | Matches agent policy; human gate | Requires git + merge UX in Battleplan |
+| **a2** | **Auto-merge to `develop`** when fix branch’s **own** CI is green | Separate workflow on `push` to `cursor/ci-fix-*` runs same test suite | Fast recovery | Conflicts with **after-merge-only** gate on **`develop`** unless fix branches use a **different** workflow; no human eyes |
+| **a3** | **Explicit exception:** fix agent **opens PR** to `develop` (CI-fix only) | Agent uses `gh` / API despite default policy | Familiar GitHub review | Policy exception; agent must not use for feature work |
+
+**Recommendation:** **a1** — Battleplan **Merge fix to develop** in the **develop is red** drawer row (same attention surface as **4-A′**). Chris or Battleplan-owned git performs merge; fix agent only pushes branch + runs **`npm run verify`** locally per **`AGENTS.md`**.
+
+##### (b) Does the fix branch run `test-develop.yml` before merge?
+
+**Context:** Chris chose **`push` → `develop` only** — fix branches do **not** trigger **`test-develop.yml`** as written today.
+
+| Option | Description | Scenario | Pros | Cons |
+|--------|-------------|----------|------|------|
+| **b1** | **No** workflow on fix branch — agent + **`npm run verify`** only; **`test-develop`** runs only after merge to **`develop`** | Agent pushes fix; Chris merges; red may repeat if CI-only failure | Simple; one workflow file | Merge might land another red **`develop`** |
+| **b2** | **Second workflow** (e.g. `test-branch.yml`) — same steps on `push` to `cursor/ci-fix-*` | Fix branch gets Playwright gate pre-merge | Catches CI issues before **`develop`** | Extra workflow; not “PR to develop” but extra CI surface |
+| **b3** | Battleplan **Merge** action runs **containerized test** locally before push merge commit | Desktop/CI runner invoked from app | Single product path | Heavy; duplicates GitHub |
+
+**Recommendation:** **b2** — optional **`test-branch.yml`** mirroring **`test-develop`** steps on **`cursor/ci-fix-*`** only; drawer shows branch CI status. **`develop`** stays **`push`-only** per **~10:02 PM ET**.
+
+##### (c) Second merge to `develop` while CI is red
+
+| Option | Description | Scenario | Pros | Cons |
+|--------|-------------|----------|------|------|
+| **c1** | **Suppress** new auto-dispatch while fix agent **in flight** (same lineage) | New commit on **`develop`** still fails but no second agent until first finishes | Avoids agent pile-up | Latest failure might differ from what agent fixes |
+| **c2** | **Cancel / supersede** — new failure resets lineage, dispatch **attempt 1** for new SHA | Second merge breaks fix branch base | Always targets tip | Wastes in-flight agent work |
+| **c3** | **Queue** dispatches serially | FIFO fix agents | Nothing lost | Slow; rare in practice |
+
+**Recommendation:** **c1** — if **`Battleplan-Failing-Sha`** has open fix agent and attempt **&lt; 2**, skip dispatch; update drawer with new failing SHA + note “fix in progress”. If attempts **exhausted**, new failure starts **new** lineage (attempt **1**). If fix agent **idle** and **`develop`** still red on **new** SHA, allow dispatch within loop guard.
 
 #### Relationship to Decision 5
 
@@ -2266,7 +2317,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 |-------|--------|----------------------|
 | **1** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B**; **`score`** stub | **1–5**, **9**–**13**, **22**, **23** |
 | **2** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); pin CLI for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
-| **3** | **Harness + CI** — **24-B** Playwright specs (browser test mode, mocks, console gate) + **NFR-1** heuristics; wire **`.github/workflows/test-develop.yml`** (Playwright **v1.65.1-noble** container, **`push` → `develop`**) | **24**, NFR-1 |
+| **3** | **Harness + CI** — **24-B** specs; **`test-develop.yml`** (`push` → `develop`); **`if: failure()`** → Cursor API **AUTO-DISPATCH** + **`CURSOR_API_KEY`**; loop guard trailers; **develop is red** drawer; resolve [CI-fix open questions](#d24-ci-fix--open-sub-questions) | **24**, NFR-1, **23-B** |
 
 **Agent execution rules:**
 
@@ -2340,7 +2391,7 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 | Area | What’s open |
 |------|-------------|
-| **D24** | **Open (only):** optional **xvfb** Electron perf in same Playwright job vs separate **nightly** — **`develop` = `push` only**, no PR runs (**~10:02 PM ET**) |
+| **D24** | **xvfb** Electron: same job vs **nightly**? **CI-fix:** merge path **(a)**, pre-merge workflow **(b)**, concurrent red **(c)** — [sub-questions](#d24-ci-fix--open-sub-questions) |
 | **NFR-1** | Which **H1–H16** ship in Phase 3 scripts vs doc-only; **`InteractionTracer`** / `?perfOverlay=1` in scope? |
 | **6-T Option E** | Sub-details **not binding:** review sub-branch naming, **`BATTLEPLAN_*` tag spellings**, merge vs cherry-pick on approve, metadata/trailers vs sidecar JSON, **M1** stale review / **U1** merge conflict / **A1** abandoned-branch TTL, max pending reviews per kind |
 | **6 git mechanics** | **B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`** — **recommended**, not Chris-approved |
@@ -2385,4 +2436,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process** (Phases **1–3**), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** (~10:00 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
+*Plan author: implementation agent. **Gap-closure PR (binding):** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process** (Phases **1–3**), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **failure auto-dispatch** (~10:05 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
