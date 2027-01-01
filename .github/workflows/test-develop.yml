@@ -1,0 +1,74 @@
+name: Test develop
+
+on:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install system tools (heuristics + xvfb)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ripgrep xvfb git
+
+      - name: Electron heuristics and secret lint
+        run: |
+          bash scripts/check-electron-heuristics.sh
+          bash scripts/check-renderer-perf-heuristics.sh
+          bash scripts/check-battleplan-secrets.sh
+
+      - name: Build Electron app
+        run: npm run build:electron
+
+      - name: Third-party notices
+        run: node scripts/generate-third-party-notices.mjs
+
+      - name: Unit tests
+        run: npm run test:local
+
+      - name: Playwright (browser + xvfb Electron)
+        run: xvfb-run --auto-servernum -- npm run test:playwright
+        env:
+          CI: true
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+
+  ci-fix-dispatch:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Optional Cursor Cloud auto-fix
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+        run: |
+          if [ -z "${CURSOR_API_KEY:-}" ]; then
+            echo "CURSOR_API_KEY not set — skipping CI auto-fix dispatch"
+            exit 0
+          fi
+          echo "CI failed; auto-fix dispatch is configured but not yet wired to Cursor API in this workflow."
+          echo "See docs/CI_DEVELOP.md for secret setup and future dispatch job."

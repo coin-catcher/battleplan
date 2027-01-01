@@ -10,6 +10,7 @@ import type {
   TaskResearchOutput,
 } from '../core/models';
 import type { ProjectWorkspaceUiState } from '../core/project-ui-state';
+import type { DecisionLedgerDocument } from '../core/decision-ledger-document';
 import type { TaskGraphsDocument } from '../core/task-graphs-document';
 
 export interface BattleplanRepository {
@@ -57,6 +58,9 @@ export interface BattleplanRepository {
   readTaskGraphsDocument(projectId: string): Promise<TaskGraphsDocument | null>;
   writeTaskGraphsDocument(projectId: string, document: TaskGraphsDocument): Promise<void>;
   taskGraphsFileExists(projectId: string): Promise<boolean>;
+
+  readDecisionLedgerDocument(projectId: string): Promise<DecisionLedgerDocument | null>;
+  writeDecisionLedgerDocument(projectId: string, document: DecisionLedgerDocument): Promise<void>;
   stageUpstreamInputsForTask(
     projectId: string,
     taskId: string,

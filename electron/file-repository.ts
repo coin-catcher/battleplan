@@ -26,12 +26,29 @@ import {
   TASK_GRAPHS_LOCAL_FILE,
   type TaskGraphsDocument,
 } from '../src/app/core/task-graphs-document';
+import {
+  battleplanDecisionLedgerGitRelativePath,
+  buildDecisionLedgerDocument,
+  DECISION_LEDGER_LOCAL_FILE,
+  parseDecisionLedgerDocument,
+  type DecisionLedgerDocument,
+} from '../src/app/core/decision-ledger-document';
 import { assertBattleplanGitMirrorPath } from '../src/app/core/git-mirror-path';
+import { battleplanProjectJsonPath } from '../src/app/core/battleplan-storage';
 import { userDataRootFromProjectsDataRoot } from '../src/app/core/local-workspace-layout';
+import {
+  applyProjectSecrets,
+  extractProjectSecrets,
+  PROJECT_SECRETS_FILE,
+  publicProjectDocumentForGit,
+  stripSecretsFromProjectDocument,
+  type ProjectSecretsDocument,
+} from '../src/app/core/project-document-split';
 import { migrateLocalWorkspaceLayout } from './local-workspace-migrate';
 import { stageUpstreamInputsForTask, type UpstreamInputSpec } from './task-workspace-staging';
 
 const PROJECT_FILE = 'project_config.json';
+const GLOBAL_TASK_INDEX = 'global-task-index.json';
 const TASK_FILE = 'task_config.json';
 const APP_CONFIG_FILE = 'app_config.json';
 
@@ -118,6 +135,17 @@ export class FileRepository implements BattleplanRepository {
     return Boolean(stored);
   }
 
+  async readDecisionLedgerDocument(projectId: string): Promise<DecisionLedgerDocument | null> {
+    return readJsonFile<DecisionLedgerDocument>(this.decisionLedgerConfigPath(projectId));
+  }
+
+  async writeDecisionLedgerDocument(projectId: string, document: DecisionLedgerDocument): Promise<void> {
+    await fs.mkdir(this.projectDir(projectId), { recursive: true });
+    await writeFileAtomic(this.decisionLedgerConfigPath(projectId), JSON.stringify(document, null, 2));
+    const gitPath = battleplanDecisionLedgerGitRelativePath(projectId);
+    await this.writeGitMirrorFile(projectId, gitPath, JSON.stringify(document, null, 2));
+  }
+
   async listProjects(): Promise<Project[]> {
     const entries = await this.safeReadDir(this.rootDir);
     const projects: Project[] = [];
@@ -194,6 +222,7 @@ export class FileRepository implements BattleplanRepository {
     const located = await this.locateTask(taskId);
     if (!located) return;
     await fs.rm(this.taskDir(located.projectId, taskId), { recursive: true, force: true });
+    await this.removeTaskIndexEntry(taskId);
   }
 
   async getCodeOutput(taskId: string): Promise<TaskCodeOutput | null> {
@@ -466,17 +495,50 @@ export class FileRepository implements BattleplanRepository {
     return path.join(this.projectDir(projectId), TASK_GRAPHS_LOCAL_FILE);
   }
 
+  private decisionLedgerConfigPath(projectId: string): string {
+    return path.join(this.projectDir(projectId), DECISION_LEDGER_LOCAL_FILE);
+  }
+
   private taskConfigPath(projectId: string, taskId: string): string {
     return path.join(this.taskDir(projectId, taskId), TASK_FILE);
   }
 
   private async readProjectDocument(projectId: string): Promise<ProjectDocument | null> {
-    return readJsonFile<ProjectDocument>(this.projectConfigPath(projectId));
+    const base = await readJsonFile<ProjectDocument>(this.projectConfigPath(projectId));
+    if (!base) return null;
+    const secretsPath = path.join(this.projectDir(projectId), PROJECT_SECRETS_FILE);
+    let secrets = await readJsonFile<ProjectSecretsDocument>(secretsPath);
+    if (!secrets) {
+      const extracted = extractProjectSecrets(base);
+      const hasSecrets = Boolean(extracted.github_pat || extracted.cursor_chat_link || extracted.agents?.length);
+      if (hasSecrets) {
+        await writeFileAtomic(secretsPath, JSON.stringify(extracted, null, 2));
+        const stripped = stripSecretsFromProjectDocument(base);
+        await writeFileAtomic(this.projectConfigPath(projectId), JSON.stringify(stripped, null, 2));
+        await this.writeGitMirrorFile(
+          projectId,
+          battleplanProjectJsonPath(projectId),
+          JSON.stringify(publicProjectDocumentForGit(base), null, 2),
+        );
+        return applyProjectSecrets(stripped, extracted) as ProjectDocument;
+      }
+      return base;
+    }
+    return applyProjectSecrets(stripSecretsFromProjectDocument(base), secrets) as ProjectDocument;
   }
 
   private async writeProjectDocument(projectId: string, doc: ProjectDocument): Promise<void> {
     await fs.mkdir(this.projectDir(projectId), { recursive: true });
-    await writeFileAtomic(this.projectConfigPath(projectId), JSON.stringify(doc, null, 2));
+    const secrets = extractProjectSecrets(doc);
+    const stripped = stripSecretsFromProjectDocument(doc);
+    await writeFileAtomic(path.join(this.projectDir(projectId), PROJECT_SECRETS_FILE), JSON.stringify(secrets, null, 2));
+    await writeFileAtomic(this.projectConfigPath(projectId), JSON.stringify(stripped, null, 2));
+    await writeFileAtomic(path.join(this.projectDir(projectId), 'project.json'), JSON.stringify(stripped, null, 2));
+    await this.writeGitMirrorFile(
+      projectId,
+      battleplanProjectJsonPath(projectId),
+      JSON.stringify(publicProjectDocumentForGit(doc), null, 2),
+    );
   }
 
   private async readTaskDocument(projectId: string, taskId: string): Promise<TaskDocument | null> {
@@ -488,6 +550,7 @@ export class FileRepository implements BattleplanRepository {
   private async writeTaskDocument(projectId: string, taskId: string, doc: TaskDocument): Promise<void> {
     await fs.mkdir(this.taskDir(projectId, taskId), { recursive: true });
     await writeFileAtomic(this.taskConfigPath(projectId, taskId), JSON.stringify(doc, null, 2));
+    await this.setTaskIndexEntry(taskId, projectId);
   }
 
   private legacyTaskConfigPath(projectId: string, taskId: string): string {
@@ -508,15 +571,48 @@ export class FileRepository implements BattleplanRepository {
 
   private async locateTask(taskId: string): Promise<{ projectId: string; doc: TaskDocument } | null> {
     await this.ensureLocalWorkspaceLayout();
+    const index = await this.readTaskIndex();
+    const indexedProject = index[taskId];
+    if (indexedProject) {
+      const doc = await this.readTaskDocument(indexedProject, taskId);
+      if (doc?.task) return { projectId: indexedProject, doc };
+    }
     const projects = await this.safeReadDir(this.rootDir);
     for (const projectEntry of projects) {
       if (!projectEntry.isDirectory()) continue;
       const projectId = projectEntry.name;
       if (!(await readJsonFile<ProjectDocument>(this.projectConfigPath(projectId)))) continue;
       const doc = await this.readTaskDocument(projectId, taskId);
-      if (doc?.task) return { projectId, doc };
+      if (doc?.task) {
+        await this.setTaskIndexEntry(taskId, projectId);
+        return { projectId, doc };
+      }
     }
     return null;
+  }
+
+  private taskIndexPath(): string {
+    return path.join(this.userDataRoot, GLOBAL_TASK_INDEX);
+  }
+
+  private async readTaskIndex(): Promise<Record<string, string>> {
+    const stored = await readJsonFile<Record<string, string>>(this.taskIndexPath());
+    return stored ?? {};
+  }
+
+  private async setTaskIndexEntry(taskId: string, projectId: string): Promise<void> {
+    const index = await this.readTaskIndex();
+    if (index[taskId] === projectId) return;
+    index[taskId] = projectId;
+    await fs.mkdir(this.userDataRoot, { recursive: true });
+    await writeFileAtomic(this.taskIndexPath(), JSON.stringify(index, null, 2));
+  }
+
+  private async removeTaskIndexEntry(taskId: string): Promise<void> {
+    const index = await this.readTaskIndex();
+    if (!index[taskId]) return;
+    delete index[taskId];
+    await writeFileAtomic(this.taskIndexPath(), JSON.stringify(index, null, 2));
   }
 
   private async safeReadDir(dir: string): Promise<import('node:fs').Dirent[]> {

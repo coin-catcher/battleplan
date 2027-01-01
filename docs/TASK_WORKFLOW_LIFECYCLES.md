@@ -47,6 +47,14 @@ The agent reads/writes the git-syncable **task graphs** file (edges, coordinates
 
 No manual code or `buildScopedTaskGraphGapAuditMarkdown(...)` in the terminal — the buttons call that logic for you.
 
+### Orchestration auto gap audit
+
+While **`graph_orchestration.status`** is `running` or `paused`, Battleplan can run the same scoped GAP audit automatically after task completions (default cadence: every completion). The audit runs on the resolved **brainstorm / discovery host** task, emits fenced **`auto-amendments`** and **`structural-proposal`** JSON blocks, auto-applies Low/Medium **brief** patches (blast-radius rubric), and queues **structural** ops for human approval before dispatch resumes. See `docs/specs/auto-analyze-graph-orchestrate.md` and toolbar badges when an audit is in flight or structural approval is pending.
+
+### Decision ledger
+
+Human and agent decisions answered during grilling are stored in git-synced **`decision_ledger.json`** (alongside `task_graphs.json`). On each downstream **Execute**, Battleplan injects a **Decisions already made — do not re-ask** block into the Cursor prompt. View entries on the task **Analyze** tab; sync with **Sync & push task graphs** (ledger mirror is included).
+
 ### Retroactive graph gap audit (existing projects)
 
 If the task graph was built **before** the frontier probe, paste **`BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`** from `src/app/core/brainstorm-frontier-probe.ts` into the **first / root task** initial prompt (or send it as the first chat message on that task). The prompt is **Markdown only** (headings, lists, bold, indented code examples)—no HTML tags or rich-text markup required. Battleplan stores and forwards it as plain text. The agent inventories the graph, runs the probe project-wide, emits a GAP register, and outputs `TASK_BRIEF_PATCH` blocks with full replacement brief text for each task that needs fixing.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentBranchPolicyLines,
   branchNamesFromRun,
+  extendedSourceBranchSyncPolicyLines,
   globalAgentSessionPolicyLines,
   mergeConflictRecoveryPrompt,
   pickTaskAgentBranch,
@@ -115,8 +116,17 @@ describe('wrapAgentRunPrompt', () => {
   it('prepends git policy and global image policy', () => {
     const wrapped = wrapAgentRunPrompt('Do the task.', { baseBranch: 'develop', agentBranch: 'cursor/x' });
     expect(wrapped).toContain('Git workflow (required)');
+    expect(wrapped).toContain('Extended source-branch sync (required)');
     expect(wrapped).toContain('Artifacts and images (required)');
     expect(wrapped.endsWith('Do the task.')).toBe(true);
+  });
+});
+
+describe('extendedSourceBranchSyncPolicyLines', () => {
+  it('mentions score/rules/applicable CLI sync', () => {
+    const lines = extendedSourceBranchSyncPolicyLines().join('\n');
+    expect(lines).toContain('battleplan-cli.mjs');
+    expect(lines).toContain('BATTLEPLAN_BRANCH_REFRESH_REQUIRED');
   });
 });
 

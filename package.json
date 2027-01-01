@@ -1,6 +1,7 @@
 {
   "name": "battleplan",
-  "version": "1.0.106",
+  "version": "1.0.107",
+  "license": "MIT-0",
   "description": "Strategy, tactics, design, and agent orchestration management dashboard for Cursor Cloud Agents.",
   "author": {
     "name": "coin-catcher",
@@ -20,7 +21,12 @@
     "test": "npm run test:local",
     "test:local": "vitest run --reporter=verbose",
     "test:coverage": "vitest run --coverage --reporter=verbose",
-    "verify": "npm run build:electron && npm run test:local && npm run test:coverage",
+    "check:electron-heuristics": "bash scripts/check-electron-heuristics.sh",
+    "check:renderer-perf-heuristics": "bash scripts/check-renderer-perf-heuristics.sh",
+    "check:battleplan-secrets": "bash scripts/check-battleplan-secrets.sh",
+    "generate:third-party-notices": "node scripts/generate-third-party-notices.mjs",
+    "verify": "npm run build:electron && npm run generate:third-party-notices && npm run check:electron-heuristics && npm run check:renderer-perf-heuristics && npm run check:battleplan-secrets && npm run test:local && npm run test:coverage",
+    "test:perf-ui": "npm run build:electron && xvfb-run --auto-servernum -- npm run test:playwright",
     "test:mindmap-e2e": "vitest run e2e/mindmap-drag.test.ts --reporter=verbose",
     "test:angular-e2e": "vitest run --config vitest.angular-e2e.config.ts --reporter=verbose",
     "test:playwright": "playwright test",
@@ -84,7 +90,14 @@
       "dist-electron/electron/**/*",
       "dist-electron/src/**/*",
       "dist/frontend/browser/**/*",
-      "package.json"
+      "package.json",
+      "THIRD_PARTY_NOTICES"
+    ],
+    "extraFiles": [
+      {
+        "from": "THIRD_PARTY_NOTICES",
+        "to": "THIRD_PARTY_NOTICES"
+      }
     ],
     "publish": [
       {

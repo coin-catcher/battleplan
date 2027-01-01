@@ -471,6 +471,52 @@ export class BattleplanApi {
   agentHasQueuedCursorRuns(agentId: string): boolean {
     return this.engine.agentHasQueuedCursorRuns(agentId);
   }
+
+  listDecisionLedgerEntries(projectId: string) {
+    return this.engine.listDecisionLedgerEntries(projectId);
+  }
+
+  recordDecisionEntries(
+    projectId: string,
+    entries: import('../core/decision-ledger').DecisionLedgerEntry[],
+  ): Promise<void> {
+    return this.engine.recordDecisionEntries(projectId, entries);
+  }
+
+  approveOrchestrationStructuralProposal(projectId: string, selectedOpIndexes?: number[]): Promise<void> {
+    return this.engine.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
+  }
+
+  rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
+    return this.engine.rejectOrchestrationStructuralProposal(projectId);
+  }
+
+  revertOrchestrationGapAuditAmendment(projectId: string, auditId: string): Promise<void> {
+    return this.engine.revertOrchestrationGapAuditAmendment(projectId, auditId);
+  }
+
+  completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
+    return this.engine.completeOrchestrationGapAuditReply(projectId, replyText);
+  }
+
+  resolveDecisionConflict(
+    projectId: string,
+    conflictId: string,
+    status: 'resolved' | 'dismissed',
+  ): Promise<void> {
+    return this.engine.resolveDecisionConflict(projectId, conflictId, status);
+  }
+
+  readProjectScoringConfig(projectId: string) {
+    return this.engine.readProjectScoringConfig(projectId);
+  }
+
+  saveProjectScoringConfig(
+    projectId: string,
+    config: import('../core/scoring-config').ScoringConfigDocument,
+  ): Promise<void> {
+    return this.engine.saveProjectScoringConfig(projectId, config);
+  }
 }
 
 export type AgentEditorSaveInput = {

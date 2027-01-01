@@ -107,6 +107,27 @@
 
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
         <div class="orchestration-toolbar" aria-live="polite">
+          @if (store.needsAttentionCount() > 0) {
+            <button
+              type="button"
+              class="ghost needs-attention-badge"
+              data-testid="needs-attention-badge"
+              (click)="store.openNeedsAttentionDrawer('approvals')"
+            >Needs attention ({{ store.needsAttentionCount() }})</button>
+          }
+          @if (store.orchestrationGapAuditInFlight()) {
+            <span class="orchestration-gap-audit-badge" role="status" data-testid="gap-audit-in-flight">Gap audit running…</span>
+          }
+          @if (store.orchestrationPendingStructural(); as pending) {
+            @if (pending.status === 'pending') {
+              <button
+                type="button"
+                class="ghost orchestration-structural-approval"
+                [disabled]="store.busy()"
+                (click)="openOrchestrationStructuralModal()"
+              >Graph changes need approval ({{ pending.proposal.ops.length }})</button>
+            }
+          }
           @if (store.graphOrchestrationActive()) {
             <div class="orchestration-controls">
               <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
@@ -643,6 +664,7 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'orchestration'" (click)="setProjectPageTab('orchestration')">Orchestration</button>
               </nav>
               <div class="task-page-actions">
                 <button type="button" class="danger" [disabled]="store.busy()" (click)="deleteProject()">Delete</button>
@@ -721,6 +743,20 @@
                 <h2 class="task-details-title">Skills library</h2>
                 <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
               </section>
+            }
+            @if (projectPageTab() === 'orchestration') {
+              <div class="project-settings-panel">
+                @if (projectScoringConfigLoaded()) {
+                  <app-scoring-config-form
+                    [config]="projectScoringConfig()"
+                    [busy]="store.busy()"
+                    (saveConfig)="saveProjectScoringConfig($event)"
+                    (resetDefaults)="resetProjectScoringConfigDefaults()"
+                  />
+                } @else {
+                  <p class="task-meta-hint">Loading scoring configuration…</p>
+                }
+              </div>
             }
             @if (projectPageTab() === 'graph') {
               <div class="task-graph-panel project-graph-panel">
@@ -1037,6 +1073,22 @@
                   <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
                   <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
                 </div>
+              </section>
+              <section class="decision-ledger-panel task-analyze-panel" aria-labelledby="decision-ledger-heading">
+                <h3 id="decision-ledger-heading" class="eyebrow">Project decisions (ledger)</h3>
+                @if (store.decisionLedgerEntries().length === 0) {
+                  <p class="eyebrow">No decisions recorded yet. Grilling answers are saved to the ledger when you Send.</p>
+                } @else {
+                  <ul class="decision-ledger-list">
+                    @for (entry of store.decisionLedgerEntries(); track entry.decision_id) {
+                      <li>
+                        <strong>{{ entry.decision_id }}</strong>
+                        — {{ entry.chosen_option }}
+                        <span class="muted">({{ entry.status }}, {{ entry.source_task_id }})</span>
+                      </li>
+                    }
+                  </ul>
+                }
               </section>
             }
             @if (taskPageTab() === 'chat') {
@@ -2442,6 +2494,32 @@
   </div>
 }
 
+@if (orchestrationStructuralModalOpen()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeOrchestrationStructuralModal()">
+    <section
+      class="modal orchestration-blockers-modal"
+      role="dialog"
+      aria-labelledby="orchestration-structural-title"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="orchestration-structural-title">Orchestration graph changes — approval required</h2>
+      @if (store.orchestrationPendingStructural(); as pending) {
+        <p class="eyebrow">{{ pending.proposal.ops.length }} proposed op(s) from gap audit {{ pending.audit_id }}</p>
+        <ul class="orchestration-structural-op-list">
+          @for (op of pending.proposal.ops; track $index) {
+            <li><code>{{ op.op }}</code> @if (op.op === 'add_edge') { {{ op.from }} → {{ op.to }} } @else if (op.op === 'patch_node') { {{ op.task_id }} }</li>
+          }
+        </ul>
+      }
+      <div class="modal-actions">
+        <span class="grow"></span>
+        <button type="button" class="ghost" [disabled]="store.busy()" (click)="rejectOrchestrationStructural()">Reject all</button>
+        <button type="button" class="primary" [disabled]="store.busy()" (click)="approveOrchestrationStructural()">Approve selected</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (graphOrchestrationTraceModalOpen()) {
   <div class="modal-backdrop" role="presentation" (click)="closeGraphOrchestrationTraceModal()">
     <section
@@ -2498,3 +2576,10 @@
     </section>
   </div>
 }
+
+<app-needs-attention-drawer
+  [open]="store.needsAttentionDrawerOpen()"
+  [activeTab]="store.needsAttentionActiveTab()"
+  (tabChange)="store.needsAttentionActiveTab.set($event)"
+  (closeDrawer)="store.closeNeedsAttentionDrawer()"
+/>

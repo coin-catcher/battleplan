@@ -30,6 +30,7 @@ type ProjectStoreRecord = Project & {
   agent_usage_ledger?: Record<string, AgentUsageLedger>;
   ui?: ProjectWorkspaceUiState;
   task_graphs_document?: TaskGraphsDocument;
+  decision_ledger_document?: import('../core/decision-ledger-document').DecisionLedgerDocument;
 };
 
 function stripProjectRecord(record: ProjectStoreRecord): Project {
@@ -219,6 +220,22 @@ export class IdbRepository implements BattleplanRepository {
     if (!existing) throw new Error(`Project ${projectId} was not found.`);
     await this.put('projects', { ...existing, task_graphs_document: document });
     const gitPath = `battleplan/projects/${projectId}/task_graphs.json`;
+    this.gitMirror.set(gitPath, JSON.stringify(document, null, 2));
+  }
+
+  async readDecisionLedgerDocument(projectId: string): Promise<import('../core/decision-ledger-document').DecisionLedgerDocument | null> {
+    const record = await this.get<ProjectStoreRecord>('projects', projectId);
+    return record?.decision_ledger_document ?? null;
+  }
+
+  async writeDecisionLedgerDocument(
+    projectId: string,
+    document: import('../core/decision-ledger-document').DecisionLedgerDocument,
+  ): Promise<void> {
+    const existing = await this.get<ProjectStoreRecord>('projects', projectId);
+    if (!existing) throw new Error(`Project ${projectId} was not found.`);
+    await this.put('projects', { ...existing, decision_ledger_document: document });
+    const gitPath = `battleplan/projects/${projectId}/decision_ledger.json`;
     this.gitMirror.set(gitPath, JSON.stringify(document, null, 2));
   }
 

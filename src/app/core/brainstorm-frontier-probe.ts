@@ -130,6 +130,30 @@ When proposing changes, emit:
 
 Reference \`graph_id\` on every new or patched node.`;
 
+const ORCHESTRATION_MACHINE_OUTPUTS = `### Required machine outputs (orchestration mode)
+
+Emit exactly two fenced JSON blocks:
+
+1. \`auto-amendments\` — graph-delta proposal with ONLY \`patch_node\` ops where each patch sets \`brief\` (and optionally \`prompt\` only if identical to prior execute intent). No \`title\`, \`node_kind\`, or \`loop_mode\` changes.
+
+2. \`structural-proposal\` — graph-delta proposal with any \`add_node\`, \`add_edge\`, \`graduate_fog\`, \`resolve_decision\`, title/kind changes, or \`task_graphs.json\` wholesale edits. If none, use \`{ "proposal_id": "...", "source": "runtime_proposal", "created_at": "...", "ops": [] }\`.`;
+
+export function buildOrchestrationScopedGapAuditMarkdown(options: {
+  gitTaskGraphsPath: string;
+  sourceBranch: string;
+  searchGraphIds: string[];
+  amendGraphIds: string[];
+  orchestrationAppendix: string;
+}): string {
+  const base = buildScopedTaskGraphGapAuditMarkdown({
+    gitTaskGraphsPath: options.gitTaskGraphsPath,
+    sourceBranch: options.sourceBranch,
+    searchGraphIds: options.searchGraphIds,
+    amendGraphIds: options.amendGraphIds,
+  });
+  return [base, ORCHESTRATION_MACHINE_OUTPUTS, options.orchestrationAppendix].filter(Boolean).join('\n\n');
+}
+
 export function buildScopedTaskGraphGapAuditMarkdown(options: {
   gitTaskGraphsPath: string;
   sourceBranch: string;

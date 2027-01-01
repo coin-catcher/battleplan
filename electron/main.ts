@@ -41,6 +41,7 @@ import type {
 } from '../src/app/core/models';
 import { isHttpOrHttpsUrl } from '../src/app/core/external-url';
 import { attachExternalLinkHandlers } from './external-links';
+import { scheduleDeferredStartupWork } from './startup-schedule';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
@@ -174,6 +175,14 @@ function registerRepositoryHandlers(): void {
       return { ok: true };
     },
     'repo:taskGraphsFileExists': (projectId) => repo().taskGraphsFileExists(projectId as string),
+    'repo:readDecisionLedgerDocument': (projectId) => repo().readDecisionLedgerDocument(projectId as string),
+    'repo:writeDecisionLedgerDocument': async (projectId, document) => {
+      await repo().writeDecisionLedgerDocument(
+        projectId as string,
+        document as import('../src/app/core/decision-ledger-document').DecisionLedgerDocument,
+      );
+      return { ok: true };
+    },
     'repo:listProjectMessages': (projectId) => repo().listProjectMessages(projectId as string),
     'repo:listTaskMessages': (taskId) => repo().listTaskMessages(taskId as string),
     'repo:saveMessage': (message) => repo().saveMessage(message as ChatMessage),
@@ -473,7 +482,7 @@ app.whenReady().then(async () => {
   await repo().ensureLocalWorkspaceLayout();
   buildApplicationMenu(() => mainWindow);
   await createWindow();
-  void checkForUpdatesOnStartup();
+  scheduleDeferredStartupWork(() => checkForUpdatesOnStartup());
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();

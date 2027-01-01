@@ -11,6 +11,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4200',
     trace: 'on-first-retry',
+    navigationTimeout: 60_000,
+    actionTimeout: 30_000,
     ...devices['Desktop Chrome'],
   },
   webServer: {
