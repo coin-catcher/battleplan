@@ -37,7 +37,8 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **22** | **A (APPROVED)** — tiered blast-radius + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** (**~10:22–10:25 PM ET**) | **~4:49 PM ET** (Chris) | **22-D** deferred. |
 | **D3** | **Hard cutover (APPROVED)** — all gap-closure agent→Battleplan handoffs = **plain-line tokens**; **delete** fence parsers (not read-only) | **~10:25 PM ET** (Chris) | [D3](#d3--hard-cutover-plain-line-agent-handoffs-approved). |
 | **D2 / D22 caps (APPROVED)** | **(1)** `gap_audit_history_by_graph` **50** / graph (retrospective only; ops stay on `gap_audit`); **(2)** `decision_conflicts_pending` **50** / project + dispatch pause; **(3)** `gap_audit_max_new_tasks_per_audit` default **10** → **Approvals** / E-review | **~10:29 PM ET** (Chris) | [Caps](#d2--d22--queue-caps--gap-audit-limits-approved). |
-| **24** | **B + `develop` CI + CI auto-fix loop (APPROVED)** — **`test-develop.yml`** + **`test-branch.yml`**; dispatch → **`test-branch`** gate → **workflow auto-merge** or drawer fallback | **~10:00–10:07 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [failure loop](#d24-b-ci-failure--auto-dispatch-approved) · [fix merge policy](#d24-ci-fix--approved-policy). |
+| **Repo license** | **MIT-0 (APPROVED)** — root **`LICENSE`**, **`package.json`** `"license": "MIT-0"`, packaged app **third-party notices** — **Phase 1** | **~10:32 PM ET** (Chris) | [MIT-0](#repo-license-mit-0-approved). |
+| **24** | **B + CI + auto-fix + xvfb Electron perf (APPROVED)** — **`test-develop.yml`** / **`test-branch.yml`**; **Electron perf under `xvfb` in same job** (~10:30 PM ET) | **~10:00–10:30 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [xvfb](#d24-xvfb-electron-perf-in-ci-approved). |
 | **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
 *Gap-closure PR binding:* decisions **1**, **2**, **3** + **D3** + **D2/D22 caps**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22-A** + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** / **`BATTLEPLAN_RULE_CONFLICT`** (not **22-D**), **23**, **24**, **NFR-1** (**A** + **S1**), **Local scope A**, **Build** (**S1**). **20** / **13L** / **22-D** / **D9 tuning** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents).*
@@ -210,7 +211,7 @@ Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work *
 | **13** | **APPROVED** — **folded into 9-RC** (~6:19 PM ET); clashes only in this PR |
 | **Local scope** | **APPROVED Option A** (~6:25 PM ET) — **no** local model in gap-closure PR |
 | **20**, **13L**, **13G**, **13R**, **14–19**, **21**, judge telemetry, **ORI-1** | **Deferred** — [follow-up PR: local agents](#deferred--follow-up-pr-local-agents); prior approved/pending preserved there |
-| **24** | **APPROVED** — **24-B** + **`develop` CI** + **CI auto-fix** (dispatch, **a2** auto-merge, **b2** `test-branch`, **c1** in-flight) (~10:07 PM ET Chris) |
+| **24** | **APPROVED** — **24-B** + CI + auto-fix + **xvfb Electron in same job** (~10:07–10:30 PM ET Chris) |
 | **NFR-1** | **APPROVED Option A + S1** (~10:09–10:10 PM ET) — **H1–H16** + **Phase 1** perf/CI before gap closure |
 | **8** | **APPROVED A′′′ + [extended sync](#8-extended-sync-rule-approved)** (~5:53 PM ET; **~10:14 PM ET** sync) — **rejects** scoring-config **drift** drawer |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
@@ -1034,7 +1035,7 @@ Battleplan **pre-distills** evidence programmatically; the model **never** opens
 | User self-download | Pointing the **user** to HF/`hf download` so **they** fetch weights (Battleplan does not **Ship** the Licensed Material) is a different fact pattern than bundling; still requires **their** NC-compliant use and **attribution** if they Share further — *not legal advice*. |
 | Attribution | Must retain creator notice, copyright, reference to CC BY-NC 4.0, and link to Licensed Material when Sharing ([§3(a)](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en)). Plan: **About → third-party models** credits if OpenJev path is enabled. |
 | “Open source” status | **CC BY-NC is not an OSI-approved open-source license** (NC conflicts with **OSD #6** — [OSI common rejections](https://opensource.org/licenses/common-reasons-for-rejection-of-licenses), **Feb 29, 2024**; [OSD](https://opensource.org/osd)). NC weights **cannot** be combined into a single **OSI**-style grant for the whole app without a **license boundary** (separate downloaded artefact). |
-| **Battleplan repo today** | Public GitHub **`coin-catcher/battleplan`** has **no `LICENSE` file** in this checkout — **license posture of the app itself is undefined** in-repo. Electron **`appId`**: `com.coincatcher.battleplan` (`package.json`) — **CoinCatcher**-branded desktop. |
+| **Battleplan repo** | **MIT-0** approved **~10:32 PM ET** ([repo license](#repo-license-mit-0-approved)) — **`LICENSE`** + **`package.json`** in **Phase 1**; Electron **`appId`**: `com.coincatcher.battleplan` — **CoinCatcher**-branded desktop. |
 | Chris “not sold” / NC | **Free and not sold ≠ automatically NonCommercial.** NC looks at whether use is **primarily directed toward commercial advantage** ([CC §1(i)](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en)). A **for-profit company** using Battleplan for **internal product development** *could* be argued commercial by some licensors — **others disagree**; **gray area** — *not legal advice*. **Safest engineering posture:** treat OpenJev as **optional user-supplied** weights + **attribution**, **do not** ship GGUF in the installer unless **LoopAI commercial license** (**Decision 19**). |
 
 ##### (b) Size, hardware, latency, quantization vs calibration
@@ -1865,7 +1866,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **24-A** | **Playwright `_electron.launch`** or **xvfb** Electron in CI container | Exercises true `IpcRepository` + on-disk `FileRepository`; closest to desktop | Heavier; **not** required on every **`develop`** push — **sub-option:** same Playwright container + **xvfb**, same job or separate **nightly** workflow ([CI gate](#d24-b-ci--develop-gate-approved)) |
+| **24-A** | **Playwright `_electron.launch`** under **`xvfb`** in CI | Real `IpcRepository` + on-disk `FileRepository` | **APPROVED** in **same job** as **24-B** (~10:30 PM ET) — [xvfb](#d24-xvfb-electron-perf-in-ci-approved) |
 | **24-B (APPROVED)** | **Playwright against Angular in Chromium** (**browser test mode**, `?battleplanTest=1`) — **mock** all externals; **fail on `pageerror` / console `error`** | Fast, deterministic, reuses `playwright/` + IndexedDB seed; official Playwright container | **Does not** cover real Electron file I/O, native dialogs, or `electron/main.ts` handlers |
 | **24-C** | **WebdriverIO + `wdio-electron-service`** | Theoretical first-class Electron hooks | Ecosystem smaller than Playwright here; service maturity / API-mock story **weaker** than rolling 24-B; new stack beside existing `@playwright/test` **1.65** |
 
@@ -1875,7 +1876,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - **24-B:** Headless Chromium opens `http://127.0.0.1:4200/?battleplanTest=1`, seeded fixture project **A→B**, scripted fake Cursor replies; user clicks **Needs attention → Approvals → Approve**; assert **B** dispatch prompt matches **`rules`/`applicable`** output for fixture context (contains **A**’s binding `decision_id`); zero `pageerror`.
 - **24-C:** Same as 24-B but WDIO config — team maintains two browser drivers.
 
-**24-B gap:** Does not execute real **main-process fs** or OS dialogs. **Mitigation (Chris, ~5:06 PM ET):** **[heuristics checklist](#electron-responsiveness-heuristics)** + IPC contract tests in Vitest/**24-B** so Electron rules are enforced without launching Electron every PR; optional/nightly **24-A** for residual risk (see [perf options](#d24--performance-testing-nfr-1)).
+**24-B gap:** Browser-only specs do not execute real **main-process fs** or OS dialogs. **Mitigation:** heuristics + Vitest IPC contracts **and** **24-A** Electron specs under **`xvfb`** in the **same** CI job (~10:30 PM ET).
 
 #### Repo investigation (renderer bridge, persistence, externals)
 
@@ -1958,11 +1959,22 @@ Chris **Dec 31, 2026, ~10:00–10:02 PM ET**. Runs on **every** update to **`dev
 | **Trigger** | **`push` to branch `develop` only** — **after merge** (direct commits + merged PRs). **No** `pull_request` workflow (Chris **~10:02 PM ET**) |
 | **Runner** | `ubuntu-latest` |
 | **Container** | **`mcr.microsoft.com/playwright:v1.65.1-noble`** (pin **with** `@playwright/test` **1.65.x** in `package.json` — bump image tag and devDependency together) |
-| **Steps** | `actions/checkout` → `setup-node` → **`npm ci`** → **lint** + **[Electron heuristics](#electron-responsiveness-heuristics)** (grep/ESLint per Phase 3 scripts) + **unit** (Vitest / `test:local` subset as implemented) → **`npx playwright test`** headless → upload Playwright **HTML report** + **traces** as workflow artifacts |
+| **Steps** | `actions/checkout` → `setup-node` → **`npm ci`** → **lint** + **[Electron heuristics](#electron-responsiveness-heuristics)** + **unit** → **`xvfb-run` + Playwright** (browser **24-B** **and** **24-A**-style **`_electron.launch`** perf/NFR-1 specs — [xvfb policy](#d24-xvfb-electron-perf-in-ci-approved)) → upload Playwright **HTML report** + **traces** |
 | **Secrets / network** | **Test job:** no secrets (mocked **24-B**). **Failure dispatch job:** GitHub Actions secret **`CURSOR_API_KEY`** (proposed name) — Cursor Cloud Agent API key; repo **Settings → Secrets and variables → Actions**; workflow reads secret only in `if: failure()` step/job |
-| **Electron perf** | **Sub-option (recommend):** optional **24-A**-style Electron checks in the **same** Playwright image under **`xvfb`** — either appended to this job or a **nightly** workflow — **not** blocking **`develop`** unless Chris later arms it |
+| **`test-branch.yml`** | **Identical test job** (including **`xvfb` Electron perf**) on **`push` → `cursor/ci-fix-*`** per [**b2**](#d24-b-test-branch-gate-approved) |
 
 **Local / agent:** **`npm run verify`** (build + `test:local` + coverage) remains the Battleplan agent commit gate per **`AGENTS.md`**; **`develop`** additionally requires the GitHub workflow green after merge.
+
+#### D24 — xvfb Electron perf in CI (APPROVED) {#d24-xvfb-electron-perf-in-ci-approved}
+
+Chris **Dec 31, 2026, ~10:30 PM ET**. **Closes** open question: separate nightly vs same job.
+
+| Rule | Detail |
+|------|--------|
+| **Where** | **Same CI job** as lint/unit/browser Playwright in **`test-develop.yml`** and **`test-branch.yml`** — **not** a separate nightly workflow |
+| **How** | Playwright container (**`mcr.microsoft.com/playwright:v1.65.1-noble`**) + **`xvfb-run`** (or equivalent) to run **24-A**-style Electron specs (`_electron.launch`, real main process / IPC where configured) |
+| **Scope** | NFR-1 / **H1–H16** perf and responsiveness checks that require Electron — **blocking** on **`develop`** and **`cursor/ci-fix-*`** like the rest of the suite |
+| **Supersedes** | Prior “optional / nightly / not blocking develop” wording in this plan |
 
 #### D24-B CI failure — AUTO-DISPATCH (APPROVED) {#d24-b-ci-failure--auto-dispatch-approved}
 
@@ -2018,20 +2030,20 @@ While a fix agent is **running** for the current lineage: **do not** dispatch an
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **24-P-A** | **Heuristics + browser checks + required Electron pass** — lint/contract/Playwright long-task + click budgets on **S/L** fixtures **and** mandatory **`_electron.launch`** IPC/lag job | Measures real fs latency | Heavy CI; Electron Playwright experimental; duplicates contract value |
-| **24-P-B (APPROVED as `develop` gate — ~10:00 PM ET)** | Same as prior recommendation — now **`test-develop.yml`** on **`develop`**; **supersedes** “optional/nightly only” as the **primary** cadence for merged code | Rules carry to Electron without mandatory Electron on every push | Cannot prove disk/OS contention |
+| **24-P-B (APPROVED — ~10:00 PM ET)** | **`test-develop.yml`** / **`test-branch.yml`** — browser Playwright + Vitest/heuristics | Fast Angular/signal coverage | Browser-only specs alone cannot prove disk/IPC |
+| **24-P-A + xvfb (APPROVED — ~10:30 PM ET)** | **Same job** — **`xvfb`** + **`_electron.launch`** perf specs ([policy](#d24-xvfb-electron-perf-in-ci-approved)) | Real Electron on every **`develop`** / fix-branch push | Heavier job time — accepted |
 | **24-P-C** | **Electron pass only** for func + perf | Real main process | Slow/flaky; misses fast Angular signal |
 
 **Scenarios:**
 
 - **24-P-A:** PR job blocks on Electron cold-open **L** fixture 2.1s — pass with headroom — but merge already delayed 20 min.
-- **24-P-B:** Same PR fails in 3 min: **`H9`** too many `repo:*` on tab switch; fix pagination; nightly Electron confirms fs OK.
-- **24-P-C:** Green Electron nightly while browser ledger regresses — missed until manual test.
+- **24-P-B + xvfb:** PR fails on **`H9`** in browser job; Electron job under **`xvfb`** catches IPC/fs regressions on **Linux CI** — still not Windows AV or GPU.
 
-**What 24-P-B cannot catch (accept or cover nightly):** actual **disk latency** on huge `task_graphs.json`, **Windows AV** lock contention, **true IPC serialize** cost at megabyte scale, **GPU** jank, **menu/dialog** native paths.
+**What CI still cannot catch:** **Windows AV** lock contention, **GPU** jank on all OSes, some **native menu/dialog** paths without headed/manual tests.
 
 **Playwright (24-B):** `__BATTLEPLAN_PERF_LOG__`, long-task observer, `data-testid` feedback ≤ 1s; fixtures **S** + **L** (200+ tasks, large ledger); baseline regression ±25% with absolute 1s SLA.
 
-**Effective policy:** **24-P-B** via **`develop` CI**. Optional **24-P-A** / **xvfb** Electron in same container — [CI sub-option](#d24-b-ci--develop-gate-approved).
+**Effective policy:** **24-P-B** + **xvfb 24-P-A** in the **same** **`test-develop.yml`** / **`test-branch.yml`** job — [xvfb](#d24-xvfb-electron-perf-in-ci-approved).
 
 *Detailed hot-spot → rule mapping lives in [Known hot spots](#known-hot-spots--rule--fix).*
 
@@ -2453,7 +2465,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 | Phase | Scope | Typical decision ids |
 |-------|--------|----------------------|
-| **1** | **Perf + project load/IPC + CI gate** — [NFR-1 baseline](#nfr-1-baseline-measurement) + refactor; **`project.json`** (**repo**) + **`project.secrets.json`** (**local**, gitignored) + migration from **`project_config.json`** (**b1**, ~10:22 PM ET) — **machine-local** chat/UI/orchestration fields unchanged local; [guardrails](#project-split-b1-approved); **`InteractionTracer`**; **H1–H16**; **24** perf harness + **`test-develop`** / **`test-branch`** + CI auto-fix | **NFR-1**, **24**, **project split** |
+| **1** | **Perf + project load/IPC + CI gate + OSS legal baseline** — [NFR-1 baseline](#nfr-1-baseline-measurement) + refactor; **b1** project split + [guardrails](#project-split-b1-approved); [**MIT-0**](#repo-license-mit-0-approved) **`LICENSE`**, **`package.json`** `"license": "MIT-0"`, **`THIRD_PARTY_NOTICES`** (license-checker / package step for Electron ship); **`InteractionTracer`**; **H1–H16**; **24** CI + **xvfb** Electron perf | **NFR-1**, **24**, **b1**, **MIT-0** |
 | **2** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`**, **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B** drawer/tabs/ledger (on Phase 1 APIs); **24-B** UI specs for gap-audit / Needs attention flows; **`score`** stub if needed | **1–5**, **9**–**13**, **22**, **23**, **24-B** (feature UI) |
 | **3** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); **8-A′′′** **`scoring_config.json`** orchestration UX; pin CLI for cloud agents | **6-A′′**, **6-T**, **8** |
 
@@ -2631,6 +2643,23 @@ Chris **Dec 31, 2026, ~10:22 PM ET** — **b1 APPROVED** in **gap-closure PR**, 
 
 ---
 
+## Repo license — MIT-0 (APPROVED) {#repo-license-mit-0-approved}
+
+Chris **Dec 31, 2026, ~10:32 PM ET**. Battleplan (**`coin-catcher/battleplan`**) will be **open source** under **[MIT-0](https://opensource.org/license/mit-0/)** (MIT No Attribution — no restrictions, **no attribution required** for the project’s own code).
+
+**Build Phase 1 deliverables:**
+
+| Item | Rule |
+|------|------|
+| **`LICENSE`** | Root file with **standard MIT-0** legal text; **`Copyright (c) <YEAR> <COPYRIGHT HOLDER>`** — **holder TBD** (Chris); use agreed placeholder until final |
+| **`package.json`** | `"license": "MIT-0"` (SPDX id) |
+| **Electron packages** | **Still** ship **third-party dependency** license notices — e.g. generated **`THIRD_PARTY_NOTICES`** (or equivalent) via **`license-checker`** / **`license-checker-rseidelsohn`** (or project-standard tool) in **`build:electron`** / release pipeline; MIT-0 on Battleplan does **not** replace notices for bundled Apache/GPL/etc. deps |
+| **Verify** | Release/desktop artifact includes notices file; CI or `npm run verify` step fails if notices generation missing when deps change (implementation detail) |
+
+**Distinction:** **MIT-0** applies to **Battleplan application source** in this repo; [local model / OpenJev / Qwen tiers](#decision-20--default-bundled-judge-after-qwen25-3b-license-check) remain separate redistribution questions for **weights**, not this repo license.
+
+---
+
 ## Deferred — project secrets encryption (b2) {#deferred--project-secrets-safestorage-b2}
 
 Chris **~10:22 PM ET**. Replace plaintext **`project.secrets.json`** with Electron **`safeStorage`** / OS keychain per secret — **not** gap-closure PR (depends on desktop encryption UX). **b1** ships plaintext local secrets file with **`.gitignore`**.
@@ -2685,12 +2714,10 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 | Area | What’s open |
 |------|-------------|
-| **D24** | **xvfb** Electron: same **`test-develop`** job vs separate **nightly**? (**CI-fix a2/b2/c1 approved ~10:07 PM ET**) |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
 | **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after open rows Chris cares about are settled |
 | **D11 / factory** | **`versions check`**, manifest sync — [software factory](#deferred--battleplan-project-onboarding--software-factory) only |
 | **Doc** | Target-repo **`AGENTS.md`** for **6-T** impact-analysis + review tags (optional follow-up) |
-| **Repo legal** | Root **`LICENSE`** before claiming OSS redistribution with Apache/GPL deps |
 
 ---
 
