@@ -36,10 +36,11 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** only; **Pending** = **`pending_confirm`**, notice-tier revert. |
 | **22** | **A (APPROVED)** — tiered blast-radius + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** (**~10:22–10:25 PM ET**) | **~4:49 PM ET** (Chris) | **22-D** deferred. |
 | **D3** | **Hard cutover (APPROVED)** — all gap-closure agent→Battleplan handoffs = **plain-line tokens**; **delete** fence parsers (not read-only) | **~10:25 PM ET** (Chris) | [D3](#d3--hard-cutover-plain-line-agent-handoffs-approved). |
+| **D2 / D22 caps (APPROVED)** | **(1)** `gap_audit_history_by_graph` **50** / graph (retrospective only; ops stay on `gap_audit`); **(2)** `decision_conflicts_pending` **50** / project + dispatch pause; **(3)** `gap_audit_max_new_tasks_per_audit` default **10** → **Approvals** / E-review | **~10:29 PM ET** (Chris) | [Caps](#d2--d22--queue-caps--gap-audit-limits-approved). |
 | **24** | **B + `develop` CI + CI auto-fix loop (APPROVED)** — **`test-develop.yml`** + **`test-branch.yml`**; dispatch → **`test-branch`** gate → **workflow auto-merge** or drawer fallback | **~10:00–10:07 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [failure loop](#d24-b-ci-failure--auto-dispatch-approved) · [fix merge policy](#d24-ci-fix--approved-policy). |
 | **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
-*Gap-closure PR binding:* decisions **1**, **2**, **3** + **D3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22-A** + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** / **`BATTLEPLAN_RULE_CONFLICT`** (not **22-D**), **23**, **24**, **NFR-1** (**A** + **S1**), **Local scope A**, **Build** (**S1**). **20** / **13L** / **22-D** / **D9 tuning** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents).*
+*Gap-closure PR binding:* decisions **1**, **2**, **3** + **D3** + **D2/D22 caps**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22-A** + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** / **`BATTLEPLAN_RULE_CONFLICT`** (not **22-D**), **23**, **24**, **NFR-1** (**A** + **S1**), **Local scope A**, **Build** (**S1**). **20** / **13L** / **22-D** / **D9 tuning** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents).*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -407,7 +408,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 1. **Persistence for conflicts** — extend `Project` (local `project_config.json`):
 
    ```ts
-   decision_conflicts_pending?: DecisionConflictQueueItem[];
+   decision_conflicts_pending?: DecisionConflictQueueItem[]; // cap **50** pending — dispatch block at cap ([caps](#d2--d22--queue-caps--gap-audit-limits-approved))
    ```
 
    `DecisionConflictQueueItem`: `kind: 'rule_conflict'` only (**D3**); `conflict_id`; `review_branch`; `conflict_pairs[]` (`id_a`, `id_b` — **`id_b`** may be **`task`** for task–rule lines; `reason` from **`CONFLICT:`**); `source_task_id`, `source_message_id?`, `created_at`, `status: 'pending' | 'resolved' | 'dismissed'`.
@@ -2393,7 +2394,7 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 
 | Piece | Rule |
 |-------|------|
-| **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`**, trigger ratios, **D1** / **D22-A** cutoffs; optional `agent_invalidation_thresholds` (**13L**) when [local agents](#deferred--follow-up-pr-local-agents) ships — **no** **22-D** / `blast_radius_local_shadow` in gap-closure PR |
+| **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`**, trigger ratios, **D1** / **D22-A** cutoffs; **`gap_audit_max_new_tasks_per_audit`** (default **10**, [caps](#d2--d22--queue-caps--gap-audit-limits-approved)); optional `agent_invalidation_thresholds` (**13L**) when [local agents](#deferred--follow-up-pr-local-agents) ships — **no** **22-D** / `blast_radius_local_shadow` in gap-closure PR |
 | **Readers** | **Shared scorer CLI** (cloud agent VM, local shell, Battleplan) — **same file schema**; package **built-in defaults** only if file **absent** |
 | **Writes** | **Orchestration tab** UI → Battleplan commits to **`git.source_branch`** (default **develop**) — project-level **battleplan(** **)** commit per **6-A′′** / **P1** → **[extended sync steer](#8-extended-sync-rule-approved)** to running agents |
 | **Agents** | **[Extended sync rule](#8-extended-sync-rule-approved)** — standing instructions in **`agent-branch.ts`** / target **`AGENTS.md`** (see below) |
@@ -2577,7 +2578,7 @@ Chris **Dec 31, 2026, ~10:16–10:18 PM ET**. Inventory from code: [`electron/do
 | `graph_recovery_session`, `graph_recovery_completed_at`, `task_graph_validation_issue`, `task_graph_allow_accidental_cycles` | **L** | Recovery UI state |
 | `mnemosyne_base_path` | **L** | Absolute/local memory store path |
 | `task_templates`, `workflows`, `template_instance_run` | **R** / **G** | Templates also under git mirror `battleplan/projects/…/task_templates/` when synced |
-| `graph_orchestration`, `gap_audit_history`, `discovery_session` | **L** | Orchestration / audit runtime |
+| `graph_orchestration`, `gap_audit_history_by_graph` (see [caps](#d2--d22--queue-caps--gap-audit-limits-approved)), `discovery_session` | **L** | Orchestration / audit runtime |
 | `agent_library_version`, `graph_of_agents_version`, `task_graphs_format_version`, `battleplan_storage_version` | **L** | Migration markers |
 | `created_at`, `updated_at` | **R** | Metadata |
 
@@ -2636,6 +2637,44 @@ Chris **~10:22 PM ET**. Replace plaintext **`project.secrets.json`** with Electr
 
 ---
 
+## D2 / D22 — Queue caps & gap-audit limits (APPROVED) {#d2--d22--queue-caps--gap-audit-limits-approved}
+
+Chris **Dec 31, 2026, ~10:27–10:28 PM ET**. Replaces open **50 vs 500** ambiguity.
+
+#### Code verification — `gap_audit_history` (Jan 2027 checkout)
+
+| Question | Finding |
+|----------|---------|
+| **Where written?** | `LocalEngine.appendGapAuditHistory` only — appends summary row after each gap-audit completes ([`local-engine.ts`](../../src/app/data/local-engine.ts) ~5189–5192). |
+| **Current cap** | **500** project-wide (`history.slice(-cap)`). |
+| **Any reads for behavior?** | **No** — repo-wide grep shows **zero** consumers besides append + `Project.gap_audit_history` type on [`models.ts`](../../src/app/core/models.ts). Not used for dispatch, dedupe, scorer, badges, or idempotency. |
+| **What actually holds operational state?** | **`project.graph_orchestration.gap_audit`**: `in_flight` (blocks dispatch via [`orchestrationGapAuditBlocksDispatch`](../../src/app/core/orchestration-gap-audit.ts)), `pending_structural` (structural hold → **4-A′** / **Approvals**), `amendment_log` (last **100** entries — **revert** UI uses this via `revertOrchestrationGapAuditAmendment`, exposed in store as `gap_audit.amendment_log`). |
+| **Retrospective-only?** | **Yes** today — `GapAuditHistoryEntry` is audit_id, counts, trigger_task_ids, timestamp; suitable for a **trimmed per-graph log**, not for correctness. |
+
+**Approved shape:** Replace flat **`project.gap_audit_history[]`** with **`gap_audit_history_by_graph: Record<graph_id, GapAuditHistoryEntry[]>`** (or equivalent), **50 entries per graph**, drop oldest on append. **Do not** move `amendment_log` / `pending_structural` into this array — they stay on **`graph_orchestration.gap_audit`** (operational). Optional future UI: “recent audits” per graph reads the capped log only.
+
+#### `decision_conflicts_pending` (project-wide, **APPROVED**)
+
+| Rule | Detail |
+|------|--------|
+| **Cap** | **50** pending rows (`status: 'pending'`) project-wide |
+| **Eviction** | **Never** silently drop — at cap, **refuse** new conflict ingest with explicit error/trace |
+| **Dispatch** | When **≥ 50** pending, **pause `autoDispatchReadyTasks`** for that project until Chris resolves/dismisses enough rows (**same spirit** as `orchestrationGapAuditBlocksDispatch`) |
+| **UI** | **Conflicts** tab count reflects full queue; badge drives triage |
+
+Engine: extend dispatch gate (or project-level `dispatchBlockedReasons`) alongside gap-audit / rule-conflict withholds.
+
+#### Per-audit new-task cap (**APPROVED**)
+
+| Rule | Detail |
+|------|--------|
+| **Config** | **`scoring_config.json`** → e.g. `gap_audit_max_new_tasks_per_audit` (default **10**) |
+| **Count** | In one gap-audit reply, count structural **`add_node`** + **`graduate_fog`** ops across **auto + structural** proposals before applying (**[`GraphDeltaOp`](../../src/app/core/graph-delta.ts)**) |
+| **If over N** | **Do not** auto-apply any part of that audit’s graph delta — route **whole change** to **E-review** / **Needs attention → Approvals** (**4-A′**), same as high blast-radius structural hold |
+| **Rationale** | Large graph sprawl from a single audit needs human review, not silent auto-add |
+
+---
+
 ## Gap-closure PR — decisions and sub-details still open {#gap-closure-pr--decisions-and-sub-details-still-open}
 
 Chris has **not** fully closed these for **this** PR (implement only what is **approved** above; stop and flag on the rest):
@@ -2645,7 +2684,6 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 | **D24** | **xvfb** Electron: same **`test-develop`** job vs separate **nightly**? (**CI-fix a2/b2/c1 approved ~10:07 PM ET**) |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
 | **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after open rows Chris cares about are settled |
-| **D2 / D22** | Caps: `decision_conflicts_pending` / `gap_audit_history` **50 vs 500** in implementation |
 | **D11 / factory** | **`versions check`**, manifest sync — [software factory](#deferred--battleplan-project-onboarding--software-factory) only |
 | **Doc** | Target-repo **`AGENTS.md`** for **6-T** impact-analysis + review tags (optional follow-up) |
 | **Repo legal** | Root **`LICENSE`** before claiming OSS redistribution with Apache/GPL deps |
