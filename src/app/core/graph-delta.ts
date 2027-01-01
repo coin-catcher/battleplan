@@ -12,6 +12,7 @@ export type GraphDeltaSource =
   | 'import_tickets'
   | 'import_units'
   | 'runtime_proposal'
+  | 'orchestration_auto_gap_audit'
   | 'manual';
 
 export type GraphDeltaOp =

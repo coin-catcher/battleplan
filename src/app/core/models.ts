@@ -121,6 +121,12 @@ export interface Project {
   template_instance_run?: TemplateInstanceRunState;
   /** Active task-graph orchestration run (dispatch, recovery, pause/stop). */
   graph_orchestration?: import('./graph-orchestration').GraphOrchestrationRunState;
+  /** Capped history of orchestration gap audits (local project_config). */
+  gap_audit_history?: import('./orchestration-gap-audit').GapAuditHistoryEntry[];
+  /** Retrospective gap-audit history keyed by graph id (cap 50 per graph). */
+  gap_audit_history_by_graph?: Record<string, import('./orchestration-gap-audit').GapAuditHistoryEntry[]>;
+  /** Rule–rule and task–rule conflicts awaiting human review (9-RC). */
+  decision_conflicts_pending?: import('./decision-conflict-queue').DecisionConflictQueueItem[];
   created_at: string;
   updated_at: string;
 }
@@ -174,6 +180,8 @@ export interface ProjectTask {
   brainstorming_abandoned?: boolean;
   /** pstack-style brief; when set, all fields are required before Execute. */
   brief?: TaskBrief;
+  /** Idempotent marker for DONE fallback decision scan (Gap 2). */
+  decision_fallback_scanned_at?: string;
   /** Preferred execution backend for this task (Cursor, Hermes, …). */
   connector_kind?: TaskConnectorKind;
   /** Idempotency key when released to Hermes or other backends (= task_id by default). */
@@ -199,6 +207,8 @@ export interface ProjectTask {
   cross_graph_edit_rationale?: string;
   /** Last completion handoff for downstream tasks (local → cloud). */
   handoff?: TaskHandoff;
+  /** Decision ledger ids injected on the most recent Execute dispatch. */
+  last_dispatch_decision_ids?: string[];
   /** Explicit context inclusion (git + Mnemosyne pointers). */
   context_manifest?: TaskContextManifest;
   /** Canonical graph type (research | code | critique) for discovery / mindmap semantics. */
@@ -236,7 +246,7 @@ export interface ChatMessage {
   content: string;
   created_at: string;
   run_id?: string;
-  intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump';
+  intent?: 'chat' | 'generate_tasks' | 'feedback' | 'approve' | 'release_version_bump' | 'orchestration_gap_audit';
   cursor_agent_id?: string;
   /** Cursor Cloud Agent run mode used for this user message's run. */
   cursor_run_mode?: 'agent' | 'plan';

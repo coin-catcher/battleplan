@@ -96,9 +96,20 @@ export async function pickTaskAgentBranch(input: {
 }
 
 /** Session-wide instructions prepended to every Cursor agent run launched from Battleplan. */
+export function extendedSourceBranchSyncPolicyLines(): string[] {
+  return [
+    'Extended source-branch sync (required):',
+    '- At run start, merge the latest project Source branch (usually `develop`) into your working branch before any code or planning work.',
+    '- Before each `battleplan-cli.mjs` `score`, `rules`, or `applicable` invocation, sync with Source again.',
+    '- Before any planning commit (ledger, task graphs, scoring_config), sync with Source.',
+    '- When Battleplan emits `BATTLEPLAN_BRANCH_REFRESH_REQUIRED`, stop and merge Source before continuing.',
+  ];
+}
+
 export function globalAgentSessionPolicyLines(): string[] {
   return [
   ...repositoryChangeVerificationPolicyLines(),
+    ...extendedSourceBranchSyncPolicyLines(),
     '',
     'Artifacts and images (required):',
     'When the user asks you to create or update images, diagrams, mockups, icons, or other visual assets, show the results in your chat reply for visual inspection (inline images or markdown image links). Do not only write files to disk or describe visuals in prose — the user must be able to see them in the response.',

@@ -6,6 +6,7 @@ import {
   healOrchestrationRunForControl,
   isOrchestrationRunComplete,
   newGraphOrchestrationRun,
+  orchestrationGapAuditBlocksDispatch,
   isOrchestrationDispatchCandidate,
   orchestrationDispatchBatch,
   orchestrationExecutableTasks,
@@ -176,6 +177,24 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationRunComplete([doing, done], [], run)).toBe(false);
     expect(orchestrationRunAcceptsControl(run, [doing, done])).toBe(true);
     expect(healOrchestrationRunForControl(run, [doing, done]).status).toBe('running');
+  });
+
+  it('blocks dispatch while gap audit or structural approval is pending', () => {
+    let run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
+    expect(orchestrationGapAuditBlocksDispatch(run)).toBe(false);
+    run = {
+      ...run,
+      gap_audit: {
+        ...run.gap_audit!,
+        in_flight: {
+          audit_id: 'a1',
+          host_task_id: 'host',
+          started_at: 't',
+          trigger_task_ids: ['t1'],
+        },
+      },
+    };
+    expect(orchestrationGapAuditBlocksDispatch(run)).toBe(true);
   });
 
   it('reconciles active agent runs after reload', () => {

@@ -10,6 +10,7 @@ import { incomingEdges, outgoingEdges, prerequisitesMet } from './task-graph';
 import { isDispatchableNodeKind } from './task-node-kind';
 import { validateTaskBrief } from './task-brief';
 import { effectiveTaskExecutePrompt } from './task-fields';
+import { defaultOrchestrationGapAuditState } from './orchestration-gap-audit';
 
 export const GRAPH_ORCHESTRATION_STATUSES = [
   'idle',
@@ -31,6 +32,9 @@ export const GRAPH_ORCHESTRATION_TRANSITION_KINDS = [
   'stop',
   'recover',
   'finish',
+  'gap_audit_start',
+  'gap_audit_complete',
+  'gap_audit_apply_structural',
 ] as const;
 export type GraphOrchestrationTransitionKind = (typeof GRAPH_ORCHESTRATION_TRANSITION_KINDS)[number];
 
@@ -68,6 +72,7 @@ export interface GraphOrchestrationRunState {
   transitions: GraphOrchestrationTransition[];
   /** Upstream tasks outside scope or across graph partitions approved to unblock dispatch. */
   approved_external_prereq_ids?: string[];
+  gap_audit?: import('./orchestration-gap-audit').OrchestrationGapAuditState;
 }
 
 export function orchestrationScopeTaskIds(
@@ -390,12 +395,14 @@ export function newGraphOrchestrationRun(
     detail: rootTaskId ? `root ${rootTaskId}` : 'project graph',
     at,
   });
-  return run;
+  return { ...run, gap_audit: defaultOrchestrationGapAuditState() };
 }
 
 export function isOrchestrationRunActive(run: GraphOrchestrationRunState | undefined): boolean {
   return run?.status === 'running' || run?.status === 'paused';
 }
+
+export { orchestrationGapAuditBlocksDispatch } from './orchestration-gap-audit';
 
 export function orchestrationRunLabel(run: GraphOrchestrationRunState | undefined): string | null {
   if (!run || run.status === 'idle') return null;

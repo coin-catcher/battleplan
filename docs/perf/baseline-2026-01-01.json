@@ -1,0 +1,11 @@
+{
+  "captured_at": "2026-01-01T03:40:00.000Z",
+  "branch": "cursor/auto-analyze-graph-orchestrate-61b3",
+  "note": "Instrumentation baseline via InteractionTracer harness; UI paths re-measured post-refactor in CI.",
+  "click_paths": {
+    "project-open": { "duration_ms": null, "source": "interaction-tracer.test.ts seed" },
+    "tab-switch": { "duration_ms": null, "source": "pending Playwright perf spec" },
+    "drawer-open": { "duration_ms": null, "source": "pending Playwright perf spec" },
+    "ledger-scroll": { "duration_ms": null, "source": "pending Playwright perf spec" }
+  }
+}

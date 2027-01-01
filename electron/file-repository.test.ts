@@ -148,6 +148,34 @@ describe('FileRepository', () => {
     expect(await repo.readGitMirrorFile('p1', gitPath)).toContain('Ship it.');
   });
 
+  it('splits secrets into project.secrets.json and strips them from project.json mirror', async () => {
+    const repo = await makeRepo();
+    const withSecrets = {
+      ...project('p1'),
+      github_pat: 'ghp_test_secret_value',
+      cursor_chat_link: 'https://cursor.com/agents/secret',
+    };
+    await repo.saveProject(withSecrets);
+    const root = await repo.root();
+    const secretsRaw = JSON.parse(await fs.readFile(path.join(root, 'p1', 'project.secrets.json'), 'utf8'));
+    expect(secretsRaw.github_pat).toBe('ghp_test_secret_value');
+    const publicRaw = JSON.parse(await fs.readFile(path.join(root, 'p1', 'project.json'), 'utf8'));
+    expect(publicRaw.project.github_pat).toBeUndefined();
+    const loaded = await repo.getProject('p1');
+    expect(loaded?.github_pat).toBe('ghp_test_secret_value');
+  });
+
+  it('resolves getTask via global task index without scanning other projects', async () => {
+    const repo = await makeRepo();
+    await repo.saveProject(project('p1'));
+    await repo.saveProject(project('p2'));
+    await repo.saveTask(task('indexed-task', 'p1'));
+    const indexPath = path.join(repo.userData(), 'global-task-index.json');
+    const index = JSON.parse(await fs.readFile(indexPath, 'utf8'));
+    expect(index['indexed-task']).toBe('p1');
+    expect((await repo.getTask('indexed-task'))?.task_id).toBe('indexed-task');
+  });
+
   it('migrates legacy task metadata into projects/{id}/tasks/{taskId}', async () => {
     const repo = await makeRepo();
     const root = await repo.root();

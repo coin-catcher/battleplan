@@ -49,6 +49,7 @@ import { applyDynamicModelsToOptions, selectChoicesForOption } from './core/agen
 import type { AgentOptionDefinition } from './core/agent-types';
 import { isAgentDraftId } from './core/agent-id';
 import { AgentStatsComponent } from './components/agent-stats/agent-stats.component';
+import { NeedsAttentionDrawerComponent } from './components/needs-attention-drawer/needs-attention-drawer.component';
 import { AgentConnectionService } from './data/agent-connection.service';
 import { buildChatTimeline, type ChatTimelineItem } from './core/chat-timeline';
 import { isMarkdownPath, prepareMarkdown } from './core/markdown';
@@ -164,7 +165,7 @@ import { ExternalLinksClickDirective } from './core/external-link-click.directiv
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, MarkdownComponent, AgentStatsComponent, ExternalLinksClickDirective],
+  imports: [FormsModule, MarkdownComponent, AgentStatsComponent, NeedsAttentionDrawerComponent, ExternalLinksClickDirective],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
@@ -439,6 +440,7 @@ export class AppComponent implements OnInit {
   readonly graphOrchestrationTraceText = signal('');
   readonly graphOrchestrationTraceCopyNotice = signal('');
   readonly graphOrchestrationBlockersModalOpen = signal(false);
+  readonly orchestrationStructuralModalOpen = signal(false);
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -921,6 +923,24 @@ export class AppComponent implements OnInit {
 
   closeGraphOrchestrationBlockersModal(): void {
     this.graphOrchestrationBlockersModalOpen.set(false);
+  }
+
+  openOrchestrationStructuralModal(): void {
+    this.store.openNeedsAttentionDrawer('approvals');
+  }
+
+  closeOrchestrationStructuralModal(): void {
+    this.orchestrationStructuralModalOpen.set(false);
+  }
+
+  async approveOrchestrationStructural(): Promise<void> {
+    await this.store.approveOrchestrationStructuralProposal();
+    this.closeOrchestrationStructuralModal();
+  }
+
+  async rejectOrchestrationStructural(): Promise<void> {
+    await this.store.rejectOrchestrationStructuralProposal();
+    this.closeOrchestrationStructuralModal();
   }
 
   async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {

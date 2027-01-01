@@ -168,4 +168,17 @@ export class IpcRepository implements BattleplanRepository {
   taskGraphsFileExists(projectId: string): Promise<boolean> {
     return bridge().invoke('repo:taskGraphsFileExists', projectId);
   }
+
+  readDecisionLedgerDocument(
+    projectId: string,
+  ): Promise<import('../core/decision-ledger-document').DecisionLedgerDocument | null> {
+    return bridge().invoke('repo:readDecisionLedgerDocument', projectId);
+  }
+
+  writeDecisionLedgerDocument(
+    projectId: string,
+    document: import('../core/decision-ledger-document').DecisionLedgerDocument,
+  ): Promise<void> {
+    return bridge().invoke('repo:writeDecisionLedgerDocument', projectId, document);
+  }
 }
