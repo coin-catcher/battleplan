@@ -17,7 +17,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |----|-----------------|------|-------|
 | **1** | **A (amended, APPROVED ~5:41 PM ET)** — heuristic gate → **impact analysis** on **6-T E-review** sub-branch (full follow-on planning set); **not** Low/Med/High rating fence | **Dec 31, 2026, ~4:25 PM ET** (Chris); amended **~5:40 PM ET**; **confirmed ~5:41 PM ET** | **Supersedes:** `blast-radius-llm-ratings`, **`final_tier = max(deterministic, llm)`**. [Decision 1](#decision-1--what-happens-when-battleplans-heuristic-gate-fires). |
 | **7** | **A (+ optional C)** — missing impact analysis → **never auto-apply**; drawer **“impact analysis missing”** (score + signals); optional **single steer retry** for analysis only | **Dec 31, 2026, ~5:41 PM ET** (Chris) | Pairs with **1-A** amended. [Decision 7](#decision-7--impact-analysis-missing-after-gate-fires). |
-| **8** | **A′′′ + extended sync (APPROVED)** — `scoring_config.json` on **source branch**; **[extended sync rule](#8-extended-sync-rule-approved)** (~10:14 PM ET); **no** scoring-config drift drawer | **~5:53 PM ET**; **sync ~10:14 PM ET** | [Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags). **P1** project-scope commits. |
+| **8** | **A′′′ + extended sync + Orchestration form UX (APPROVED)** — repo **`scoring_config.json`**; [**form editor**](#8-orchestration-tab--scoring_config-form-ux-approved); **no** what-if preview (~10:34 PM ET) | **~5:53 PM ET**; **sync ~10:14 PM ET**; **UX ~10:34 PM ET** | [Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags). **P1** commits + **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`**. |
 | **2** | **B** — **`BATTLEPLAN_DECISION`** or **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** → **`active`** (`decided_by: human`); **system-inferred** → **22-A** | **~4:49 PM ET**; tokens **~10:22–10:25 PM ET** | **No fenced `decision` JSON** ([**D3 cutover**](#d3--hard-cutover-plain-line-agent-handoffs-approved)). |
 | **3** | **A** + **D3 hard cutover** — **`BATTLEPLAN_RULE_CONFLICT`** only (**~10:25 PM ET**); no legacy **`decision_conflict`** parsing | **~4:50 PM ET**; **9-RC ~6:05 PM ET**; **D3 ~10:25 PM ET** | Conflicts tab ingest = **9-RC** token + review sub-branch (**6-T E-review**). |
 | **9-RC** | **Conflict surfacing** — rule–rule and **task–rule** vs **`binding_rules[]`**; **`BATTLEPLAN_RULE_CONFLICT`** + review sub-branch; **D13 folded in** (~6:19 PM ET) | **~6:05 PM ET** (approved); **amended ~6:19 PM ET** | No auto-revoke; rule binds until Chris **Approve**. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) / [Decision 13](#decision-13--agent-reported-decision-invalidation-folded-into-9-rc). |
@@ -37,7 +37,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **22** | **A (APPROVED)** — tiered blast-radius + **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** (**~10:22–10:25 PM ET**) | **~4:49 PM ET** (Chris) | **22-D** deferred. |
 | **D3** | **Hard cutover (APPROVED)** — all gap-closure agent→Battleplan handoffs = **plain-line tokens**; **delete** fence parsers (not read-only) | **~10:25 PM ET** (Chris) | [D3](#d3--hard-cutover-plain-line-agent-handoffs-approved). |
 | **D2 / D22 caps (APPROVED)** | **(1)** `gap_audit_history_by_graph` **50** / graph (retrospective only; ops stay on `gap_audit`); **(2)** `decision_conflicts_pending` **50** / project + dispatch pause; **(3)** `gap_audit_max_new_tasks_per_audit` default **10** → **Approvals** / E-review | **~10:29 PM ET** (Chris) | [Caps](#d2--d22--queue-caps--gap-audit-limits-approved). |
-| **Repo license** | **MIT-0 (APPROVED)** — root **`LICENSE`**, **`package.json`** `"license": "MIT-0"`, packaged app **third-party notices** — **Phase 1** | **~10:32 PM ET** (Chris) | [MIT-0](#repo-license-mit-0-approved). |
+| **Repo license** | **MIT-0 (APPROVED)** — **`Copyright (c) 2026 CoinCatcher`**, **`package.json`** `"license": "MIT-0"`, **third-party notices** — **Phase 1** | **~10:32–10:33 PM ET** (Chris) | [MIT-0](#repo-license-mit-0-approved). |
 | **24** | **B + CI + auto-fix + xvfb Electron perf (APPROVED)** — **`test-develop.yml`** / **`test-branch.yml`**; **Electron perf under `xvfb` in same job** (~10:30 PM ET) | **~10:00–10:30 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [xvfb](#d24-xvfb-electron-perf-in-ci-approved). |
 | **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
@@ -273,7 +273,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 6. **Config location (**approved Decision 8-A′′′**)**
    - **Project repo (authoritative):** `battleplan/projects/{id}/scoring_config.json` — blast-radius (**D1**) + decision (**D22**) signal tables, weights, caps, **`mandatory_review`**, trigger ratios, cutoffs; committed on **`git.source_branch`** (default `develop`).
    - **Scorer package:** built-in defaults when file missing; same schema.
-   - **Orchestration tab:** edit → Battleplan **battleplan(** project-scope **)** commit on source branch → existing **refresh-from-develop** path (same as post-merge-to-develop in app).
+   - **Orchestration tab:** [**form UX**](#8-orchestration-tab--scoring_config-form-ux-approved) → **Save** → **P1** commit on **`develop`** + **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer (not raw JSON editor).
    - **Per-run `gap_audit.blast_radius_config` override:** **dropped** for v1 (optional later for experiments only).
    - **[Extended sync rule](#8-extended-sync-rule-approved)** (~10:14 PM ET): agents sync working branch with **source branch** (`develop`) at run start, **before each** `score` / `rules` / `applicable` CLI invocation, and **before any planning commit**; Battleplan **steers** all running agents on **P1** commits to `develop` (`scoring_config.json`, ledger epoch, `version_line.json`). **No** scoring-config **drift** drawer.
 
@@ -1794,7 +1794,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 | Surface | Content |
 |---------|---------|
-| **Orchestration tab** | Edit unified **`scoring_config.json`** (**8-A′′′**): brief blast-radius + decision (**D22**) tables — weights, caps, **`mandatory_review`**, trigger ratios, cutoffs; **Save** → commit on **source branch** + refresh-from-develop |
+| **Orchestration tab** | [**Form**](#8-orchestration-tab--scoring_config-form-ux-approved) for **`scoring_config.json`** (**8-A′′′**, ~10:34 PM ET) — not raw JSON |
 | **Project Decisions tab** (**23-B**) | Row badge: **Inferred · score 42%** / **Pending confirm** / **Confirmed**; signal breakdown; **Revert** for notice-tier rows; triage copies in drawer **Pending decisions** tab |
 | **Fallback defaults** | Scorer npm package + `brief-blast-radius-config.ts` / `decision-blast-radius-config.ts` when repo file absent |
 
@@ -2413,6 +2413,33 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 | **Per-run override** | **Dropped** for v1 (defer optional experiment flag unless needed later) |
 | **P1** | Project-scope policy files on **source branch**, not task working branch |
 
+#### 8 — Orchestration tab — `scoring_config` form UX (APPROVED) {#8-orchestration-tab--scoring_config-form-ux-approved}
+
+Chris **Dec 31, 2026, ~10:34 PM ET**. **Closes** former open **8-A′′′** layout row. **Rejected:** what-if / impact **preview** before save (unnecessary).
+
+**Editor:** structured **form**, not a raw JSON textarea. Battleplan serializes to **`battleplan/projects/{id}/scoring_config.json`** on save.
+
+| Section | Fields |
+|---------|--------|
+| **Brief blast-radius (D1)** | One row per signal — **weight** (number), **`mandatory_review`** (checkbox); section-level **trigger ratio**; tier cutoffs **30%** / **60%** (configurable labels: lower / upper notice vs review bands per implementation schema) |
+| **Decision blast-radius (D22-A)** | Same pattern — per-signal **weight**, **`mandatory_review`**; **trigger ratio**; **30%** / **60%** cutoffs |
+| **Gap audit** | **`gap_audit_max_new_tasks_per_audit`** (default **10**, [caps](#d2--d22--queue-caps--gap-audit-limits-approved)) |
+
+**Validation (inline, block Save until fixed):**
+
+- Weights **≥ 0** (no negative)
+- Ratios and cutoffs in **0–1** where applicable
+- **Lower cutoff &lt; upper cutoff** (30% band below 60% band — or schema’s `notice` / `pending_confirm` thresholds)
+
+**Actions:**
+
+| Control | Behavior |
+|---------|----------|
+| **Save** | Valid form → **P1** **battleplan(** **)** commit on **`git.source_branch`** (`develop`) → **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** to all running agents on project ([extended sync](#8-extended-sync-rule-approved)) |
+| **Reset to defaults** | Reload UI from package built-in defaults (prompt confirm); does **not** commit until **Save** |
+
+**Phase:** **Build Phase 3** (with scorer CLI + **6-T**); schema must match CLI reader.
+
 #### Extended sync rule (APPROVED) {#8-extended-sync-rule-approved}
 
 Chris **Dec 31, 2026, ~10:14 PM ET**. **Supersedes** the recommended **“scoring config drift”** drawer warning — **rejected**.
@@ -2467,7 +2494,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 |-------|--------|----------------------|
 | **1** | **Perf + project load/IPC + CI gate + OSS legal baseline** — [NFR-1 baseline](#nfr-1-baseline-measurement) + refactor; **b1** project split + [guardrails](#project-split-b1-approved); [**MIT-0**](#repo-license-mit-0-approved) **`LICENSE`**, **`package.json`** `"license": "MIT-0"`, **`THIRD_PARTY_NOTICES`** (license-checker / package step for Electron ship); **`InteractionTracer`**; **H1–H16**; **24** CI + **xvfb** Electron perf | **NFR-1**, **24**, **b1**, **MIT-0** |
 | **2** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`**, **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B** drawer/tabs/ledger (on Phase 1 APIs); **24-B** UI specs for gap-audit / Needs attention flows; **`score`** stub if needed | **1–5**, **9**–**13**, **22**, **23**, **24-B** (feature UI) |
-| **3** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); **8-A′′′** **`scoring_config.json`** orchestration UX; pin CLI for cloud agents | **6-A′′**, **6-T**, **8** |
+| **3** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E**; [**Orchestration tab form**](#8-orchestration-tab--scoring_config-form-ux-approved) for **`scoring_config.json`**; pin CLI for cloud agents | **6-A′′**, **6-T**, **8** |
 
 **Agent execution rules:**
 
@@ -2651,7 +2678,7 @@ Chris **Dec 31, 2026, ~10:32 PM ET**. Battleplan (**`coin-catcher/battleplan`**)
 
 | Item | Rule |
 |------|------|
-| **`LICENSE`** | Root file with **standard MIT-0** legal text; **`Copyright (c) <YEAR> <COPYRIGHT HOLDER>`** — **holder TBD** (Chris); use agreed placeholder until final |
+| **`LICENSE`** | Root file with **standard MIT-0** legal text; **APPROVED ~10:33 PM ET:** `Copyright (c) 2026 CoinCatcher` (update year at release as needed) |
 | **`package.json`** | `"license": "MIT-0"` (SPDX id) |
 | **Electron packages** | **Still** ship **third-party dependency** license notices — e.g. generated **`THIRD_PARTY_NOTICES`** (or equivalent) via **`license-checker`** / **`license-checker-rseidelsohn`** (or project-standard tool) in **`build:electron`** / release pipeline; MIT-0 on Battleplan does **not** replace notices for bundled Apache/GPL/etc. deps |
 | **Verify** | Release/desktop artifact includes notices file; CI or `npm run verify` step fails if notices generation missing when deps change (implementation detail) |
@@ -2714,10 +2741,9 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 | Area | What’s open |
 |------|-------------|
-| **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
-| **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after open rows Chris cares about are settled |
-| **D11 / factory** | **`versions check`**, manifest sync — [software factory](#deferred--battleplan-project-onboarding--software-factory) only |
-| **Doc** | Target-repo **`AGENTS.md`** for **6-T** impact-analysis + review tags (optional follow-up) |
+| **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after Chris confirms gap-closure decisions are settled (**~10:34 PM ET** — policy/config rows closed) |
+
+**Not gap-closure blockers (tracked elsewhere):** **D11 / factory** (`versions check`) — [deferred factory](#deferred--battleplan-project-onboarding--software-factory); optional target-repo **`AGENTS.md`** for **6-T** impact-analysis tags (follow-up doc).
 
 ---
 
@@ -2749,4 +2775,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3**, **6 git** (~10:12 PM ET), **1-A**, **7-A**, **8-A′′′ + extended sync** (~10:14 PM ET), **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E + sub-details** (~10:11 PM ET), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
+*Plan author: implementation agent. **Gap-closure PR (binding):** full register through **MIT-0**, **D3**, **D2/D22 caps**, **D24 xvfb**, **8 form UX** (~10:34 PM ET). **Still open for this PR:** [BUILD-CHECKLIST generation](#gap-closure-pr--decisions-and-sub-details-still-open) only. **Deferred:** **20-A′**, judge stack, **D21**, factory **D11**.*
