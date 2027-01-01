@@ -20,6 +20,10 @@ export function battleplanProjectDecisionLedgerPath(projectId: string): string {
   return `${battleplanProjectDir(projectId)}/decision_ledger.json`;
 }
 
+export function battleplanProjectJsonPath(projectId: string): string {
+  return `${battleplanProjectDir(projectId)}/project.json`;
+}
+
 export function battleplanTaskDir(projectId: string, taskId: string): string {
   return `${battleplanProjectDir(projectId)}/tasks/${taskId}`;
 }
