@@ -495,22 +495,24 @@ Mirror `TASK_GRAPHS_LOCAL_FILE` pattern in `task-graphs-document.ts` (`read` / `
 2. **Human answer — chat with pairing**  
    If user sends freeform text while prior assistant turn had parsed questions, match `Q1 (title): answer` lines (`formatGrillingReplyAcceptRecommendations` shape) to questions and record.
 
-3. **Agent-emitted `decision` block (primary for agent-finalized decisions)**  
-   Parse fenced JSON from assistant markdown (same pattern as `graph-json-extract.ts`):
+3. **Agent-emitted `BATTLEPLAN_DECISION` (primary for agent-finalized decisions)**  
+   Plain-line token (**gap-closure [D3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d3--hard-cutover-plain-line-agent-handoffs-approved)**; hard cutover ~10:25 PM ET):
 
-   ````markdown
-   ```decision
-   { "decision_id": "G4", "question": "...", "chosen_option": "...", "rationale": "...", "scope": { "kind": "graph", "graph_id": "..." }, "affects_task_ids": [] }
+   ```text
+   BATTLEPLAN_DECISION
+   QUESTION: …
+   CHOSEN_OPTION: …
+   RULE_TYPE: graph
+   SCOPE: graph:<graph_id>
    ```
-   ````
 
-   On assistant message persist (engine poll / `onTaskConversation`), `tryParseDecisionBlocksFromAssistant` → upsert ledger entries (`decided_by: 'agent'`).
+   On assistant message persist, `tryParseBattleplanDecisionFromAssistant` → upsert ledger entries (`decided_by: 'agent'` unless `DECIDED_BY: human`). **No** fenced ```decision``` JSON in gap-closure PR.
 
 4. **REVIEW / merge confirmations**  
    Map high-signal intents (`CURSOR_EXECUTE_PLAN_USER_MESSAGE`, approve merge) to system decisions where the assistant turn included explicit decision ids in plan markdown (optional v1).
 
 5. **Fallback — extract from completed task**  
-   When task → `DONE`, scan last N assistant/user messages + `output_manifest` text for `decision` blocks or grilling Q&A; propose entries with `decided_by: 'system'` and `status: active` only if not duplicate. Lower trust — prefer flagging for human confirm in ledger UI.
+   When task → `DONE`, scan last N messages for grilling Q&A / inference (**not** legacy fences); propose entries with `decided_by: 'system'`. Lower trust — **22-A** / `pending_confirm` per gap plan.
 
 **Cross-graph orchestration approval:** record a synthetic decision entry `kind: prerequisite` linking `from_task_id` → approved downstream scope (metadata only); does not replace semantic Q&A.
 
@@ -542,7 +544,7 @@ Example block:
 ## Decisions already made — do not re-ask
 
 The following decisions are binding for this task. Before asking the human, check this list.
-If you need a different answer, emit a `decision_conflict` (see agent contract) — do not repeat the question.
+If you need a different answer, emit **`BATTLEPLAN_RULE_CONFLICT`** (see agent contract) — do not repeat the question.
 
 - **G4** (task auth-login, graph mds): Use session cookies, not JWT in localStorage. Rationale: …
 - **H2** (task auth-login): MFA deferred to phase 2.
@@ -552,7 +554,7 @@ If you need a different answer, emit a `decision_conflict` (see agent contract) 
 
 - Before emitting `❓` grilling questions, search the **Decisions already made** block and brief `context`.
 - If covered → cite `decision_id` and proceed; do **not** ask the human.
-- To challenge → output fenced `decision_conflict` with `{ decision_id, proposed_option, reason }` → Battleplan surfaces in UI (and optional ledger supersede flow); **no** duplicate grilling.
+- To challenge → **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** + **`CONFLICT:`** lines → **Conflicts** drawer; proposed ledger changes live on the review sub-branch; **no** duplicate grilling.
 
 Record `decision_ids_injected` on dispatch for consumption UI.
 
@@ -561,8 +563,8 @@ Record `decision_ids_injected` on dispatch for consumption UI.
 Each post-completion gap audit (`§ Trigger and cadence`) also **reconciles the ledger**:
 
 1. Load `decision_ledger.json` + completed-task outputs listed in orchestration appendix.
-2. **Extract** new decisions (agent `decision` blocks, missed capture fallback).
-3. **Mark superseded** when audit finds conflicting brief patches or new `decision` with same `dedupe_key`.
+2. **Extract** new decisions (agent **`BATTLEPLAN_DECISION`** tokens, missed capture fallback).
+3. **Mark superseded** when audit finds conflicting brief patches or new decision with same `dedupe_key`.
 4. **Propose brief amendments** that fold active decisions into downstream `brief.context` / `acceptance` (blast-radius rubric applies).
 5. **Structural:** new tasks/edges to implement a decision → `structural-proposal`; revoked/supersede-all on graph partition → human approval if scope is `project` or affects many dependents.
 
@@ -573,7 +575,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 - **Project → Decisions** (or Graph tab sidebar): filter by `graph_id`, status, source task.
 - **Actions:** edit `chosen_option` / rationale (writes new version via supersede chain), **revoke**, **supersede** manually.
 - **Consumption:** per decision, list tasks that injected it (`decision_ids_injected` on dispatch); per task, list decisions received on last execute.
-- **Conflicts:** queue from `decision_conflict` blocks with link to ledger entry.
+- **Conflicts:** queue from **`BATTLEPLAN_RULE_CONFLICT`** with link to ledger entry.
 
 ### Decision ledger — data model / files (additions)
 
@@ -581,7 +583,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 |------|--------|
 | `src/app/core/decision-ledger.ts` | **New** — types, validation, dedupe, scope matching, `decisionsForTask` |
 | `src/app/core/decision-ledger-document.ts` | **New** — JSON document build/parse (mirror `task-graphs-document.ts`) |
-| `src/app/core/decision-json-extract.ts` | **New** — `tryParseDecisionBlocksFromAssistant`, `decision_conflict` |
+| `src/app/core/decision-plain-line-parse.ts` | **New** — `tryParseBattleplanDecisionFromAssistant`, `tryParseBattleplanRuleConflictFromAssistant` (**D3**; replaces fence parsers) |
 | `src/app/core/decision-propagate.ts` | **New** — `formatDecisionsAlreadyMadeBlock`, agent contract markdown |
 | `src/app/data/local-engine.ts` | Record on Send/grill; inject on launch/re-execute/feedback; DONE fallback extract; sync git |
 | `src/app/data/repo*.ts` | read/write `decision_ledger.json` |
@@ -594,7 +596,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 |------|--------|
 | `decision-ledger.test.ts` | Scope filter, supersede chain, dedupe |
 | `decision-propagate.test.ts` | Block formatting, prerequisite rollup |
-| `decision-json-extract.test.ts` | Parse `decision` / `decision_conflict` fences |
+| `decision-plain-line-parse.test.ts` | Parse **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_RULE_CONFLICT`** tokens |
 | **`local-engine.decision-propagation.test.ts`** | **Regression:** record decision on task **A** → execute task **B** → launch prompt contains `decision_id` and “do not re-ask”; mock agent must not receive duplicate question text |
 
 ---
@@ -615,7 +617,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 | `src/app/core/task-brief-diff.ts` | **New** — field-level diff for log / UI |
 | `src/app/core/decision-ledger.ts` | **New** — entry types, scope, dedupe, `decisionsForTask` |
 | `src/app/core/decision-ledger-document.ts` | **New** — git-synced `decision_ledger.json` |
-| `src/app/core/decision-json-extract.ts` | **New** — parse `decision` / `decision_conflict` blocks |
+| `src/app/core/decision-plain-line-parse.ts` | **New** — parse **`BATTLEPLAN_DECISION`** / **`BATTLEPLAN_RULE_CONFLICT`** (**D3**) |
 | `src/app/core/decision-propagate.ts` | **New** — inject “Decisions already made” block + agent contract |
 
 ### Engine
@@ -666,7 +668,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 2. **Integration (orchestration + gap audit):** Completion → audit → dual proposals → Low/Medium auto / High structural → dispatch pause → approve.
 3. **Integration (decision propagation):** Record decision when human answers grilling on task **A** → mark **A** DONE → orchestration dispatches **B** → assert `launchWithFirstMessage` / Cursor `createAgent` prompt contains decision id + “do not re-ask”; optional e2e with mock agent that would have re-asked without block.
 4. **Regression:** Manual gap audit unchanged when orchestration idle; decisions sync round-trip with git mirror mock.
-5. **Edge:** Audit in-flight defer; git sync failure; supersede chain; `decision_conflict` surfaced without duplicate question.
+5. **Edge:** Audit in-flight defer; git sync failure; supersede chain; **`BATTLEPLAN_RULE_CONFLICT`** surfaced without duplicate question.
 6. **Verify:** Full `npm run verify`; >80% coverage on new modules per `code-task-dod.ts`.
 
 ---
@@ -686,7 +688,7 @@ Branch: `cursor/auto-analyze-graph-orchestrate-61b3` (implementation continues o
 9. **API surface:** Structural approve/revert + ledger CRUD/sync.
 10. **store + UI:** Orchestration badges, structural + amendment modals, cadence settings.
 11. **docs:** `TASK_WORKFLOW_LIFECYCLES.md`, `GRAPH_OF_AGENTS.md`, `BATTLEPLAN_STORAGE_V2.md`.
-12. **hardening:** DONE fallback extract, `decision_conflict` flow, rate limits, backoff, `npm run verify`.
+12. **hardening:** DONE fallback extract, rule-conflict token flow, rate limits, backoff, `npm run verify`.
 
 **Note:** Commits **2–4** (decision ledger) address Chris’s re-asking pain **before** or **in parallel with** gap-audit automation; gap audit then maintains ledger + briefs over time.
 
@@ -795,7 +797,7 @@ Chris chose a **blast-radius rubric** on **goal / scope / acceptance** (and esca
 
 This plan adds two complementary mechanisms:
 
-1. **Decision ledger** — git-synced `decision_ledger.json`, capture at human/agent decision time, inject **Decisions already made — do not re-ask** at dispatch, agent contract + `decision_conflict`, UI to view/supersede/revoke and see consumption. Fixes today’s gap: answers live only in local chat and handoff summaries do not carry Q&A across **new** Cursor sessions on dependent tasks.
+1. **Decision ledger** — git-synced `decision_ledger.json`, capture at human/agent decision time (**plain-line tokens**, **D3**), inject **Decisions already made — do not re-ask** at dispatch, **`BATTLEPLAN_RULE_CONFLICT`** agent contract, UI to view/supersede/revoke and see consumption. Fixes today’s gap: answers live only in local chat and handoff summaries do not carry Q&A across **new** Cursor sessions on dependent tasks.
 
 2. **Auto orchestration gap audit** — scoped GAP prompt after each completion, dual JSON contract, **blast-radius rubric** on sensitive brief fields, structural approval UI, dispatch gating. Reconciles ledger and folds decisions into downstream briefs (Low/Medium auto).
 

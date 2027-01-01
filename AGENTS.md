@@ -22,3 +22,15 @@ Code tasks launched from Battleplan also require the mandatory definition of don
 ## Session policy in app
 
 Battleplan prepends `globalAgentSessionPolicyLines()` and git branch policy to every Cursor run (`src/app/core/agent-branch.ts`). Keep that file accurate when changing agent behavior — including the **extended source-branch sync** rule above when wired in app code.
+
+## Agent → Battleplan handoffs (plain-line tokens, D3 ~10:25 PM ET)
+
+**No markdown code fences** for decision ingest in gap-closure work. Put each **token on its own line**, then **`KEY: value`** lines (one line per key). Spec: `docs/specs/auto-analyze-graph-orchestrate-GAPS-PLAN.md` (**D3**).
+
+| Token | When |
+|-------|------|
+| **`BATTLEPLAN_DECISION_CONFIRM_REQUEST`** | Echo suspected new rule before recording; fields: `RULE:`, `RULE_TYPE:`, `SCOPE:`, optional `EFFECTIVE_FROM:` / `EFFECTIVE_UNTIL:` / `RATIONALE:` |
+| **`BATTLEPLAN_DECISION`** | Formal ledger row after confirm or agent-finalized policy; required: `QUESTION:`, `CHOSEN_OPTION:`, `RULE_TYPE:`, `SCOPE:`; optional: `DECISION_ID:`, `DECIDED_BY:`, `RATIONALE:`, semver lines, `SUPERCEDES:` |
+| **`BATTLEPLAN_RULE_CONFLICT`** | Policy clash — then `REVIEW_BRANCH:` and `CONFLICT: <id-a> vs <id-b> — <reason>` |
+
+Legacy fenced **`decision`** / **`decision_conflict`** blocks are **not** parsed (hard cutover).

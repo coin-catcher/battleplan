@@ -30,7 +30,7 @@ Earlier on the same branch (spec only): `4da2a56`, `b419840`, `394b751`.
 
 | Area | Paths |
 |------|--------|
-| Decision ledger | `src/app/core/decision-ledger*.ts`, `decision-propagate.ts`, `decision-json-extract.ts`, `decision-grilling-capture.ts`, `src/app/data/decision-ledger-engine.ts`, repo/IPC/IDB/electron I/O |
+| Decision ledger | `src/app/core/decision-ledger*.ts`, `decision-propagate.ts`, `decision-plain-line-parse.ts` (**D3** replaces `decision-json-extract.ts`), `decision-grilling-capture.ts`, `src/app/data/decision-ledger-engine.ts`, repo/IPC/IDB/electron I/O |
 | Gap audit core | `orchestration-gap-audit.ts`, `brief-blast-radius.ts`, `graph-delta-classify.ts`, `graph-delta-orchestration-parse.ts`, `gap-audit-host.ts`, `task-brief-diff.ts`, `graph-orchestration.ts`, `brainstorm-frontier-probe.ts`, `graph-delta.ts`, `models.ts` |
 | Engine | `src/app/data/local-engine.ts` (ledger + schedule/apply gap audit, structural approve/reject/revert) |
 | API / UI | `battleplan-api.service.ts`, `battleplan-store.service.ts`, `app.component.html/ts` |
@@ -68,7 +68,7 @@ Result: **pass** (build:electron, test:local, test:coverage). Coverage threshold
 |-------|--------|
 | LLM blast-radius tier | **Deterministic score only** in automation; optional `llmTier` parameter exists on `scoreBriefFieldChange` for a future follow-up classifier. Spec: LLM unavailable → deterministic only. |
 | Commit plan | Spec listed **12** commits; delivered **7** implementation commits after **3** spec commits (engine gap-audit + ledger share `local-engine.ts` in one commit). |
-| Decision UX | Ledger **view** on Analyze tab; edit/revoke/supersede UI and `decision_conflict` banner are **partial** (engine parses conflicts; no dedicated conflict queue UI). |
+| Decision UX | Ledger **view** on Analyze tab; edit/revoke/supersede UI partial; fence parsers in `decision-json-extract.ts` → **D3** plain tokens (**GAPS-PLAN** ~10:25 PM ET). |
 | DONE fallback extract | Not implemented (commit 12 hardening item). |
 | `local-engine.orchestration-gap-audit.test.ts` | Covered by unit tests on classifier/parser/host + `graph-orchestration.test.ts` dispatch gate; no full engine integration test file. |
 | `graph-delta-classify` high-tier split | High brief patches are bundled into structural queue via `classifyGraphDeltaOps`; field-level sub-items in UI are not denormalized yet. |
