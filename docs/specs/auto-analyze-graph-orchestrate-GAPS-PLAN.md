@@ -34,11 +34,11 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **Build** | **Phased checklist-driven build** — **three** implementation phases (**6:25 PM ET**); verify between items | **~5:36 PM ET** (Chris); **amended ~6:25 PM ET** | [Build process](#build-process-approved). No local-model phase in this PR. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
-| **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Echoes **`rule_type` + scope** per **9 F′**. |
+| **22** | **A (APPROVED)** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **~4:49 PM ET** (Chris) | **22-D** → [deferred local agents](#deferred--follow-up-pr-local-agents) (~10:21 PM ET). Echoes **`rule_type` + scope** per **9 F′**. |
 | **24** | **B + `develop` CI + CI auto-fix loop (APPROVED)** — **`test-develop.yml`** + **`test-branch.yml`**; dispatch → **`test-branch`** gate → **workflow auto-merge** or drawer fallback | **~10:00–10:07 PM ET** (Chris) | [CI gate](#d24-b-ci--develop-gate-approved) · [failure loop](#d24-b-ci-failure--auto-dispatch-approved) · [fix merge policy](#d24-ci-fix--approved-policy). |
 | **NFR-1** | **Option A + sequencing S1 (APPROVED)** — **all H1–H16**; perf **Phase 1** before gap/scorer work ([build](#build-process-approved)) | **~10:09–10:10 PM ET** (Chris) | Baseline first; perf fixes de-risk later phases. |
 
-*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **24** (**B** + CI cadence), **NFR-1** (**A** + **S1**), **Local scope A**, and **Build** (3 phases, **S1** order). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
+*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22-A** (not **22-D**), **23**, **24** (**B** + CI cadence), **NFR-1** (**A** + **S1**), **Local scope A**, and **Build** (3 phases, **S1** order). **20** / **13L** / **22-D** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -220,7 +220,7 @@ Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work *
 | **2** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:49 PM ET**) — formal/confirmed **active**; inferred → **22-A** |
 | **3** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:50 PM ET**) — conflict queue → supersede; auto-dismiss on revoke/bulk invalidation |
 | **16**, **20** | **Deferred** with local-agents PR — **20-A′** policy **approved** historically; **not** built in gap-closure PR |
-| **22** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~4:49 PM ET**; **22-D** shadow optional, default **off**) |
+| **22** | **APPROVED 22-A** (~4:49 PM ET). **22-D** (local Qwen decision-detection shadow) **deferred** — [local agents](#deferred--follow-up-pr-local-agents) (~10:21 PM ET Chris) |
 | **23** | **APPROVED** (Option **B**, Chris **Dec 31, 2026 ~4:52 PM ET**; **tabbed drawer amended ~4:56 PM ET**) — Decisions tab + task filter + **Needs attention** badge/drawer (3 tabs) |
 
 ---
@@ -261,7 +261,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 3. **Orchestration / task apply (`onOrchestrationGapAuditReply`, **6-T**)**
    - Score proposed planning deltas → **E-auto** if clear, else **E-review** impact sub-branch with **full follow-on set** on branch(es) per **6-A′′**.
    - **Superseded:** `llm_requests`, **`blast-radius-llm-ratings`** fence, `scoreBriefFieldChange(..., llmTier)` merge.
-   - **Optional research:** `blast_radius_local_shadow` telemetry only (**Decision 8**) — must not change routing.
+   - **22-D** local shadow (**deferred** with [local agents](#deferred--follow-up-pr-local-agents); not in gap-closure PR).
 
 4. **Missing impact analysis** — **Decision 7** (**APPROVED ~5:41 PM ET**): never auto-apply; drawer + optional single retry.
 
@@ -353,7 +353,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 2. **Trust / status policy** (**approved Decision 2-B** + **Decision 22-A**):
    - **Human-confirmed** (`decided_by: human`, formal `decision` block, or **`decision-confirm-request`** acceptance) → **`active`** without D22 scoring.
    - **System-inferred** (DONE scan, grilling pairs, free-text inference) → run **decision blast-radius** signal engine (**22-A**); tiered outcome: **`active`**, **`active` with notice**, or **`pending_confirm`**.
-   - Optional **22-D** shadow telemetry when enabled in config — **does not** change status (default **off**).
+   - **22-D** shadow judge **not** in gap-closure PR (**deferred** ~10:21 PM ET).
 
 3. **`afterTaskReachedDone(projectId, taskId)`** in `local-engine.ts` — single funnel called when task newly becomes `DONE`:
    - `updateTask` status `DONE`
@@ -1635,7 +1635,7 @@ Merge **per-project** overrides into `project_config.local_ai_fleet[]` (**roadma
 
 ### Decision 22 — Decision blast radius for auto-inferred ledger rows?
 
-**Status: APPROVED** — Chris selected **Option A**, **Dec 31, 2026, ~4:49 PM ET** (**22-D** shadow optional, default **off**). Implements **[approved Decision 2-B](#decision-2--done-fallback-auto-activate-extracted-entries)** for system-inferred rows.
+**Status: APPROVED** — Chris **Option 22-A**, **Dec 31, 2026, ~4:49 PM ET**. Implements **[approved Decision 2-B](#decision-2--done-fallback-auto-activate-extracted-entries)** for system-inferred rows. **22-D** (local **Qwen** shadow pass: “is this span actually a decision?”) **moved out** of this PR **~10:21 PM ET** → [deferred local agents](#deferred--follow-up-pr-local-agents) (gap-closure ships **no** local model).
 
 #### Problem (Chris)
 
@@ -1736,7 +1736,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 | **22-A (APPROVED)** | Full **signal table** + **tiered outcomes** (`active` / **notice+revert** / `pending_confirm`) + **`decision-confirm-request`** contract | Matches Chris risk model; configurable; reuse Gap 1 engine patterns | More UI + config; tune weights on real transcripts |
 | **22-B** | **Binary** — ratio above single threshold → `pending_confirm`, else `active` | Simple to explain | Loses “active with notice” middle tier; more false binds or more friction |
 | **22-C** | **No scoring** — all system-inferred → `pending_confirm` | Safest | Same as **Decision 2-C**; adoption friction |
-| **22-D** | **22-A** + local **Qwen3.5-4B** **shadow** pass: “is this transcript span actually a decision?” (logprobs); **never** changes status | Research for ORI-style tuning; consistent with **D1/D20** (local judge **invalidation-only**, shadow elsewhere) | Extra compute; must not blur with blast-radius rating |
+| **22-D (deferred — local agents PR)** | **22-A** + local **Qwen3.5-4B** **shadow** pass: “is this transcript span actually a decision?” (logprobs); **never** changes status | Research for ORI-style tuning | **Not** gap-closure scope (~10:21 PM ET Chris) |
 
 **Concrete scenarios (per option):**
 
@@ -1745,9 +1745,9 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - **22-C:** Every DONE grilling extraction → **`pending_confirm`** even for crisp fenced-adjacent Q&A — user must click confirm on “use MIT license for new deps” despite explicit typed yes/no.
 - **22-D:** **22-A** routes reversal to **`pending_confirm`**; shadow judge logs **`P(is_decision)=0.12`** on a casual joke message that falsely triggered `source_free_text_inference` — telemetry for tightening lexicon, **status unchanged**.
 
-**Recommendation:** **22-A** (**approved**) — deterministic table + tiered outcomes + **`decision-confirm-request`** for live human promotion; optional **22-D** shadow telemetry behind config flag (**approved optional**, default **off**). **Binding with approved D2-B:** confirmed/formal → **active**; inferred → **D22**.
+**Recommendation:** **22-A** (**approved** for gap-closure PR). **22-D** preserved for [local agents follow-up](#deferred--follow-up-pr-local-agents) only. **Binding with approved D2-B:** confirmed/formal → **active**; inferred → **22-A**.
 
-**PR placement:** Implement with **Gap 2** ledger extract per approved **D2-B** / **22-A**.
+**PR placement:** **22-A** with **Gap 2** ledger extract (**D2-B**). **No 22-D** in this PR.
 
 ---
 
@@ -1979,7 +1979,7 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 
 **Phasing:**
 
-1. **Gap-closure PR** — invalidation **shadow** judge + evidence cards + telemetry (**ORI-1**); minimal **Decision 15** transport (loopback or in-process).
+1. **Gap-closure PR** — **no** local judge / **no 22-D** (**~10:21 PM ET**); deterministic **22-A** + cloud paths only.
 2. **Follow-up (D21)** — Docker detection/install UX, **dockerode** control plane, **Settings → Local models** UI, first container **`invalidation-judge-default`**.
 3. **Later** — additional specialists per project; shared **models cache** volume; fleet entries in `local_ai_fleet[]`.
 
@@ -2318,7 +2318,7 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 
 | Piece | Rule |
 |-------|------|
-| **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`** flags, trigger ratios, **D1** / **D22** cutoffs; optional `agent_invalidation_thresholds` (**13L**) when [local agents](#deferred--follow-up-pr-local-agents) ships; optional `blast_radius_local_shadow` (research, **22-D**) |
+| **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`**, trigger ratios, **D1** / **D22-A** cutoffs; optional `agent_invalidation_thresholds` (**13L**) when [local agents](#deferred--follow-up-pr-local-agents) ships — **no** **22-D** / `blast_radius_local_shadow` in gap-closure PR |
 | **Readers** | **Shared scorer CLI** (cloud agent VM, local shell, Battleplan) — **same file schema**; package **built-in defaults** only if file **absent** |
 | **Writes** | **Orchestration tab** UI → Battleplan commits to **`git.source_branch`** (default **develop**) — project-level **battleplan(** **)** commit per **6-A′′** / **P1** → **[extended sync steer](#8-extended-sync-rule-approved)** to running agents |
 | **Agents** | **[Extended sync rule](#8-extended-sync-rule-approved)** — standing instructions in **`agent-branch.ts`** / target **`AGENTS.md`** (see below) |
@@ -2420,16 +2420,17 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 
 ## Local judge scope — gap-closure PR (Chris ~6:22–6:25 PM ET) {#local-judge-scope-gap-closure-pr}
 
-**Policy clashes** use **9-RC** only (cloud semantic check → **`BATTLEPLAN_RULE_CONFLICT`** → review sub-branch → **Conflicts** tab → human merge/reject). **Chris Option A (~6:25 PM ET):** this PR ships **no** local model — no GGUF bundle, no **node-llama-cpp** / sidecar, no invalidation judge runtime.
+**Policy clashes** use **9-RC** only (cloud semantic check → **`BATTLEPLAN_RULE_CONFLICT`** → review sub-branch → **Conflicts** tab → human merge/reject). **Chris Option A (~6:25 PM ET):** this PR ships **no** local model — no GGUF bundle, no **node-llama-cpp** / sidecar, no invalidation judge runtime, **no 22-D** Qwen decision-detection shadow (**~10:21 PM ET**).
 
 ---
 
 ## Deferred — follow-up PR: local agents {#deferred--follow-up-pr-local-agents}
 
-**Shelved from gap-closure PR** — Chris **Option A**, **Dec 31, 2026, ~6:25 PM ET**. Full decision prose stays in this plan for reference; **purpose and phase plan to be re-defined** when Chris picks up the follow-up PR.
+**Shelved from gap-closure PR** — Chris **Option A**, **Dec 31, 2026, ~6:25 PM ET**; **22-D** added **~10:21 PM ET**. Full decision prose stays in this plan for reference; **purpose and phase plan to be re-defined** when Chris picks up the follow-up PR.
 
 | Item | Prior status (preserved) | Notes |
 |------|--------------------------|-------|
+| **22-D** | Design in [Decision 22](#decision-22--decision-blast-radius-for-auto-inferred-ledger-rows) | Local **Qwen3.5-4B** **shadow**: “is this transcript span actually a decision?” — logprobs telemetry only; **never** changes ledger status; optional config when local stack ships |
 | **20-A′** | **APPROVED** (~4:09 PM ET) | Bundle **Qwen3.5-4B** default; **ORI-1** ship gate; tiering **F0** / **2B** / **MoE** per **Decision 20** |
 | **Judge call telemetry** | **Approved requirement** | [Calibration v1 table](#approved-requirement--judge-call-telemetry-calibration-v1) |
 | **13L** | **Not approved** (hybrid recommended; aligns with **20-A′**) | Local logprob likelihood |
@@ -2560,7 +2561,6 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
 | **D3** | Legacy fenced **`decision_conflict`** → **9-RC** token migration — **recommendation** only |
 | **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after open rows Chris cares about are settled |
-| **D22** | **22-D** shadow telemetry default **off** — enable in config semantics if built |
 | **D2 / D22** | Caps: `decision_conflicts_pending` / `gap_audit_history` **50 vs 500** in implementation |
 | **D11 / factory** | **`versions check`**, manifest sync — [software factory](#deferred--battleplan-project-onboarding--software-factory) only |
 | **Doc** | Target-repo **`AGENTS.md`** for **6-T** impact-analysis + review tags (optional follow-up) |
