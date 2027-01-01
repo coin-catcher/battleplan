@@ -29,7 +29,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **12** | **A (APPROVED)** — **omit** upcoming rules from all agent prompts; **`upcoming_rules[]`** UI-only (**23-B** Decisions tab) | **Dec 31, 2026, ~6:16 PM ET** (Chris) | **B** / **C** declined. [Decision 12](#decision-12--upcoming-not-yet-effective-version-gated-decisions-in-dispatch). |
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** — **decision** / **battleplan config** / **code** commit taxonomy; path enforcement on working branch | **Dec 31, 2026, ~5:16 PM ET** (Chris) | Taxonomy + **approved** **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** still recommendations only. |
-| **6-T** | **Option E (APPROVED)** — shared **scorer CLI**; **E-auto** / **E-review** / **E-human** lanes per register below | **Dec 31, 2026, ~5:34 PM ET** (Chris) | Flow binding for gap closure. **Sub-details** (tag spellings, sub-branch naming, merge vs cherry-pick, metadata location, stale/conflict handling) = **recommendations pending Chris review** (drafted ~5:29–5:33 ET). |
+| **6-T** | **Option E + sub-details (APPROVED)** — scorer CLI; **E-auto** / **E-review** / **E-human**; [mechanics](#6-t-option-e-sub-details-approved) (~10:11 PM ET) | **~5:34 PM ET** (flow); **sub-details ~10:11 PM ET** | Tokens, review branches, merge, trailers, **M1**/**U1**/**A1**, pending caps. |
 | **Build** | **Phased checklist-driven build** — **three** implementation phases (**6:25 PM ET**); verify between items | **~5:36 PM ET** (Chris); **amended ~6:25 PM ET** | [Build process](#build-process-approved). No local-model phase in this PR. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
@@ -212,7 +212,7 @@ Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work *
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
-| **6-T** | **APPROVED** — **Option E** (Chris **Dec 31, 2026 ~5:34 PM ET**). **Binding:** shared scorer CLI + **8-A′′′** config; **E-auto** / **E-review** (impact analysis sub-branches); **code on working branch only**. **Not binding until Chris reviews:** naming, merge method, metadata, M1/U1/A1, exact tag strings. **6-H** rejected |
+| **6-T** | **APPROVED Option E + sub-details** (~5:34 PM ET flow; **~10:11 PM ET** mechanics) — [sub-details](#6-t-option-e-sub-details-approved). **6-H** rejected |
 | **1** | **APPROVED** (Option **A** amended, Chris **~5:40–5:41 PM ET**) — heuristic gate → **impact analysis** / **6-T E-review** (supersedes `blast-radius-llm-ratings`) |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
 | **4** | **APPROVED** (Option **A′**, Chris **Dec 31, 2026 ~4:56 PM ET**) — high-tier gap-audit approval in **Needs attention** drawer **Approvals** tab |
@@ -2071,7 +2071,7 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 | Lane | When | Git | Battleplan trigger |
 |------|------|-----|-------------------|
 | **E-auto** | Scorer: no change `needs_impact_analysis` | Agent commits **decision** / **battleplan** SHAs on **working branch** per **A′′**; **code** always on working branch | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → fetch + refresh + **re-score** (config per **8-A′′′** drift rule); mismatch → revert + drawer |
-| **E-review** | Any change `needs_impact_analysis: true` (ratio or **`mandatory_review`**) | Agent **must not** commit planning to working branch; **impact analysis** on review sub-branches only | **`BATTLEPLAN_REVIEW_REQUIRED`** (proposed) + sub-branch names → drawer **4-A′** bundle; approve → merge; reject → delete branch |
+| **E-review** | Any change `needs_impact_analysis: true` (ratio or **`mandatory_review`**) | Agent **must not** commit planning to working branch; **impact analysis** on review sub-branches only | **`BATTLEPLAN_REVIEW_REQUIRED`** + branch name lines → drawer **4-A′** bundle; approve → **`git merge`**; reject → delete branch |
 | **E-human** | Chris / drawer / **D9** / **4-A′** (UI) | **Battleplan** commits on working (**R1** when approved) or **P1** branch for project-scope | **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer ( **`createRun` `delivery: 'steer'`** ) |
 
 **E-human queue** (unchanged intent): drawer supersede/revoke/**13R**/**D23**, Decisions tab, **D9**, **4-A′** gap-audit approve, mindmap pin → **`PendingPlanningCommit`** → **R1** flush when approved.
@@ -2131,9 +2131,24 @@ Template for **6-T** (today’s code):
 
 **Status: APPROVED** — Chris **Dec 31, 2026, ~5:34 PM ET** (flow enumerated in [decision register](#decision-register)). Earlier draft **~5:29–5:33 PM ET** preserved below as implementation spec; **supersedes** **~5:25 PM** no-sub-branch mixture, **~5:23 PM** tokens-without-scorer, **6-H** fence (**rejected**).
 
-**Recommendations pending Chris review (not part of 5:34 approval):** exact tag spellings (`BATTLEPLAN_DECISIONS_UPDATED`, `BATTLEPLAN_GRAPH_UPDATED`, `BATTLEPLAN_REVIEW_REQUIRED`, `BATTLEPLAN_BRANCH_REFRESH_REQUIRED`); sub-branch patterns (`--bp-decisions-review-`, `--bp-graph-review-`); approve = **merge** vs cherry-pick; metadata in trailers vs `reviews/{change_id}.json`; stale/conflict/TTL options **M1**/**U1**/**A1**; scorer package name/path; **B3**/**R1**/**P1**/**`pushPlanningFilesToBranch`**.
+**Sub-details (APPROVED ~10:11 PM ET):** [binding table](#6-t-option-e-sub-details-approved). **Still open:** scorer package name/path; **B3** / **R1** / **P1** / **`pushPlanningFilesToBranch`** (recommendations only).
 
-**Plain-line tokens (approved with **9-RC** / **F′**, ~6:05–6:06 PM ET):** **`BATTLEPLAN_RULE_CONFLICT`** (halt + report; no fence); companion lines **`REVIEW_BRANCH: <ref>`**, **`CONFLICT: <id-a> vs <id-b> — <reason>`**. Agent runs **`rules`/`applicable`** after **`develop`** sync before binding policy or semantic conflict check.
+**Plain-line tokens:** **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC**, ~6:05 PM ET) + **`REVIEW_BRANCH:`** / **`CONFLICT:`** lines; planning tags below (**6-T**, ~10:11 PM ET). Agent runs **`rules`/`applicable`** after **`develop`** sync before binding policy or semantic conflict check.
+
+##### 6-T Option E — sub-details (APPROVED) {#6-t-option-e-sub-details-approved}
+
+Chris **Dec 31, 2026, ~10:11 PM ET** — adopts prior recommendations as **binding** for gap-closure implementation.
+
+| # | Topic | Approved rule |
+|---|--------|----------------|
+| **1** | **Review sub-branch naming** | `{working-branch}--bp-graph-review-{n}` and `{working-branch}--bp-decisions-review-{n}` (`{n}` monotonic per working branch + kind; valid git ref names) |
+| **2** | **Plain-line tokens** | **`BATTLEPLAN_DECISIONS_UPDATED`**, **`BATTLEPLAN_GRAPH_UPDATED`**, **`BATTLEPLAN_REVIEW_REQUIRED`** (plus **lines listing each review branch name**), **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** (Battleplan → agent steer); plus **`BATTLEPLAN_RULE_CONFLICT`** for **9-RC** |
+| **3** | **Approve merge** | **`git merge`** review sub-branch → working — **one merge commit per sub-branch**; **not** cherry-pick |
+| **4** | **Metadata** | Git **commit trailers** only — e.g. **`Battleplan-Change-Id`**, **`Battleplan-Base-Hash`**, **`Battleplan-Group-Id`**, **`Battleplan-Task`**, … — **no** `reviews/*.json` sidecar |
+| **5** | **M1 stale review** | Drawer **“stale — re-propose”**; agent **rebase**; **no** auto 3-way JSON merge |
+| **6** | **U1 merge conflict** at approve | **Fail** + re-propose; Battleplan JSON merge tool (**U2**) **later** |
+| **7** | **A1 abandoned branches** | Delete review branches when task **DONE** / **ABANDONED** or **7 days** idle |
+| **8** | **Pending review caps** | **Max one** pending **graph** review and **one** pending **decisions** review **per task**; a **new** proposal **updates** the existing pending review (same slot), not a second parallel branch |
 
 **Retained guardrails:** **S1**, **V1**, **C1**, **F1** under Option E; **S2**/**S3**/**F2** superseded.
 
@@ -2153,7 +2168,7 @@ Keeps **Decision 1-A** intact. Agent **standing order:** after **`develop`** syn
 
 1. Agent runs scorer → all targeted changes pass (no `needs_impact_analysis`).
 2. Agent commits on **working branch** only: separate **decision** / **battleplan** commits per **A′′**; **code** commits separate; never mixed paths.
-3. After push, final lines: **`BATTLEPLAN_DECISIONS_UPDATED`** and/or **`BATTLEPLAN_GRAPH_UPDATED`** (**spellings proposed**).
+3. After push, final lines: **`BATTLEPLAN_DECISIONS_UPDATED`** and/or **`BATTLEPLAN_GRAPH_UPDATED`** (**approved ~10:11 PM ET**).
 4. Battleplan **`refreshPlanningFromWorkingBranch`** + runs **same CLI** on imported state; if re-score disagrees with agent’s claimed pass → **`git revert`** planning SHA(s) on working branch (or Battleplan revert commit) + **drawer** item — **never** leave violating state binding.
 
 **Scenario (E-auto):** Low-tier ledger append → agent `decisions(…)` SHA + `BATTLEPLAN_DECISIONS_UPDATED` → refresh + verify passes → dispatch rebinding.
@@ -2162,17 +2177,17 @@ Keeps **Decision 1-A** intact. Agent **standing order:** after **`develop`** syn
 
 Agent **must not** write planning files on **working branch**. For decision vs graph intents, optional **two** review refs branched from **current working tip**:
 
-| Kind | Proposed branch pattern | Example |
+| Kind | Branch pattern (**approved ~10:11 PM ET**) | Example |
 |------|-------------------------|---------|
 | Decisions | `{working}--bp-decisions-review-{n}` | `cursor/auth-a1b2c3d4--bp-decisions-review-1` |
 | Graph/config | `{working}--bp-graph-review-{n}` | `cursor/auth-a1b2c3d4--bp-graph-review-1` |
 
-`{n}` monotonic per working branch + kind (**proposed**). Valid git ref names (no spaces; `--` allowed).
+`{n}` monotonic per working branch + kind. **At most one pending per kind per task** — new proposal **replaces/updates** the open review branch ([cap **#8**](#6-t-option-e-sub-details-approved)).
 
 1. Agent commits planning changes **only** on the review branch(es) with **A′′** messages + metadata (below).
-2. Agent ends reply with **`BATTLEPLAN_REVIEW_REQUIRED`** (**proposed**) and lines listing each review branch name (and optional one-line summary).
-3. Battleplan diffs review tip vs **working** (merge-base), runs scorer CLI on proposed delta, builds **4-A′** drawer rows (collapsed where/what/consequence; expanded diff, scorer output, rationale from message/sidecar).
-4. **Approve (recommended: `git merge` review → working**, one merge commit per sub-branch; cherry-pick alternative for single-commit reviews — **unapproved** which default): merge to working → **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer to agent.
+2. Agent ends reply with **`BATTLEPLAN_REVIEW_REQUIRED`** and lines listing each review branch name (and optional one-line summary).
+3. Battleplan diffs review tip vs **working** (merge-base), runs scorer CLI on proposed delta, builds **4-A′** drawer rows (collapsed where/what/consequence; expanded diff, scorer output, rationale from commit message + **trailers**).
+4. **Approve (~10:11 PM ET):** **`git merge`** review → working (**one merge commit per sub-branch**); then **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer to agent. **Merge conflict** → **U1** (fail + re-propose).
 5. **Reject:** delete remote review branch; optional reject note via steer; drawer closed.
 
 **Code changes:** always on **working branch**, never on review sub-branches.
@@ -2200,16 +2215,16 @@ Each scored unit carries (**proposed** field names):
 | `rationale`, `evidence`, `likelihood_pct` | UI + audit |
 | `group_id` | Tie multi-field edits one **4-A′** row |
 
-**Where stored (proposed):** Git trailers (`Battleplan-Change-Id`, `Battleplan-Base-Hash`, `Battleplan-Group-Id`, …) on review/auto commits **and/or** sidecar `battleplan/projects/{id}/reviews/{change_id}.json` committed on the **review** branch.
+**Where stored (APPROVED ~10:11 PM ET):** Git **commit trailers** only — **`Battleplan-Change-Id`**, **`Battleplan-Base-Hash`**, **`Battleplan-Group-Id`**, **`Battleplan-Task`**, … on review / **E-auto** commits. **No** `reviews/*.json` sidecar.
 
-##### Open mechanics (options + recommendation)
+##### Mechanics (approved ~10:11 PM ET)
 
-| Topic | Options | Recommendation | Scenario |
-|-------|---------|----------------|----------|
-| **Stale review** (working moved after **E-auto** / **E-human**) | **M1** reject merge, drawer “stale — re-propose”; **M2** JSON 3-way merge auto | **M1** + offer “rebase review” helper for agent | Auto ledger commit lands while `…-review-1` open → `base_hash` mismatch → row shows stale |
-| **Multiple pending reviews** | One row per sub-branch vs per `group_id` | **Per sub-branch** queue; max one open per `{working,kind}` optional cap (**unapproved**) | Two graph reviews `…-review-1` and `…-2` → two **Approvals** rows |
-| **Abandoned review branches** | **A1** TTL delete; **A2** manual only | **A1** on task **DONE**/**ABANDONED** + 7d idle (**TTL proposed**) | Agent never gets `REVIEW_REQUIRED` merged; branch pruned on task close |
-| **Merge conflicts** at approve | **U1** fail + re-propose; **U2** Battleplan JSON merge tool | **U1** default; **U2** later | Concurrent edits to same brief field |
+| Topic | Approved behavior | Scenario |
+|-------|-------------------|----------|
+| **Stale review** (**M1**) | Drawer **“stale — re-propose”**; agent **rebase**; **no** auto 3-way merge | **E-auto** lands on working while `…-review-1` open → `base_hash` mismatch → stale row |
+| **Pending caps** | **One** pending graph + **one** pending decisions review **per task**; new proposal **updates** existing | Second graph proposal reuses slot — not two parallel `…-review-1` and `…-review-2` rows |
+| **Abandoned branches** (**A1**) | Delete review branches on task **DONE** / **ABANDONED** or **7 days** idle | Task closed without merge → branch pruned |
+| **Merge conflicts** (**U1**) | Approve **fails** + re-propose; **U2** JSON merge tool **later** | Concurrent brief field edit at merge time |
 | **Token without diff / diff without token** | See table below (**unchanged intent**, applies to **E-auto** tags) | Warnings + one-click refresh / revert | Tag fired but no new planning SHA |
 
 | Condition | Behavior |
@@ -2411,7 +2426,6 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 | Area | What’s open |
 |------|-------------|
 | **D24** | **xvfb** Electron: same **`test-develop`** job vs separate **nightly**? (**CI-fix a2/b2/c1 approved ~10:07 PM ET**) |
-| **6-T Option E** | Sub-details **not binding:** review sub-branch naming, **`BATTLEPLAN_*` tag spellings**, merge vs cherry-pick on approve, metadata/trailers vs sidecar JSON, **M1** stale review / **U1** merge conflict / **A1** abandoned-branch TTL, max pending reviews per kind |
 | **6 git mechanics** | **B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`** — **recommended**, not Chris-approved |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
 | **8-A′′′** | **Scoring config drift** drawer warning — **recommended**, confirm for v1 |
@@ -2454,4 +2468,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3** (perf → gap/extractor → scorer), **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
+*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3** (perf → gap/extractor → scorer), **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E + sub-details** (~10:11 PM ET), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
