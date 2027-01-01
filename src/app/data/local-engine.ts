@@ -132,9 +132,16 @@ import {
   type TaskBriefBuildInput,
 } from '../core/task-brief';
 import {
+  AUTHORITATIVE_RUN_SETTLE_MS,
+  authoritativeAgentRunFailed,
+  authoritativeWorkflowMayComplete,
+  substantiveTerminalErrorReply,
+} from '../core/agent-authoritative-completion';
+import {
   agentTurnMayCompleteWorkflow,
   normalizeAgentRunStatus,
 } from '../core/agent-run-completion';
+import { isTransientOperationError } from '../core/transient-operation-errors';
 import { planTaskWorkflowReconcile } from '../core/agent-workflow-reconcile';
 import { orchestrationAutoApproveAssistant } from '../core/orchestration-task-advance';
 import {
@@ -499,11 +506,22 @@ function battleplanTestRecomputePendingDelayMs(): number {
   return Number(host.process?.env?.['BATTLEPLAN_TEST_RECOMPUTE_PENDING_DELAY_MS'] ?? 0);
 }
 
+function battleplanTestSettleMs(): number | undefined {
+  const host = globalThis as typeof globalThis & {
+    process?: { env?: Record<string, string | undefined> };
+  };
+  const raw = host.process?.env?.['BATTLEPLAN_TEST_SETTLE_MS'];
+  if (raw === undefined || raw === '') return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export class LocalEngine {
   private readonly queuedCursorRuns = new Map<string, QueuedCursorRun[]>();
   private readonly cursorPendingDialog = new Map<string, GrillingQuestion[]>();
   private readonly orchestrationProjectMutex = new AsyncMutexMap();
   private readonly mergeBySourceBranchMutex = new AsyncMutexMap();
+  private readonly pendingRunCompletionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   private cursorDialogKey(scope: 'project' | 'task', ownerId: string): string {
     return `${scope}:${ownerId}`;
@@ -3648,6 +3666,7 @@ export class LocalEngine {
         feedbackBody,
         { baseBranch: base, agentBranch },
       );
+      await this.beginTaskRunDispatch(active);
       const run = await this.createCursorRunWithBusySteer(agentId, {
         text: promptText,
         mode: runMode,
@@ -3655,9 +3674,7 @@ export class LocalEngine {
         delivery,
       });
       if (codeAgent) await this.bumpAgentUsage(active.project_id, codeAgent.agent_id);
-      active.latest_run_id = run.id;
-      active.updated_at = this.now();
-      await this.repo.saveTask(active);
+      await this.completeTaskRunDispatch(taskId, run.id);
       const saved = await this.record({
         scope: 'task',
         project_id: active.project_id,
@@ -3672,10 +3689,10 @@ export class LocalEngine {
       await this.captureGrillingDecisionsFromFeedback(active, project, feedback, priorMessages, saved.message_id);
       return saved;
     } catch (error) {
-      if (active.status === 'DOING') {
-        applyTaskStatusTransition(active, 'REVIEW', 'manual');
-        active.updated_at = this.now();
-        await this.repo.saveTask(active);
+      if (isTransientOperationError(error)) {
+        await this.failTaskRunDispatch(taskId);
+      } else {
+        await this.failTaskRunDispatch(taskId, { toReview: true });
       }
       throw error;
     }
@@ -4649,10 +4666,16 @@ export class LocalEngine {
       const runSource = { ...run, status: normalizeAgentRunStatus(run.status) };
       if (target.scope === 'task') {
         const taskRow = await this.repo.getTask(target.taskId);
-        if (!taskRow || taskRow.latest_run_id !== run.id) continue;
-        const mayApply = (runSource.status === 'FINISHED' && isSubstantiveAgentResponse(replyText, runSource))
-          || agentTurnMayCompleteWorkflow(replyText, runSource);
-        if (mayApply) await this.applyTaskRun(target.taskId, run);
+        if (!taskRow || taskRow.latest_run_id !== run.id || taskRow.run_dispatch_in_flight) continue;
+        if (runSource.status === 'FINISHED' && authoritativeWorkflowMayComplete(replyText, runSource)) {
+          await this.scheduleAuthoritativeTaskRunCompletion(taskRow, run);
+        } else if (authoritativeAgentRunFailed(runSource) && substantiveTerminalErrorReply(replyText, runSource)) {
+          await this.failTaskRunDispatch(target.taskId, {
+            toReview: true,
+            errorMessage: replyText.slice(0, 500) || `Agent run ${runSource.status}`,
+            runId: run.id,
+          });
+        }
       } else if (agentTurnMayCompleteWorkflow(replyText, runSource)) {
         await this.applySubprojectParentRun(target.projectId, run);
         await this.applyRootProjectRun(target.projectId, run);
@@ -4791,10 +4814,132 @@ export class LocalEngine {
     }
   }
 
+  private async beginTaskRunDispatch(task: ProjectTask): Promise<void> {
+    task.run_dispatch_in_flight = true;
+    task.agent_run_error = undefined;
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
+  private async completeTaskRunDispatch(taskId: string, runId: string): Promise<void> {
+    const task = await this.requireTaskById(taskId);
+    task.latest_run_id = runId;
+    task.run_dispatch_in_flight = false;
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
+  private async failTaskRunDispatch(
+    taskId: string,
+    options?: { toReview?: boolean; errorMessage?: string; runId?: string },
+  ): Promise<void> {
+    const task = await this.repo.getTask(taskId);
+    if (!task) return;
+    task.run_dispatch_in_flight = false;
+    if (options?.errorMessage) {
+      task.agent_run_error = {
+        run_id: options.runId ?? task.latest_run_id ?? '',
+        message: options.errorMessage,
+        at: this.now(),
+      };
+    }
+    if (options?.toReview && task.status === 'DOING') {
+      applyTaskStatusTransition(task, 'REVIEW', 'manual');
+    }
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
+  private async agentHasNewerNonTerminalRun(agentId: string, runId: string): Promise<boolean> {
+    try {
+      const runs = await this.cursor.listRuns(agentId);
+      for (const candidate of runs) {
+        if (candidate.id === runId) continue;
+        const status = normalizeAgentRunStatus(candidate.status);
+        if (status === 'RUNNING' || status === 'CREATING' || status === 'PENDING') return true;
+      }
+    } catch {
+      // Ignore list failures — treat as no newer run.
+    }
+    return false;
+  }
+
+  private async scheduleAuthoritativeTaskRunCompletion(task: ProjectTask, run: CursorRun): Promise<void> {
+    const taskId = task.task_id;
+    const agentId = task.cursor_agent_id;
+    const runId = run.id;
+    if (!agentId || !runId) return;
+    const key = `${taskId}:${runId}`;
+    const prev = this.pendingRunCompletionTimers.get(key);
+    if (prev) clearTimeout(prev);
+    const settleMs = battleplanTestSettleMs() ?? AUTHORITATIVE_RUN_SETTLE_MS;
+    if (settleMs <= 0) {
+      await this.finishAuthoritativeTaskRunCompletion(taskId, agentId, runId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.pendingRunCompletionTimers.delete(key);
+      void this.finishAuthoritativeTaskRunCompletion(taskId, agentId, runId);
+    }, settleMs);
+    this.pendingRunCompletionTimers.set(key, timer);
+  }
+
+  private async finishAuthoritativeTaskRunCompletion(
+    taskId: string,
+    agentId: string,
+    runId: string,
+  ): Promise<void> {
+    let task = await this.repo.getTask(taskId);
+    if (!task || task.latest_run_id !== runId || task.run_dispatch_in_flight) return;
+    let run: CursorRun;
+    try {
+      run = await this.cursor.getRun(agentId, runId);
+    } catch {
+      return;
+    }
+    const runStatus = normalizeAgentRunStatus(run.status);
+    if (runStatus !== 'FINISHED') return;
+    if (await this.agentHasNewerNonTerminalRun(agentId, runId)) {
+      if (task.status !== 'DOING' && task.status !== 'REVIEW') return;
+      try {
+        applyTaskStatusTransition(task, 'DOING', 'execute_or_send');
+        task.updated_at = this.now();
+        await this.repo.saveTask(task);
+      } catch {
+        // ignore illegal transition
+      }
+      return;
+    }
+    const messages = await this.repo.listTaskMessages(taskId);
+    const assistant = messages.find((message) => message.role === 'assistant' && message.run_id === runId);
+    const runSource: AgentRunTextSource = { ...run, status: runStatus };
+    const assistantText = assistant?.content ?? await this.assistantText(agentId, run);
+    const project = await this.requireProject(task.project_id);
+    const artifacts = await this.repo.listArtifacts('task', taskId);
+    const shouldAutoBuild = orchestrationShouldAutoExecutePlanBuild({
+      orchestrationRunning: project.graph_orchestration?.status === 'running',
+      messages,
+      taskId,
+      taskStatus: task.status,
+      latestAgentRun: runSource,
+      artifacts,
+    });
+    if (!shouldAutoBuild && !authoritativeWorkflowMayComplete(assistantText, runSource)) return;
+    await this.applyTaskRun(taskId, { ...run, status: runStatus });
+  }
+
+  async clearAgentRunError(taskId: string): Promise<ProjectTask> {
+    const task = await this.requireTaskById(taskId);
+    task.agent_run_error = undefined;
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+    return task;
+  }
+
   private async applyTaskRun(taskId: string, run: CursorRun): Promise<void> {
     const runStatus = normalizeAgentRunStatus(run.status);
     let task = await this.repo.getTask(taskId);
-    if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED') return;
+    if (!task || task.latest_run_id !== run.id || runStatus !== 'FINISHED' || task.run_dispatch_in_flight) return;
     if (task.output_type === 'subproject') return;
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const transcript = await this.repo.listTaskMessages(taskId);
@@ -5392,13 +5537,29 @@ export class LocalEngine {
     const runStatus = normalizeAgentRunStatus(run.status);
     const runSource: AgentRunTextSource = { ...run, status: runStatus };
     const assistantText = assistant?.content ?? await this.assistantText(task.cursor_agent_id, run);
-    const terminalReply = agentTurnMayCompleteWorkflow(assistantText, runSource);
+    const newerRun = await this.agentHasNewerNonTerminalRun(task.cursor_agent_id, task.latest_run_id);
+    const terminalReply = authoritativeWorkflowMayComplete(assistantText, runSource, {
+      agentHasNewerNonTerminalRun: newerRun,
+    });
     let action = planTaskWorkflowReconcile({
       status: task.status,
       pendingAction: task.pending_action,
       runStatus,
       terminalReply,
     });
+    if (
+      !terminalReply
+      && authoritativeAgentRunFailed(runSource)
+      && substantiveTerminalErrorReply(assistantText, runSource)
+      && task.status === 'DOING'
+    ) {
+      await this.failTaskRunDispatch(task.task_id, {
+        toReview: true,
+        errorMessage: assistantText.slice(0, 500) || `Agent run ${runStatus}`,
+        runId: task.latest_run_id,
+      });
+      return await this.requireTaskById(task.task_id);
+    }
     if (
       action === 'none'
       && !terminalReply
@@ -5429,7 +5590,7 @@ export class LocalEngine {
       return task;
     }
     if (action === 'apply_finished_run') {
-      await this.applyTaskRun(task.task_id, { ...run, status: runStatus });
+      await this.scheduleAuthoritativeTaskRunCompletion(task, { ...run, status: runStatus });
       const updated = await this.repo.getTask(task.task_id);
       return updated ?? task;
     }
@@ -5904,7 +6065,7 @@ export class LocalEngine {
       await this.repo.saveTask(task);
       return userRecord;
     } catch (error) {
-      if (task.status === 'DOING') {
+      if (!isTransientOperationError(error) && task.status === 'DOING') {
         applyTaskStatusTransition(task, 'REVIEW', 'manual');
         task.updated_at = this.now();
         await this.repo.saveTask(task);

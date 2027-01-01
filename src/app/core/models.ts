@@ -198,6 +198,10 @@ export interface ProjectTask {
   /** When true, Battleplan sends Cursor runs in plan mode for this task agent. */
   cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
+  /** True while createRun is in flight — ignore terminal runs for other ids. */
+  run_dispatch_in_flight?: boolean;
+  /** Last terminal agent failure for the task panel banner + Retry. */
+  agent_run_error?: { run_id: string; message: string; at: string };
   pending_action?: 'merge';
   /** Approve / NO_HUMAN_REVIEW auto-merge recovery (serialized per Source branch). */
   merge_recovery?: import('./task-merge-recovery').TaskMergeRecoveryState;

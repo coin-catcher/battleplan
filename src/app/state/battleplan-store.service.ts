@@ -132,6 +132,8 @@ import {
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
 import { buildGrillingFullDetailsSteerMessage } from '../core/grilling-format-contract';
+import type { AgentLivePhase } from '../core/cursor-agent-sse';
+import { electronBridge } from '../data/electron-bridge';
 import {
   compareOrchestrationDispatchOrder,
   isOrchestrationRunActive,
@@ -226,6 +228,46 @@ export class BattleplanStore {
       refreshOutput: (task) => this.refreshOutput(task),
     });
     this.api.onWorkspaceChange((event) => this.scheduleWorkspaceIngest(event.project_id, event.areas));
+    const bridge = electronBridge();
+    if (bridge) {
+      bridge.on('battleplan:agent-live', (payload) => this.ingestAgentLiveEvent(payload));
+    }
+  }
+
+  private ingestAgentLiveEvent(payload: unknown): void {
+    const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+    const taskId = typeof record['taskId'] === 'string' ? record['taskId'] : '';
+    const phase = typeof record['phase'] === 'string' ? record['phase'] as AgentLivePhase : 'idle';
+    const at = typeof record['at'] === 'string' ? record['at'] : new Date().toISOString();
+    if (!taskId) return;
+    this.agentLiveByTaskId.update((current) => ({ ...current, [taskId]: { phase, at } }));
+    if (phase === 'finished' || phase === 'error' || phase === 'running' || phase === 'thinking' || phase === 'tool_call') {
+      void this.api.listTaskMessages(taskId, { syncAgent: true }).then((result) => {
+        if (this.watchingTaskChat(taskId, this.selection()) || result.task.status === 'DOING') {
+          this.applyTaskConversation(result);
+        }
+      }).catch(() => undefined);
+    }
+  }
+
+  agentLiveLabel(taskId: string): string | null {
+    const live = this.agentLiveByTaskId()[taskId];
+    if (!live) return null;
+    switch (live.phase) {
+      case 'running': return 'Agent: Running';
+      case 'thinking': return 'Agent: Thinking';
+      case 'tool_call': return 'Agent: Tool call';
+      case 'finished': return 'Agent: Finished';
+      case 'error': return 'Agent: Error';
+      default: return null;
+    }
+  }
+
+  async clearAgentRunError(taskId: string): Promise<void> {
+    await this.run(async () => {
+      const updated = await this.api.clearAgentRunError(taskId);
+      this.replaceTask(updated);
+    });
   }
 
   readonly mindmapHighlightedTaskIds = signal<string[]>([]);
@@ -244,6 +286,7 @@ export class BattleplanStore {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly busy = signal(false);
+  readonly agentLiveByTaskId = signal<Record<string, { phase: AgentLivePhase; at: string }>>({});
   /** Cursor chat wait UI: idle | waiting on agent reply. */
   readonly chatAgentWaitMode = signal<'idle' | 'waiting'>('idle');
   readonly pendingReply = computed(() => this.chatAgentWaitMode() !== 'idle');
@@ -3301,6 +3344,7 @@ export class BattleplanStore {
       (id) => this.subprojectCursorAgentId(id),
       (taskId) => this.taskChatCache.get(taskId)?.messages ?? [],
     );
+    void this.api.syncAgentStatusWatches(this.tasks());
   }
 
   private async syncTaskPanelAfterOpen(
@@ -3796,7 +3840,13 @@ export class BattleplanStore {
   private scheduleWorkspaceIngest(projectId: string, areas: WorkspaceChangeArea[]): void {
     if (projectId !== this.projectId()) return;
     this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
+    const urgent = areas.some((area) => area === 'needs_attention' || area === 'orchestration');
     if (this.workspaceIngestTimer) clearTimeout(this.workspaceIngestTimer);
+    if (urgent) {
+      this.workspaceIngestTimer = undefined;
+      void this.ingestWorkspaceChanges();
+      return;
+    }
     this.workspaceIngestTimer = setTimeout(() => {
       void this.ingestWorkspaceChanges();
     }, 80);

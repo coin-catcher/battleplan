@@ -67,6 +67,28 @@ export class BattleplanApi {
     return this.workspaceBus.subscribe(listener);
   }
 
+  async syncAgentStatusWatches(tasks: ProjectTask[]): Promise<void> {
+    const bridge = electronBridge();
+    if (!bridge) return;
+    const watches = tasks
+      .filter((task) => task.cursor_agent_id && (
+        task.status === 'DOING'
+        || task.status === 'REVIEW'
+        || task.merge_recovery?.phase === 'syncing'
+        || task.merge_recovery?.phase === 'merge_retry'
+      ))
+      .map((task) => ({
+        agentId: task.cursor_agent_id as string,
+        taskId: task.task_id,
+        projectId: task.project_id,
+      }));
+    await bridge.invoke('agent-monitor:sync-watches', { watches });
+  }
+
+  clearAgentRunError(taskId: string): Promise<ProjectTask> {
+    return this.engine.clearAgentRunError(taskId);
+  }
+
   listProjects(): Promise<Project[]> {
     return this.engine.listProjects();
   }

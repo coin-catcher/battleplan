@@ -1,4 +1,5 @@
 import type { ChatMessage, ProjectTask, TaskStatus } from './models';
+import { authoritativeWorkflowMayComplete } from './agent-authoritative-completion';
 import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from './agent-run-completion';
 import { isSubstantiveAgentResponse, isTerminalAgentRunStatus, type AgentRunTextSource } from './agent-run-response';
 import { taskNeedsDoingBackgroundPoll } from './task-state-machine';
@@ -132,9 +133,10 @@ export function shouldCoalesceInboundTaskStatus(
   const runId = live.latest_run_id ?? inbound.latest_run_id;
   const assistant = latestRunAssistantMessage(messages, inbound.task_id, runId);
   const assistantText = assistant?.content ?? '';
+  const runStatus = (latestRun?.status ?? '').trim().toUpperCase();
   const terminalFromRun = latestRun
-    && isTerminalAgentRunStatus(latestRun.status)
-    && agentTurnMayCompleteWorkflow(assistantText, latestRun);
+    && runStatus === 'FINISHED'
+    && authoritativeWorkflowMayComplete(assistantText, latestRun);
   if (
     (inbound.status === 'REVIEW' || inbound.status === 'DONE')
     && terminalFromRun
@@ -144,7 +146,10 @@ export function shouldCoalesceInboundTaskStatus(
   if (
     inbound.status === 'REVIEW'
     && assistant
-    && agentTurnMayCompleteWorkflow(assistant.content, latestRun ?? { result: assistant.content })
+    && authoritativeWorkflowMayComplete(
+      assistant.content,
+      latestRun ?? { status: 'FINISHED', result: assistant.content },
+    )
   ) {
     return false;
   }

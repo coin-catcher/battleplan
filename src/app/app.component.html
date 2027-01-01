@@ -955,6 +955,15 @@
         @if (store.selectedTask(); as task) {
           <section class="panel chat-layout task-page">
             <header class="task-page-header">
+              @if (store.agentLiveLabel(task.task_id); as agentLive) {
+                <p class="agent-live-indicator" data-testid="task-agent-live-status">{{ agentLive }}</p>
+              }
+              @if (task.agent_run_error; as agentError) {
+                <p class="agent-run-error-banner" data-testid="task-agent-run-error">
+                  {{ agentError.message }}
+                  <button type="button" class="ghost" (click)="store.clearAgentRunError(task.task_id)">Dismiss</button>
+                </p>
+              }
               <nav class="task-page-tabs" role="tablist" aria-label="Task sections">
                 <button
                   type="button"

@@ -42,12 +42,14 @@ import type {
 import { attachExternalLinkHandlers } from './external-links';
 import { openExternalUrlIfAllowed } from './open-external-url';
 import { scheduleDeferredStartupWork } from './startup-schedule';
+import { AgentStatusMonitor } from './agent-status-monitor';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
 
 let mainWindow: BrowserWindow | null = null;
 let repository: FileRepository | null = null;
+let agentStatusMonitor: AgentStatusMonitor | null = null;
 let pendingRelease: { version: string; asset: GithubReleaseAsset } | null = null;
 let windowStateSaveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -286,6 +288,15 @@ function registerRepositoryHandlers(): void {
       if (typeof patch.closeEnabled === 'boolean') {
         setCloseProjectEnabled(patch.closeEnabled);
       }
+      return { ok: true };
+    },
+    'agent-monitor:sync-watches': async (payload) => {
+      const data = payload as { watches?: Array<{ agentId: string; taskId: string; projectId: string }> };
+      const config = await repo().readAppConfig();
+      const apiKey = config.cursor_api_key?.trim();
+      if (!apiKey) return { ok: false, reason: 'missing_cursor_api_key' };
+      agentStatusMonitor ??= new AgentStatusMonitor(() => mainWindow);
+      agentStatusMonitor.syncWatches(data.watches ?? [], apiKey);
       return { ok: true };
     },
     'menu:rebuild': async (payload) => {
@@ -530,5 +541,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  agentStatusMonitor?.dispose();
+  agentStatusMonitor = null;
   if (process.platform !== 'darwin') app.quit();
 });
