@@ -37,15 +37,15 @@ test.describe('Needs attention / gap audit (24-B)', () => {
             proposal_id: 'prop-1',
             source: 'runtime_proposal',
             created_at: at,
-            ops: [{ op: 'add_edge', from: 'code-a', to: 'code-b', kind: 'ordering' }],
+            ops: [{ op: 'add_edge', from: 'code-a', to: 'code-b', edge_kind: 'ordering' }],
           },
         },
       },
     };
     await seedBattleplanInBrowser(page, payload);
     await page.locator('.map-stage .map-node').first().waitFor({ timeout: 60_000 });
-    const needsAttention = page.locator('button.needs-attention-badge');
-    await needsAttention.waitFor({ state: 'visible', timeout: 30_000 });
+    const needsAttention = page.getByTestId('needs-attention-badge');
+    await expect(needsAttention).toHaveClass(/has-items/, { timeout: 30_000 });
     await needsAttention.click();
     const drawer = page.getByTestId('needs-attention-drawer');
     await expect(drawer).toBeVisible({ timeout: 15_000 });

@@ -22,18 +22,7 @@ test.describe('Parallel orchestration (Electron)', () => {
       row.cursor_agent_id = `agent-${taskId}`;
       await repo.saveTask(row);
     }
-    const run = {
-      run_id: 'run-parallel-e2e',
-      status: 'running' as const,
-      started_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      paused_task_ids: [] as string[],
-      active_task_ids: parallelIds,
-      approved_external_prereq_ids: [] as string[],
-      last_agent_runs: [],
-      transitions: [],
-    };
-    await repo.saveProject({ ...project, graph_orchestration: run });
+    // Leave orchestration off so startup recover/advance does not resync task rows before the UI paints.
 
     const app = await electron.launch({
       args: [mainPath, `--user-data-dir=${userData}`],

@@ -8,7 +8,18 @@ export default defineConfig({
   workers: 1,
   timeout: 180_000,
   reporter: [['list']],
+  webServer: {
+    command: 'npm run build && npx ng serve --host 127.0.0.1 --port 4200',
+    url: 'http://127.0.0.1:4200',
+    reuseExistingServer: !process.env.CI,
+    timeout: 300_000,
+  },
   projects: [
+    {
+      name: 'electron',
+      testMatch: ['**/*electron*.spec.ts'],
+      timeout: 240_000,
+    },
     {
       name: 'browser',
       testIgnore: ['**/*electron*.spec.ts'],
@@ -19,17 +30,6 @@ export default defineConfig({
         actionTimeout: 30_000,
         ...devices['Desktop Chrome'],
       },
-      webServer: {
-        command: 'npm run build && npx ng serve --host 127.0.0.1 --port 4200',
-        url: 'http://127.0.0.1:4200',
-        reuseExistingServer: !process.env.CI,
-        timeout: 300_000,
-      },
-    },
-    {
-      name: 'electron',
-      testMatch: ['**/*electron*.spec.ts'],
-      timeout: 240_000,
     },
   ],
 });

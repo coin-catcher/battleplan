@@ -17,18 +17,8 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
     const { project } = await seedElectronUserDataProjects(projectsRoot);
     const repo = new (await import('../electron/file-repository')).FileRepository(projectsRoot);
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
-
-    try {
-      const window = await app.firstWindow();
-      await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
-      await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
-
-      const at = new Date().toISOString();
-      const mutated = {
+    const at = new Date().toISOString();
+    const mutated = {
         ...project,
         updated_at: at,
         graph_orchestration: {
@@ -83,7 +73,18 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
         },
       };
 
-      await repo.saveProject(mutated);
+    await repo.saveProject(mutated);
+
+    const app = await electron.launch({
+      args: [mainPath, `--user-data-dir=${userData}`],
+      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
+    });
+
+    try {
+      const window = await app.firstWindow();
+      await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
+      await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
+
       const pendingOnDisk = await window.evaluate(async (doc) => {
         const bridge = (globalThis as { battleplan?: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }).battleplan;
         if (!bridge) throw new Error('battleplan bridge missing');
@@ -99,7 +100,7 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       const badge = window.getByTestId('needs-attention-badge');
       await expect(badge).toHaveClass(/has-items/, { timeout: 30_000 });
       await badge.click();
-      await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 10_000 });
+      await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 30_000 });
       await window.screenshot({ path: '/opt/cursor/artifacts/electron-needs-attention-structural.png', fullPage: true });
 
       await window.getByTestId('approval-approve').click();

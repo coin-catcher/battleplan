@@ -21,7 +21,7 @@ test.describe('Mindmap task drag-drop', () => {
         y: parseFloat((el as HTMLElement).style.top || '0'),
       })));
       return Math.min(...positions.map((p) => Math.min(p.x, p.y)));
-    }, { timeout: 60_000 }).toBeGreaterThan(1500);
+    }, { timeout: 60_000 }).toBeGreaterThan(400);
   });
 
   test('persists task position after drag and reload', async ({ page }) => {

@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Perf overlay (NFR-1)', () => {
   test('shows tracer overlay when ?perfOverlay=1', async ({ page }) => {
-    await page.goto('/?perfOverlay=1');
+    await page.goto('/?perfOverlay=1', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('[data-testid="perf-overlay"]'));
     await page.evaluate(() => {
       window.__BATTLEPLAN_PERF_LOG__?.startAction('smoke');
       window.__BATTLEPLAN_PERF_LOG__?.markFeedback('smoke');

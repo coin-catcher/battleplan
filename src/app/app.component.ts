@@ -979,6 +979,14 @@ export class AppComponent implements OnInit {
     this.store.openNeedsAttentionDrawer('approvals');
   }
 
+  openNeedsAttentionBadge(): void {
+    if (this.store.orchestrationPendingStructural()?.status === 'pending') {
+      this.openOrchestrationStructuralApprovals();
+      return;
+    }
+    this.store.openNeedsAttentionDrawer();
+  }
+
   async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {
     await this.store.approveOrchestrationCrossGraphPrerequisite(fromTaskId);
   }

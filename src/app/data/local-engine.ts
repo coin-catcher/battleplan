@@ -2581,7 +2581,7 @@ export class LocalEngine {
         : 'no in-flight agents',
       meta: { active_task_ids: next.active_task_ids },
     });
-    if (next.status === 'running') {
+    if (next.status === 'running' && next.gap_audit?.pending_structural?.status !== 'pending') {
       await this.nudgeActiveOrchestrationTasks(projectId, next.active_task_ids);
       this.orchHandoff(projectId, 'reconcileGraphOrchestration', 'advanceGraphOrchestration', undefined, {
         orchestration_run_id: next.run_id,

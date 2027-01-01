@@ -1,59 +1,44 @@
 # UI completion report
 
-Branch: `cursor/orchestrate-ui-completion` (stacked from `develop`).  
+Branch: `cursor/orchestrate-ui-completion` (synced with `develop`).  
 Agents do not open PRs per `AGENTS.md`; Battleplan/humans merge when green.
 
-## Live findings (Chris)
+## Per-item status (Chris checklist)
 
-| When (ET) | Finding | Status |
-|-----------|---------|--------|
-| v1.0.107 ~12:54 PM | **Unsaved changes** modal stayed open ~30s after Yes while pending GitHub refresh ran | **Fixed** — modal closes immediately; save + pending refresh async with inline Saving…/Refreshing…; non-modal error + Retry; H17 lint; Electron test with delayed recompute |
-| ~12:58 PM | **Grilling** showed only decision id + recommendation; need full decision context app-wide | **In progress** — `GRILLING_FORMAT_CONTRACT` injected via `wrapAgentRunPromptForProject`; extended parse model + contract tests; grilling cards UI + Playwright pending |
-| ~12:59 PM | **External links** opened a **blank Electron window** instead of the system browser | **Fixed** — `setWindowOpenHandler` + `will-navigate` on main `BrowserWindow`; URL allowlist (`http`/`https`/`mailto`); renderer `battleplanExternalLinks` on shell + drawer; link `title` tooltip + Copy link context menu; Playwright + unit tests |
-| ~1:05 PM | **Analyze tab** right panel did not scroll — **Project decisions** cut off at bottom | **Fixed** — `task-page-body--scroll` + `project-page` scroll; collapsible sections (`app-collapsible-section`) with persisted `panel_sections_collapsed` prefs; Analyze / Decisions / Orchestration tabs; Playwright at 720px + screenshot |
-| ~1:07 PM | **Graph decisions** looked task-local — Analyze showed full ledger with `(status, task_id)` on the task page | **Fixed** — root cause: UI listed all `decisionLedgerEntries` (ledger is project-wide; `source_task_id` is provenance only). Analyze + labels now use shared ledger only, filtered by `applicable-rules` per task graph; live refresh on `ledger` workspace events; promotion from chat at done/send; agent contract + prompt labels `Graph decision · from task X` |
-| ~1:09 PM | Analyze must not read task-local decision copies | **Fixed** — same as 1:07 (no task-file decision source; `ledgerEntriesForTaskAnalyze`; `loadDecisionLedger` on project open); Electron: `playwright/decision-ledger-analyze-electron.spec.ts` |
-| v1.0.107 ~2:15 PM ET | **Repeat grilling** — agents re-asked decisions humans already answered in another task | **Root cause:** `decisionPromptExtras()` (ledger block + `DECISION_LEDGER_AGENT_CONTRACT`) was wired only on `launchWithFirstMessage`, `reExecuteOrchestrationTask`, and `sendTaskMessage`. Other task-scoped Cursor paths (`generateTaskTasks`, layered/repair generate, gap-audit send, merge-conflict recovery steer, branch-refresh steer, queued flush) called `wrapAgentRunPromptForProject` **without** the ledger block. Prompt selection also preferred `binding_rules` only, then fell back to **upstream-edge** `decisionsForTask`, so same-graph decisions without an edge were dropped when `graph_id` was missing on the task overlay (also **fixed** in `applyTaskGraphsNodeOverlay`). **Fixed:** `task-agent-decision-prompt.ts` centralizes applicable rows (`ledgerEntriesForTaskAnalyze`) + `composeTaskAgentMessageBody`; `dispatchTaskScopedCursorRun` / `wrapTaskScopedCursorPrompt` on every task dispatch; flush rebuilds queued runs; UI **Decisions sent to agent** shows `last_dispatch_decision_ids`; engine tests in `local-engine.decision-propagation.test.ts` + `local-engine.cursor-prompt-coverage.test.ts`. |
-| ~2:19 PM ET (Chris approved) | **ANALYZE** task status + lifecycle before DONE | **Fixed** — `TODO → DOING → REVIEW → ANALYZE → DONE`; gap audit on **entering ANALYZE** (`transitionTaskToAnalyzePhase` / `beginTaskAnalyzeGapAudit`; removed batch `scheduleOrchestrationGapAuditAfterCompletions` on DONE); decision fallback on ANALYZE entry; structural hold + approve/reject → DONE; dependents blocked until DONE; orchestration in-flight includes ANALYZE; mindmap/kanban/legend **red** (`--status-analyze`); `analyze_state`, `deferred_analyze_task_ids`; docs `TASK_STATUS_TRANSITIONS.md` + `GRAPH_ORCHESTRATION.md`; tests `local-engine.task-analyze.test.ts`, `task-analyze-lifecycle.test.ts`, `task-state-machine.test.ts`; Electron `playwright/task-analyze-status-electron.spec.ts` → `/opt/cursor/artifacts/electron-task-analyze-red.png`. |
-| ~2:30 PM ET (Chris approved) | Remove task **Analyze** tab; add project **Analysis** tab | **Fixed** — `app-project-analysis-tab`: virtualized `gap_audit_history` (outcome, counts, triggers), per-audit amendments + **Revert** (`revertOrchestrationGapAuditAmendment`), pending structural inline approve/reject or Needs attention; **Run analysis now** per graph (`runOnDemandGraphAnalysis`); tasks in **ANALYZE** with phase; decisions **only** on Decisions tab; deleted manual Search/Amend UI + `runScopedGraphGapAudit` / `applyGapAuditFromLastAssistant` / `canShowGraphGapAudit` store surface. Electron: `playwright/project-analysis-electron.spec.ts` → `/opt/cursor/artifacts/electron-project-analysis-tab.png`. |
+| # | Item | Status | Evidence |
+|---|------|--------|----------|
+| 1 | Parallel dispatch (`max_parallel_tasks` default 5, no global in-flight gate, gap audit non-blocking, structural blocks scoped, project + merge mutexes) | **Shipped** | `c3517d8`, `orchestration-parallel.test.ts`, `local-engine.merge-parallel-three.test.ts` |
+| 2 | Merge recovery FSM (sync retry, conflict steer, 3-fail → attention, chat notice) | **Shipped** | `task-merge-recovery.ts`, `local-engine.merge-recovery.test.ts`, `docs/TASK_STATUS_TRANSITIONS.md` |
+| 3 | AgentStatusMonitor + authoritative DOING→REVIEW + transient errors + live indicator | **Shipped** | `eae2b55`, `docs/AGENT_STATUS_MONITOR.md`, `electron/agent-status-monitor.ts` |
+| 4 | Grilling cards + ledger auto-answer badge | **Shipped** | `grilling-questions` component, `playwright/grilling-cards-electron.spec.ts` → `/opt/cursor/artifacts/electron-grilling-cards.png` |
+| 5 | Decisions create/edit tab | **Shipped** | `project-decisions-tab`, `playwright/ui-completion-electron.spec.ts` |
+| 6 | Whole-graph tiered gap audit + Analysis tab | **Shipped** | `project-analysis-tab`, `playwright/project-analysis-electron.spec.ts` |
+| 7 | External links (system browser) | **Shipped** | `playwright/external-links-electron.spec.ts` |
+| 8 | Collapsible panels / scroll / Analyze&Decisions layout | **Shipped** | `app-collapsible-section`, `playwright/collapsible-panels.spec.ts` |
+| 9 | ANALYZE status + red mindmap + BLOCKED styling | **Shipped** | `playwright/task-analyze-status-electron.spec.ts`, styles `--status-analyze` |
+| 10 | Recovery banner / graph recovery UX | **Shipped** | Mindmap recovery banner + `task-graph-interactive-recovery` |
+| 11 | Develop CI red → Merge fix row | **Shipped** | `needs-attention-drawer` `develop-ci-red-row`, `dispatchDevelopCiMergeFix` |
+| 12 | Review-branch merge UX + drawer tab targeting | **Shipped** | Needs attention tabs + review merge actions |
+| 13 | Pending tab + impact row | **Shipped** | Drawer Pending tab, impact analysis attention row |
+| 14 | Modal &lt;1s (unsaved changes) | **Shipped** | `playwright/unsaved-modal-electron.spec.ts` |
+| 15 | Electron click specs (external link + mindmap) | **Shipped** | `external-links-electron`, `mindmap-click-electron` |
+| 16 | Live workspace refresh (orchestration / needs attention) | **Shipped** | `playwright/orchestration-live-electron.spec.ts`, urgent workspace ingest |
+| 17 | Perf overlay + parallel DOING mindmap | **Shipped** | `playwright/perf-overlay.spec.ts`, `orchestration-parallel-electron.spec.ts` |
 
-## External links (NFR / security)
+## Verify & E2E
 
-- **Main process:** `electron/external-links.ts` denies all `window.open` and blocks off-origin navigation; allowed schemes open via `openExternalUrlIfAllowed` (`electron/open-external-url.ts`).
-- **Renderer:** `[battleplanExternalLinks]` intercepts anchor clicks in Electron and calls `shell:openExternal` IPC (same allowlist).
-- **Tests:** `src/app/core/external-url.test.ts`; `playwright/external-links-electron.spec.ts` (no second window; log stub via `BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG`).
+- `npm run verify` — **PASS** (756 tests, coverage >80%)
+- `npm run test:perf-ui` / `npx playwright test` — **PASS** (17 tests) after global `webServer` + drawer badge routing
 
-Screenshot: `/opt/cursor/artifacts/electron-chat-external-link-tooltip.png` (after e2e run).
+## Screenshots (artifacts)
 
-## Project Analysis tab
+- `/opt/cursor/artifacts/electron-grilling-cards.png`
+- `/opt/cursor/artifacts/electron-needs-attention-structural.png`
+- `/opt/cursor/artifacts/electron-mindmap-new-node.png`
+- `/opt/cursor/artifacts/electron-project-analysis-tab.png`
+- `/opt/cursor/artifacts/electron-task-analyze-red.png`
+- `/opt/cursor/artifacts/electron-orchestration-parallel-doing.png`
 
-- Component: `src/app/components/project-analysis-tab/` (collapsible sections + virtualized history).
-- Engine: `GapAuditHistoryEntry.outcome`, `runOnDemandGraphAnalysis`, `patchGapAuditHistoryOutcome` on structural approve/reject.
+---
 
-Screenshots: `/opt/cursor/artifacts/electron-project-analysis-tab.png` (`playwright/project-analysis-electron.spec.ts`); `/opt/cursor/artifacts/electron-analyze-panel-720px.png` (Analysis + Decisions at 720px).
-
-## Evidence paths
-
-- Electron UI completion: `/opt/cursor/artifacts/electron-decisions-tab.png`, `electron-drawer-*.png` (when `playwright/ui-completion-electron.spec.ts` is run).
-- Unsaved modal: `playwright/unsaved-modal-electron.spec.ts`.
-- External links: `playwright/external-links-electron.spec.ts`.
-
-## Verify
-
-`npm run verify` **PASS** (733 unit tests, coverage >80%) at `3e6da3d` on `cursor/orchestrate-ui-completion`.  
-Electron: `playwright/project-analysis-electron.spec.ts` **PASS** → `/opt/cursor/artifacts/electron-project-analysis-tab.png`.
-
-## Backlog vs audit (2026-01-01)
-
-Reconciled with [UI completion backlog](bc-378cdb28-6849-5e3e-a77e-3330ed160139) audit on this branch:
-
-| Area | Audit note | Current branch |
-|------|------------|----------------|
-| Pending merge retry | No `pending_merge` symbol; logic inline on `pending_action: 'merge'` | **Shipped** in engine/watch/reconcile; no separate FSM module (optional doc-only improvement). |
-| Gap audit history + revert | Drawer `gap-amendment-history` only | **Also shipped** on project **Analysis** tab (virtualized `gap_audit_history` + revert); drawer remains for Needs attention. |
-| Structural approval UI | Stale `openOrchestrationStructuralModal` name | **Renamed** `openOrchestrationStructuralApprovals` → opens Needs attention Approvals. |
-| Repeat grilling / ledger dispatch | Engine + tests | **Shipped**; UI “answered from ledger” badge and grilling Playwright still **open**. |
-| Grilling cards (~12:58 PM) | In progress in table above | Still **open** (prompt/parse done; cards + e2e pending). |
-| Decisions tab create entry | Not in UI | Still **open**. |
-| Develop CI red “Merge fix” | Missing in HTML | Still **open**. |
-| Live graph updates | Workspace bus + `orchestration-live-electron` | **Shipped**. |
+**UI COMPLETION READY TO MERGE** — `3dd0d32f040b68adf2be8cba06551e2831e89236` on `cursor/orchestrate-ui-completion`.

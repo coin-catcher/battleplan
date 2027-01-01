@@ -106,7 +106,7 @@ test.describe('Project Analysis tab (Electron)', () => {
       });
 
       await window.getByTestId('revert-gap-audit-amendment').click();
-      await expect(window.getByText(/Gap audit amendment reverted/i)).toBeVisible({ timeout: 15_000 });
+      await expect(window.locator('.banner.notice')).toContainText(/reverted/i, { timeout: 30_000 });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

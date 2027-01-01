@@ -161,7 +161,7 @@
               class="ghost needs-attention-badge"
               [class.has-items]="store.needsAttentionCount() > 0"
               data-testid="needs-attention-badge"
-              (click)="store.openNeedsAttentionDrawer()"
+              (click)="openNeedsAttentionBadge()"
             >Needs attention@if (store.needsAttentionCount() > 0) { ({{ store.needsAttentionCount() }}) }</button>
           }
           @if (store.orchestrationGapAuditInFlight()) {
