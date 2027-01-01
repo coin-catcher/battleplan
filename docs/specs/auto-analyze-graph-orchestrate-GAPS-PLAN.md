@@ -17,7 +17,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 |----|-----------------|------|-------|
 | **1** | **A (amended, APPROVED ~5:41 PM ET)** — heuristic gate → **impact analysis** on **6-T E-review** sub-branch (full follow-on planning set); **not** Low/Med/High rating fence | **Dec 31, 2026, ~4:25 PM ET** (Chris); amended **~5:40 PM ET**; **confirmed ~5:41 PM ET** | **Supersedes:** `blast-radius-llm-ratings`, **`final_tier = max(deterministic, llm)`**. [Decision 1](#decision-1--what-happens-when-battleplans-heuristic-gate-fires). |
 | **7** | **A (+ optional C)** — missing impact analysis → **never auto-apply**; drawer **“impact analysis missing”** (score + signals); optional **single steer retry** for analysis only | **Dec 31, 2026, ~5:41 PM ET** (Chris) | Pairs with **1-A** amended. [Decision 7](#decision-7--impact-analysis-missing-after-gate-fires). |
-| **8** | **A′′′ (APPROVED)** — `battleplan/projects/{id}/scoring_config.json` in **user repo** on **source branch**; Orchestration tab edits → Battleplan commit + refresh-from-develop; scorer CLI reads file (package defaults if absent) | **Dec 31, 2026, ~5:53 PM ET** (Chris) | Aligns with **P1** for project-scope policy. [Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags). |
+| **8** | **A′′′ + extended sync (APPROVED)** — `scoring_config.json` on **source branch**; **[extended sync rule](#8-extended-sync-rule-approved)** (~10:14 PM ET); **no** scoring-config drift drawer | **~5:53 PM ET**; **sync ~10:14 PM ET** | [Decision 8](#decision-8--where-may-chris-tune-threshold-and-mandatory-flags). **P1** project-scope commits. |
 | **2** | **B** — formal / **`decision-confirm-request`** → **`active`** (`decided_by: human` where applicable); **system-inferred** → **Decision 22-A** scoring | **Dec 31, 2026, ~4:49 PM ET** (Chris) | Pairs with **22-A**; epoch stale **`pending_confirm`** cleanup per **Decision 9**. |
 | **3** | **A** — **Conflicts** tab queues drive **supersede** / review-branch merge; **23-B** ledger edit for proactive fixes | **~4:50 PM ET** (Chris); **9-RC ~6:05 PM ET** | **`BATTLEPLAN_RULE_CONFLICT`** + **`REVIEW_BRANCH:`** on decisions review sub-branch (**6-T E-review**). Legacy fenced **`decision_conflict`** → migrate to token (**recommendation**). |
 | **9-RC** | **Conflict surfacing** — rule–rule and **task–rule** vs **`binding_rules[]`**; **`BATTLEPLAN_RULE_CONFLICT`** + review sub-branch; **D13 folded in** (~6:19 PM ET) | **~6:05 PM ET** (approved); **amended ~6:19 PM ET** | No auto-revoke; rule binds until Chris **Approve**. [Decision 9](#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) / [Decision 13](#decision-13--agent-reported-decision-invalidation-folded-into-9-rc). |
@@ -209,7 +209,7 @@ Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work *
 | **20**, **13L**, **13G**, **13R**, **14–19**, **21**, judge telemetry, **ORI-1** | **Deferred** — [follow-up PR: local agents](#deferred--follow-up-pr-local-agents); prior approved/pending preserved there |
 | **24** | **APPROVED** — **24-B** + **`develop` CI** + **CI auto-fix** (dispatch, **a2** auto-merge, **b2** `test-branch`, **c1** in-flight) (~10:07 PM ET Chris) |
 | **NFR-1** | **APPROVED Option A + S1** (~10:09–10:10 PM ET) — **H1–H16** + **Phase 1** perf/CI before gap closure |
-| **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
+| **8** | **APPROVED A′′′ + [extended sync](#8-extended-sync-rule-approved)** (~5:53 PM ET; **~10:14 PM ET** sync) — **rejects** scoring-config **drift** drawer |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED A′′** (~5:16 PM ET) + **git mechanics** (**B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`**, ~10:12 PM ET) — [table](#6-git-mechanics-approved) |
 | **6-T** | **APPROVED Option E + sub-details** (~5:34 PM ET flow; **~10:11 PM ET** mechanics) — [sub-details](#6-t-option-e-sub-details-approved). **6-H** rejected |
@@ -271,8 +271,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
    - **Scorer package:** built-in defaults when file missing; same schema.
    - **Orchestration tab:** edit → Battleplan **battleplan(** project-scope **)** commit on source branch → existing **refresh-from-develop** path (same as post-merge-to-develop in app).
    - **Per-run `gap_audit.blast_radius_config` override:** **dropped** for v1 (optional later for experiments only).
-   - **Agent sync:** cloud agents **rebase/sync working branch from develop first** — new runs pick up config; mid-run agents keep prior config until next run.
-   - **Drift (recommended):** on **E-auto** refresh re-score, load **`scoring_config.json` at develop tip** (or merged source); if working-branch file differs → score with **develop latest** and drawer **“scoring config drift”** until agent syncs.
+   - **[Extended sync rule](#8-extended-sync-rule-approved)** (~10:14 PM ET): agents sync working branch with **source branch** (`develop`) at run start, **before each** `score` / `rules` / `applicable` CLI invocation, and **before any planning commit**; Battleplan **steers** all running agents on **P1** commits to `develop` (`scoring_config.json`, ledger epoch, `version_line.json`). **No** scoring-config **drift** drawer.
 
 7. **Prompts:** instruct impact-analysis sub-branch workflow (**6-T**); do **not** request Low/Med/High rating JSON.
 
@@ -2070,7 +2069,7 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 
 | Lane | When | Git | Battleplan trigger |
 |------|------|-----|-------------------|
-| **E-auto** | Scorer: no change `needs_impact_analysis` | Agent commits **decision** / **battleplan** SHAs on **working branch** per **A′′**; **code** always on working branch | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → fetch + refresh + **re-score** (config per **8-A′′′** drift rule); mismatch → revert + drawer |
+| **E-auto** | Scorer: no change `needs_impact_analysis` | Agent **syncs source branch** per **[extended sync](#8-extended-sync-rule-approved)** before `score`; commits **decision** / **battleplan** on **working branch** per **A′′**; **code** on working only | **`BATTLEPLAN_DECISIONS_UPDATED`** / **`BATTLEPLAN_GRAPH_UPDATED`** → Battleplan refresh + **re-score**; scorer mismatch → **revert** planning SHA(s) + drawer (not drift warning) |
 | **E-review** | Any change `needs_impact_analysis: true` (ratio or **`mandatory_review`**) | Agent **must not** commit planning to working branch; **impact analysis** on review sub-branches only | **`BATTLEPLAN_REVIEW_REQUIRED`** + branch name lines → drawer **4-A′** bundle; approve → **`git merge`**; reject → delete branch |
 | **E-human** | Chris / drawer / **D9** / **4-A′** (UI) | **Battleplan** commits on working (**R1**) or **P1** (**source branch**) for project-scope | **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** steer ( **`createRun` `delivery: 'steer'`** ) |
 
@@ -2254,7 +2253,7 @@ Each scored unit carries (**proposed** field names):
 
 **Parser (tokens):** `agentDeclaresBattleplanDecisionsUpdated`, `agentDeclaresBattleplanGraphUpdated`, `agentDeclaresBattleplanReviewRequired` on `mergeAgentTurnText` — all task runs; **`NO_HUMAN_REVIEW_NEEDED`** still orchestration-only for merge.
 
-**Prompt bundle:** `BATTLEPLAN_PLANNING_TAG_INSTRUCTION` + scorer CLI usage + schemas + **E-auto** vs **E-review** rules + review branch naming.
+**Prompt bundle:** `BATTLEPLAN_PLANNING_TAG_INSTRUCTION` + scorer CLI usage + schemas + **E-auto** vs **E-review** rules + review branch naming + **[extended sync](#8-extended-sync-rule-approved)**.
 
 #### Proposed mechanics (A′′)
 
@@ -2311,7 +2310,7 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 
 ### Decision 8 — Where may Chris tune threshold and mandatory flags?
 
-**Status: APPROVED** — Chris **Option A′′′**, **Dec 31, 2026, ~5:53 PM ET**.
+**Status: APPROVED** — Chris **Option A′′′**, **Dec 31, 2026, ~5:53 PM ET**. **Extended sync** **APPROVED** **~10:14 PM ET**; **scoring config drift drawer rejected**.
 
 #### Option A′′′ (APPROVED) — repo `scoring_config.json` on source branch
 
@@ -2319,13 +2318,31 @@ Applies when the heuristic gate required **impact analysis** (**6-T E-review** s
 |-------|------|
 | **File (proposed path)** | `battleplan/projects/{projectId}/scoring_config.json` in the **linked user repo** — signal tables, weights, caps, **`mandatory_review`** flags, trigger ratios, **D1** / **D22** cutoffs; optional `agent_invalidation_thresholds` (**13L**) when [local agents](#deferred--follow-up-pr-local-agents) ships; optional `blast_radius_local_shadow` (research, **22-D**) |
 | **Readers** | **Shared scorer CLI** (cloud agent VM, local shell, Battleplan) — **same file schema**; package **built-in defaults** only if file **absent** |
-| **Writes** | **Orchestration tab** UI → Battleplan commits to **`git.source_branch`** (default **develop**) — project-level **battleplan(** **)** commit per **6-A′′** taxonomy → triggers existing **refresh-from-develop** (same path as after user approves merge to develop) |
-| **Agents** | Standing policy: **sync working branch from develop before work** — new runs pick up config; **mid-run** agents keep old config until next run/sync |
-| **Drift (recommended)** | Battleplan **re-score on refresh**: score with **`scoring_config.json` at develop tip**; if working-branch copy differs → **“scoring config drift”** drawer warning; do not silently use stale working-only config |
+| **Writes** | **Orchestration tab** UI → Battleplan commits to **`git.source_branch`** (default **develop**) — project-level **battleplan(** **)** commit per **6-A′′** / **P1** → **[extended sync steer](#8-extended-sync-rule-approved)** to running agents |
+| **Agents** | **[Extended sync rule](#8-extended-sync-rule-approved)** — standing instructions in **`agent-branch.ts`** / target **`AGENTS.md`** (see below) |
 | **Per-run override** | **Dropped** for v1 (defer optional experiment flag unless needed later) |
-| **P1** | Consistent — project-scope scoring policy on **source branch**, not task working branch |
+| **P1** | Project-scope policy files on **source branch**, not task working branch |
 
-**Scenario:** Chris lowers blast-radius trigger ratio in Orchestration tab → commit on `develop` → refresh-from-develop → next agent launch rebases → scorer CLI reads new ratio on **E-auto** pass.
+#### Extended sync rule (APPROVED) {#8-extended-sync-rule-approved}
+
+Chris **Dec 31, 2026, ~10:14 PM ET**. **Supersedes** the recommended **“scoring config drift”** drawer warning — **rejected**.
+
+| Side | Rule |
+|------|------|
+| **Cloud agents** | Merge/rebase working branch with **`git.source_branch`** (**`develop`**) (1) as the **first** step of the run, (2) **immediately before every** shared CLI **`score`**, **`rules`**, and **`applicable`** invocation, and (3) **immediately before any planning commit** (**decision** / **battleplan** taxonomy on working branch). Do not run scorer or write planning files on a stale merge-base vs source. |
+| **Battleplan** | After any **P1** commit to **`develop`** that changes project-scope policy — **`scoring_config.json`**, **ledger epoch** / project **decision** commits, **`version_line.json`** — send **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** (**steer**, `createRun` **`delivery: 'steer'`**) to **every running agent** on that project so they **pull/merge source immediately**. |
+| **E-auto verify** | Battleplan refresh + re-score still **reverts** planning SHAs on verifier mismatch — **not** a separate drift drawer row. |
+
+**Standing instructions (agent prompts / `AGENTS.md` on linked repos):**
+
+1. Source branch = project **Source branch** (default **`develop`**); working branch = task branch only.
+2. Before **`battleplan-cli score`**, **`rules`**, or **`applicable`**: sync working ← source if behind.
+3. Before any **`decisions(`** / **`battleplan(`** commit message on working branch: sync working ← source if behind.
+4. On **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`** in a steer: sync immediately before continuing.
+
+**Scenario:** Chris edits **`scoring_config.json`** on `develop` → Battleplan **P1** commit → steer all active task agents → each merges `develop` → next **`score`** sees new thresholds; no drawer drift row.
+
+**Implementation note:** Keep `globalAgentSessionPolicyLines()` / `agentBranchPolicyLines()` in [`agent-branch.ts`](../../src/app/core/agent-branch.ts) aligned with this rule when building Phase 3.
 
 #### Alternatives (not approved)
 
@@ -2436,7 +2453,6 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 |------|-------------|
 | **D24** | **xvfb** Electron: same **`test-develop`** job vs separate **nightly**? (**CI-fix a2/b2/c1 approved ~10:07 PM ET**) |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
-| **8-A′′′** | **Scoring config drift** drawer warning — **recommended**, confirm for v1 |
 | **D3** | Legacy fenced **`decision_conflict`** → **9-RC** token migration — **recommendation** only |
 | **BUILD-CHECKLIST** | Generate **`BUILD-CHECKLIST.md`** only after open rows Chris cares about are settled |
 | **D22** | **22-D** shadow telemetry default **off** — enable in config semantics if built |
@@ -2476,4 +2492,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3**, **6 git** (**B3**/**R1**/**P1**/**pushPlanningFilesToBranch**, ~10:12 PM ET), **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E + sub-details** (~10:11 PM ET), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
+*Plan author: implementation agent. **Gap-closure PR (binding):** **NFR-1 A + S1** (~10:10 PM ET), **build Phases 1–3**, **6 git** (~10:12 PM ET), **1-A**, **7-A**, **8-A′′′ + extended sync** (~10:14 PM ET), **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E + sub-details** (~10:11 PM ET), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** + **CI auto-fix** (~10:07 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
