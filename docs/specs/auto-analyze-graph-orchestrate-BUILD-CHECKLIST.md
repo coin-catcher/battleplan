@@ -48,19 +48,19 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 
 | Done | ID | Item | Acceptance | Proves | Plan |
 |------|-----|------|------------|--------|------|
-| [ ] | **P2-01** | **Gap 1** impact analysis / **1-A** gate | E-review sub-branch on heuristic fire | Gap 1 tests | [Gap 1](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm) |
-| [ ] | **P2-02** | **Gap 2** DONE fallback + **22-A** | System-inferred scoring tiers | `decision-ledger-extract.test.ts` | [Gap 2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-2--done-fallback-scan-into-ledger) |
-| [ ] | **P2-03** | **Gap 3** **23-B** + caps **50/50/10** | Drawer tabs + dispatch pause at conflict cap | UI + engine tests | [Gap 3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue) |
-| [ ] | **P2-04** | **Gap 4** orchestration gap-audit E2E | `local-engine.orchestration-gap-audit.test.ts` | Vitest | [Gap 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-4--end-to-end-orchestration-gap-audit-test) |
-| [ ] | **P2-05** | **`rules`/`applicable`** CLI + **9 F′** | Deterministic goldens | CLI tests | [Decision 9](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) |
-| [ ] | **P2-06** | **`version_line.json`** (**D11 A′**) | Binding major.minor from develop | Document + test | [D11](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-11--binding-semver-for-applicable-rules) |
+| [x] | **P2-01** | **Gap 1** impact analysis / **1-A** gate | E-review sub-branch on heuristic fire | Gap 1 tests | [Gap 1](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm) |
+| [x] | **P2-02** | **Gap 2** DONE fallback + **22-A** | System-inferred scoring tiers | `decision-ledger-extract.test.ts` | [Gap 2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-2--done-fallback-scan-into-ledger) |
+| [x] | **P2-03** | **Gap 3** **23-B** + caps **50/50/10** | Drawer tabs + dispatch pause at conflict cap | UI + engine tests | [Gap 3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue) |
+| [x] | **P2-04** | **Gap 4** orchestration gap-audit E2E | `local-engine.orchestration-gap-audit.test.ts` | Vitest | [Gap 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-4--end-to-end-orchestration-gap-audit-test) |
+| [x] | **P2-05** | **`rules`/`applicable`** CLI + **9 F′** | Deterministic goldens | CLI tests | [Decision 9](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) |
+| [x] | **P2-06** | **`version_line.json`** (**D11 A′**) | Binding major.minor from develop | Document + test | [D11](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-11--binding-semver-for-applicable-rules) |
 | [x] | **P2-07** | **D3** plain tokens | `BATTLEPLAN_DECISION` / `_CONFIRM` / `_RULE_CONFLICT` parsers | `decision-plain-line-parse.test.ts` | [D3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d3--hard-cutover-plain-line-agent-handoffs-approved) |
-| [ ] | **P2-08** | **9-RC** conflict flow | Review branch + queue | Engine tests | [9-RC](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--ruleconflict-surfacing-9-rc) |
-| [ ] | **P2-09** | **4-A′** Approvals rows | Collapsed high-tier holds | Playwright **24-B** | [Decision 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-4--high-blast-radius-structural-hold-ux) |
-| [ ] | **P2-10** | **B3/R1/P1** + `pushPlanningFilesToBranch` | Taxonomy commits | Integration tests | [6 git](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-git-mechanics-approved) |
-| [ ] | **P2-11** | **Extended sync** in `AGENTS.md` / `agent-branch.ts` | Policy lines match plan | Review | [8 extended sync](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-extended-sync-rule-approved) |
-| [ ] | **P2-12** | **24-B** feature UI Playwright | Needs attention / gap-audit flows | `playwright/` specs | [Decision 24](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-24--deterministic-ui-level-automated-test-harness) |
-| [ ] | **P2-GATE** | **`npm run verify` green** + Phase 2 report | All P2 boxes | `npm run verify` |
+| [x] | **P2-08** | **9-RC** conflict flow | Review branch + queue | Engine tests | [9-RC](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--ruleconflict-surfacing-9-rc) |
+| [x] | **P2-09** | **4-A′** Approvals rows | Collapsed high-tier holds | Playwright **24-B** | [Decision 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-4--high-blast-radius-structural-hold-ux) |
+| [x] | **P2-10** | **B3/R1/P1** + `pushPlanningFilesToBranch` | Taxonomy commits | Integration tests | [6 git](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-git-mechanics-approved) |
+| [x] | **P2-11** | **Extended sync** in `AGENTS.md` / `agent-branch.ts` | Policy lines match plan | Review | [8 extended sync](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-extended-sync-rule-approved) |
+| [x] | **P2-12** | **24-B** feature UI Playwright | Needs attention / gap-audit flows | `playwright/` specs | [Decision 24](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-24--deterministic-ui-level-automated-test-harness) |
+| [x] | **P2-GATE** | **`npm run verify` green** + Phase 2 report | All P2 boxes | `npm run verify` |
 
 ---
 

@@ -35,7 +35,7 @@ Earlier on the same branch (spec only): `4da2a56`, `b419840`, `394b751`.
 | Engine | `src/app/data/local-engine.ts` (ledger + schedule/apply gap audit, structural approve/reject/revert) |
 | API / UI | `battleplan-api.service.ts`, `battleplan-store.service.ts`, `app.component.html/ts` |
 | Docs | `docs/BATTLEPLAN_STORAGE_V2.md`, `docs/TASK_WORKFLOW_LIFECYCLES.md`, this report |
-| Tests | `decision-ledger.test.ts`, `decision-propagate.test.ts`, `decision-json-extract.test.ts`, `local-engine.decision-propagation.test.ts`, `brief-blast-radius.test.ts`, `graph-delta-classify.test.ts`, `graph-delta-orchestration-parse.test.ts`, `gap-audit-host.test.ts`, `graph-orchestration.test.ts` |
+| Tests | `decision-ledger.test.ts`, `decision-propagate.test.ts`, `decision-plain-line-parse.test.ts`, `local-engine.decision-propagation.test.ts`, … |
 
 ## How to try it manually
 

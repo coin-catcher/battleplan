@@ -55,7 +55,7 @@ export async function seedBattleplanInBrowser(page: Page, payload: BrowserSeedPa
     localStorage.setItem('battleplan-current-project', data.project.project_id);
     localStorage.setItem('battleplan-open-project-ids', JSON.stringify([data.project.project_id]));
   }, payload);
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
 }
 
 export async function readTaskPin(page: Page, taskId: string): Promise<{ map_x?: number; map_y?: number } | null> {

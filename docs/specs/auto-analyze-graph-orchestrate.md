@@ -657,7 +657,7 @@ Prompt appendix for orchestration audit: include serialized active decisions for
 | `graph-orchestration.test.ts` | `orchestrationGapAuditBlocksDispatch` |
 | `decision-ledger.test.ts` | Scope, supersede, dedupe |
 | `decision-propagate.test.ts` | Prompt block + prerequisite rollup |
-| `decision-json-extract.test.ts` | Fenced `decision` / `decision_conflict` |
+| `decision-plain-line-parse.test.ts` | Plain-line decision / rule-conflict tokens |
 | `local-engine.decision-propagation.test.ts` | **Regression:** decision on task A → task B launch includes ledger |
 
 ---
@@ -679,7 +679,7 @@ Branch: `cursor/auto-analyze-graph-orchestrate-61b3` (implementation continues o
 
 1. **docs:** This spec + storage doc pointers (ongoing on spec branch).
 2. **decision ledger core:** `decision-ledger.ts`, `decision-ledger-document.ts`, repo read/write, git sync hook (mirror task graphs), tests.
-3. **decision capture + propagate:** `decision-json-extract.ts`, `decision-propagate.ts`, record on grill/Send, inject `launchWithFirstMessage` / re-execute / `feedbackPrompt`, agent contract string, **regression test A→B**.
+3. **decision capture + propagate:** `decision-plain-line-parse.ts`, `decision-propagate.ts`, record on grill/Send, inject `launchWithFirstMessage` / re-execute / `feedbackPrompt`, agent contract string, **regression test A→B**.
 4. **decision UX:** Decisions panel (view/edit/revoke/supersede), consumption display, optional structured grilling answers.
 5. **orchestration gap audit types:** `OrchestrationGapAuditState`, transition kinds, settings on `newGraphOrchestrationRun`.
 6. **classify + rubric + parse:** `graph-delta-classify.ts`, `brief-blast-radius.ts`, `graph-delta-orchestration-parse.ts`, tests.
