@@ -15,6 +15,7 @@ Agents do not open PRs per `AGENTS.md`; Battleplan/humans merge when green.
 | ~1:09 PM | Analyze must not read task-local decision copies | **Fixed** — same as 1:07 (no task-file decision source; `ledgerEntriesForTaskAnalyze`; `loadDecisionLedger` on project open); Electron: `playwright/decision-ledger-analyze-electron.spec.ts` |
 | v1.0.107 ~2:15 PM ET | **Repeat grilling** — agents re-asked decisions humans already answered in another task | **Root cause:** `decisionPromptExtras()` (ledger block + `DECISION_LEDGER_AGENT_CONTRACT`) was wired only on `launchWithFirstMessage`, `reExecuteOrchestrationTask`, and `sendTaskMessage`. Other task-scoped Cursor paths (`generateTaskTasks`, layered/repair generate, gap-audit send, merge-conflict recovery steer, branch-refresh steer, queued flush) called `wrapAgentRunPromptForProject` **without** the ledger block. Prompt selection also preferred `binding_rules` only, then fell back to **upstream-edge** `decisionsForTask`, so same-graph decisions without an edge were dropped when `graph_id` was missing on the task overlay (also **fixed** in `applyTaskGraphsNodeOverlay`). **Fixed:** `task-agent-decision-prompt.ts` centralizes applicable rows (`ledgerEntriesForTaskAnalyze`) + `composeTaskAgentMessageBody`; `dispatchTaskScopedCursorRun` / `wrapTaskScopedCursorPrompt` on every task dispatch; flush rebuilds queued runs; UI **Decisions sent to agent** shows `last_dispatch_decision_ids`; engine tests in `local-engine.decision-propagation.test.ts` + `local-engine.cursor-prompt-coverage.test.ts`. |
 | ~2:19 PM ET (Chris approved) | **ANALYZE** task status + lifecycle before DONE | **Fixed** — `TODO → DOING → REVIEW → ANALYZE → DONE`; gap audit on **entering ANALYZE** (`transitionTaskToAnalyzePhase` / `beginTaskAnalyzeGapAudit`; removed batch `scheduleOrchestrationGapAuditAfterCompletions` on DONE); decision fallback on ANALYZE entry; structural hold + approve/reject → DONE; dependents blocked until DONE; orchestration in-flight includes ANALYZE; mindmap/kanban/legend **red** (`--status-analyze`); `analyze_state`, `deferred_analyze_task_ids`; docs `TASK_STATUS_TRANSITIONS.md` + `GRAPH_ORCHESTRATION.md`; tests `local-engine.task-analyze.test.ts`, `task-analyze-lifecycle.test.ts`, `task-state-machine.test.ts`; Electron `playwright/task-analyze-status-electron.spec.ts` → `/opt/cursor/artifacts/electron-task-analyze-red.png`. |
+| ~2:30 PM ET (Chris approved) | Remove task **Analyze** tab; add project **Analysis** tab | **Fixed** — `app-project-analysis-tab`: virtualized `gap_audit_history` (outcome, counts, triggers), per-audit amendments + **Revert** (`revertOrchestrationGapAuditAmendment`), pending structural inline approve/reject or Needs attention; **Run analysis now** per graph (`runOnDemandGraphAnalysis`); tasks in **ANALYZE** with phase; decisions **only** on Decisions tab; deleted manual Search/Amend UI + `runScopedGraphGapAudit` / `applyGapAuditFromLastAssistant` / `canShowGraphGapAudit` store surface. Electron: `playwright/project-analysis-electron.spec.ts` → `/opt/cursor/artifacts/electron-project-analysis-tab.png`. |
 
 ## External links (NFR / security)
 
@@ -24,13 +25,12 @@ Agents do not open PRs per `AGENTS.md`; Battleplan/humans merge when green.
 
 Screenshot: `/opt/cursor/artifacts/electron-chat-external-link-tooltip.png` (after e2e run).
 
-## Analyze panel scroll + collapsible sections
+## Project Analysis tab
 
-- Component: `src/app/components/collapsible-section/` (chevron, `aria-expanded`, keyboard toggle, summary when collapsed).
-- Prefs: `panel_sections_collapsed` in app config / localStorage (`AppPreferences.savePanelSectionsCollapsed`).
-- Styles: `.task-page-body--scroll`, `.panel.project-page` overflow, removed `max-height` clip on `.project-settings-panel`.
+- Component: `src/app/components/project-analysis-tab/` (collapsible sections + virtualized history).
+- Engine: `GapAuditHistoryEntry.outcome`, `runOnDemandGraphAnalysis`, `patchGapAuditHistoryOutcome` on structural approve/reject.
 
-Screenshot: `/opt/cursor/artifacts/electron-analyze-panel-720px.png` (after `playwright/analyze-panel-scroll-electron.spec.ts`).
+Screenshots: `/opt/cursor/artifacts/electron-project-analysis-tab.png` (`playwright/project-analysis-electron.spec.ts`); `/opt/cursor/artifacts/electron-analyze-panel-720px.png` (Analysis + Decisions at 720px).
 
 ## Evidence paths
 

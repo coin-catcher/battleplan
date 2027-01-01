@@ -59,11 +59,21 @@ export interface PendingStructuralProposal {
   status: 'pending' | 'partially_applied' | 'rejected' | 'expired';
 }
 
+export interface AnalyzePhaseGapAuditScopePersisted {
+  graph_root_task_id: string;
+  trigger_task_id: string;
+  search_task_ids: string[];
+  amend_task_ids: string[];
+  completed_task_ids: string[];
+}
+
 export interface OrchestrationGapAuditInFlight {
   audit_id: string;
   host_task_id: string;
   started_at: string;
   trigger_task_ids: string[];
+  /** Set for automatic ANALYZE-phase audits (graph-root scope, tiered critique). */
+  analyze_phase?: AnalyzePhaseGapAuditScopePersisted;
 }
 
 export interface OrchestrationGapAuditState extends OrchestrationGapAuditSettings {
@@ -78,6 +88,12 @@ export interface OrchestrationGapAuditState extends OrchestrationGapAuditSetting
   amendment_log: GapAuditAmendmentLogEntry[];
 }
 
+export type GapAuditHistoryOutcome =
+  | 'in_flight'
+  | 'auto_done'
+  | 'awaiting_approval'
+  | 'rejected';
+
 export interface GapAuditHistoryEntry {
   audit_id: string;
   at: string;
@@ -85,6 +101,10 @@ export interface GapAuditHistoryEntry {
   auto_patch_count: number;
   structural_op_count: number;
   notice?: string;
+  /** Set for ANALYZE-phase automatic / on-demand graph audits. */
+  analyze_phase?: boolean;
+  outcome?: GapAuditHistoryOutcome;
+  graph_key?: string;
 }
 
 export function defaultOrchestrationGapAuditState(): OrchestrationGapAuditState {
@@ -112,4 +132,21 @@ const TIER_RANK: Record<BlastRadiusTier, number> = { low: 0, medium: 1, high: 2 
 
 export function maxBlastRadiusTier(a: BlastRadiusTier, b: BlastRadiusTier): BlastRadiusTier {
   return TIER_RANK[a] >= TIER_RANK[b] ? a : b;
+}
+
+export function patchGapAuditHistoryOutcome(
+  project: import('./models').Project,
+  auditId: string,
+  outcome: GapAuditHistoryOutcome,
+): void {
+  const patchList = (entries: GapAuditHistoryEntry[] | undefined): GapAuditHistoryEntry[] =>
+    (entries ?? []).map((entry) => (entry.audit_id === auditId ? { ...entry, outcome } : entry));
+  project.gap_audit_history = patchList(project.gap_audit_history);
+  if (project.gap_audit_history_by_graph) {
+    const next: Record<string, GapAuditHistoryEntry[]> = {};
+    for (const [key, value] of Object.entries(project.gap_audit_history_by_graph)) {
+      next[key] = patchList(value);
+    }
+    project.gap_audit_history_by_graph = next;
+  }
 }

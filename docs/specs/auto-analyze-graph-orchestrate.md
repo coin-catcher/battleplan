@@ -25,14 +25,14 @@ Task graphs are created early (brainstorm / research / Generate Tasks) with limi
 | Frontier probe + retro GAP scan prompt bodies | `src/app/core/brainstorm-frontier-probe.ts` (`BRAINSTORM_FRONTIER_PROBE_MARKDOWN`, `BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN`, `buildScopedTaskGraphGapAuditMarkdown`) |
 | Eligibility (brainstorm / discovery root) | `src/app/core/task-generate-eligibility.ts` (`canShowTaskGraphGapAudit`) |
 | Partition lists (search vs amend `graph_id`) | `src/app/core/task-graphs-document.ts` (`summarizeTaskGraphPartitions`, `isGapAuditPartitionSelectable`) |
-| UI (Analyze tab) | `src/app/app.component.html` (section `task-graph-gap-audit`), indicators in `app.component.ts` (`gapAuditDeltaCounts`, `gapAuditStatusLabel`) |
-| Run / apply wiring | `src/app/state/battleplan-store.service.ts` (`runScopedGraphGapAudit`, `applyGapAuditFromLastAssistant`, partition signals) |
+| UI (Analysis tab) | `src/app/components/project-analysis-tab/` — audit history (virtualized), amendments + revert, structural proposals, **Run analysis now** per graph, tasks in ANALYZE |
+| Engine | `LocalEngine.runOnDemandGraphAnalysis`, automatic path via `beginTaskAnalyzeGapAudit` / `runOrchestrationGapAudit({ analyzePhase: true })` |
 | Docs walkthrough | `docs/TASK_WORKFLOW_LIFECYCLES.md` § “Scoped graph re-audit” |
 
 **Run flow today**
 
 1. User selects a gap-audit **host** task (brainstorm root or eligible discovery root).
-2. `runScopedGraphGapAudit()` → `syncTaskGraphsToGit()` → builds prompt via `buildScopedTaskGraphGapAuditMarkdown({ gitTaskGraphsPath, sourceBranch, searchGraphIds, amendGraphIds })` → `sendTaskMessage()` on the host task.
+2. **Automatic:** on entering **ANALYZE**, `beginTaskAnalyzeGapAudit` → tiered whole-graph `runOrchestrationGapAudit({ analyzePhase: true })`. **On-demand:** project **Analysis** tab → **Run analysis now** (`runOnDemandGraphAnalysis`).
 3. Agent replies with GAP register, optional `TASK_BRIEF_PATCH:` blocks (human-oriented), and/or fenced **`graph-delta`** JSON / full `task_graphs.json`.
 4. `applyGapAuditFromLastAssistant()` parses **only** `tryParseGraphDeltaFromAssistant` / `tryParseTaskGraphsFromAssistant` (`src/app/core/graph-json-extract.ts`) and applies via `api.applyGraphDeltaProposal` or `applyTaskGraphsDocument`—**no parser for `TASK_BRIEF_PATCH`**.
 

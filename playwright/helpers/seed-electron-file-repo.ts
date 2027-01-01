@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { FileRepository } from '../../electron/file-repository';
 import type { Project, ProjectTask } from '../../src/app/core/models';
+import { stabilizeMindmapProjectForE2E } from '../../src/app/core/e2e-mindmap-project-stable';
 import { mindmapBrowserSeedPayloadMigrated } from '../../e2e/seed-indexeddb';
 
 export async function seedElectronUserDataProjects(projectsRoot: string): Promise<{
@@ -31,11 +32,11 @@ export async function seedElectronUserDataProjects(projectsRoot: string): Promis
     await repo.saveTask(spread);
     spreadTasks.push(spread);
   }
-  const project = {
+  const project = stabilizeMindmapProjectForE2E({
     ...payload.project,
     map_x: originX - 180,
     map_y: originY - 60,
-  };
+  });
   await repo.saveProject(project);
   return { project, tasks: spreadTasks };
 }

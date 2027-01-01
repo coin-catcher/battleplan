@@ -52,6 +52,7 @@ import { AgentStatsComponent } from './components/agent-stats/agent-stats.compon
 import { NeedsAttentionDrawerComponent } from './components/needs-attention-drawer/needs-attention-drawer.component';
 import { ScoringConfigFormComponent } from './components/scoring-config-form/scoring-config-form.component';
 import { ProjectDecisionsTabComponent } from './components/project-decisions-tab/project-decisions-tab.component';
+import { ProjectAnalysisTabComponent } from './components/project-analysis-tab/project-analysis-tab.component';
 import type { DecisionLedgerEntry } from './core/decision-ledger';
 import { ledgerEntryProvenanceLabel as formatLedgerEntryProvenance } from './core/decision-ledger-ui';
 import {
@@ -168,7 +169,6 @@ import {
   type BattleplanPromptId,
 } from './core/battleplan-prompt-config';
 import { battleplanProjectDir } from './core/battleplan-storage';
-import { graphDeltaOpCountsFromAssistant } from './core/graph-delta-stats';
 import { ExternalLinksClickDirective } from './core/external-link-click.directive';
 import { CollapsibleSectionComponent } from './components/collapsible-section/collapsible-section.component';
 import { GrillingQuestionsComponent } from './components/grilling-questions/grilling-questions.component';
@@ -183,6 +183,7 @@ import type { GrillingQuestion } from './core/agent-interaction-prompt';
     NeedsAttentionDrawerComponent,
     ScoringConfigFormComponent,
     ProjectDecisionsTabComponent,
+    ProjectAnalysisTabComponent,
     ExternalLinksClickDirective,
     CollapsibleSectionComponent,
     GrillingQuestionsComponent,
@@ -322,8 +323,8 @@ export class AppComponent implements OnInit {
   chatDraft = '';
   taskTitle = '';
   taskInitialPrompt = '';
-  readonly taskPageTab = signal<'chat' | 'analyze' | 'details' | 'graph'>('chat');
-  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'orchestration'>('chat');
+  readonly taskPageTab = signal<'chat' | 'details' | 'graph'>('chat');
+  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'analysis' | 'orchestration'>('chat');
   readonly projectScoringConfig = signal<ScoringConfigDocument>(defaultScoringConfig());
   readonly projectScoringConfigLoaded = signal(false);
   readonly battleplanPromptDefinitions = BATTLEPLAN_PROMPT_DEFINITIONS;
@@ -345,6 +346,15 @@ export class AppComponent implements OnInit {
   graphRecoveryParentDraft = 'project';
   readonly taskEdgeKinds = TASK_EDGE_KINDS;
   readonly graphRecoverySession = computed(() => this.store.project()?.graph_recovery_session);
+
+  /** Recovery / validation strip — hidden unless there is something actionable. */
+  readonly showGraphRecoveryBanner = computed(() => {
+    const project = this.store.project();
+    if (!project) return false;
+    if (this.graphRecoverySession()?.active) return true;
+    if (project.task_graph_validation_issue?.trim()) return true;
+    return this.mindmapPlacementLegacyUnconverted();
+  });
   readonly graphRecoveryModalOpen = computed(() => Boolean(this.graphRecoverySession()?.pending));
   readonly graphRecoveryStartModalOpen = signal(false);
   readonly graphCycleWarning = signal<{
@@ -1222,9 +1232,6 @@ export class AppComponent implements OnInit {
       repoUrl: project?.repo_url,
       lifecyclePhase: task.lifecycle_phase,
     };
-    if (options?.resetPageTab && this.store.canShowGraphGapAudit(task)) {
-      this.store.refreshGraphGapAuditSelection();
-    }
     this.taskBriefForm = mergeTaskBriefWithDefaults(
       task.brief,
       applyTaskBriefDefaults(briefInput, {
@@ -1461,7 +1468,7 @@ export class AppComponent implements OnInit {
     return this.editorIsDirty();
   }
 
-  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'orchestration'): void {
+  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'analysis' | 'orchestration'): void {
     this.projectPageTab.set(tab);
     if (tab === 'graph') {
       this.logGraphUi('project_graph_tab_opened');
@@ -1518,42 +1525,6 @@ export class AppComponent implements OnInit {
 
   projectGitRepoFolder(project: import('./core/models').Project): string {
     return battleplanProjectDir(project.project_id);
-  }
-
-  gapAuditDeltaCounts(): { tasksToAmend: number; newTasksToCreate: number } {
-    const reply = [...this.store.messages()].reverse().find((message) => message.role === 'assistant');
-    return graphDeltaOpCountsFromAssistant(reply?.content);
-  }
-
-  gapAuditStatusLabel(task: ProjectTask): string {
-    if (this.store.pendingReply()) return 'DOING';
-    return task.status;
-  }
-
-  gapAuditWorkflowSummary(task: ProjectTask): string {
-    const deltas = this.gapAuditDeltaCounts();
-    return `Status ${this.gapAuditStatusLabel(task)} · amend ${deltas.tasksToAmend} · new ${deltas.newTasksToCreate}`;
-  }
-
-  graphGapSearchSectionSummary(): string {
-    const selected = this.store.graphGapAuditSearchIds().length;
-    const total = this.store.graphGapAuditPartitions().length;
-    return `${selected} of ${total} graphs selected`;
-  }
-
-  graphGapAmendSectionSummary(): string {
-    const selected = this.store.graphGapAuditAmendIds().length;
-    const total = this.store.graphGapAuditPartitions().length;
-    return `${selected} of ${total} writable graphs`;
-  }
-
-  taskAnalyzeLedgerEntries(taskId: string): DecisionLedgerEntry[] {
-    return this.store.applicableLedgerEntriesForTask(taskId);
-  }
-
-  taskAnalyzeDecisionsSectionSummary(taskId: string): string {
-    const count = this.taskAnalyzeLedgerEntries(taskId).length;
-    return count === 0 ? 'No applicable entries' : `${count} decision${count === 1 ? '' : 's'}`;
   }
 
   taskDecisionsSentSummary(task: ProjectTask): string {
@@ -2187,9 +2158,6 @@ export class AppComponent implements OnInit {
     return taskIsDiscoveryRoot(task);
   }
 
-  canShowGraphGapAudit(task: ProjectTask): boolean {
-    return this.store.canShowGraphGapAudit(task);
-  }
 
   /** Discovery interview: user may Send after the agent’s first reply. */
   taskDiscoveryInterviewActive(task: ProjectTask): boolean {
@@ -3396,7 +3364,7 @@ export class AppComponent implements OnInit {
     ].filter((edge) => kinds.has(edge.kind));
   }
 
-  setTaskPageTab(tab: 'chat' | 'analyze' | 'details' | 'graph'): void {
+  setTaskPageTab(tab: 'chat' | 'details' | 'graph'): void {
     this.taskPageTab.set(tab);
     if (tab === 'graph') {
       const task = this.store.selectedTask();

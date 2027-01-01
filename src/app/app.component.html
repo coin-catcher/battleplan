@@ -118,6 +118,41 @@
         </div>
       </section>
 
+      @if (store.graphOrchestrationActive()) {
+        <nav class="orchestration-icon-cluster" aria-label="Graph orchestration controls" data-testid="orchestration-icon-cluster">
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            title="Stop execution"
+            aria-label="Stop execution"
+            [disabled]="store.busy()"
+            (click)="store.stopGraphOrchestration()"
+          >
+            <span aria-hidden="true">■</span>
+          </button>
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            [title]="store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause execution' : 'Pause execution'"
+            [attr.aria-label]="store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause execution' : 'Pause execution'"
+            [disabled]="store.busy()"
+            (click)="store.toggleGraphOrchestrationPause()"
+          >
+            <span aria-hidden="true">{{ store.graphOrchestrationRun()?.status === 'paused' ? '▶' : '‖' }}</span>
+          </button>
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            title="Why tasks are waiting to dispatch"
+            aria-label="Why tasks are waiting to dispatch"
+            [disabled]="store.busy()"
+            (click)="openGraphOrchestrationBlockersModal()"
+          >
+            <span aria-hidden="true">?</span>
+          </button>
+        </nav>
+      }
+
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
         <div class="orchestration-toolbar" aria-live="polite">
           @if (store.project()) {
@@ -141,31 +176,6 @@
                 (click)="openOrchestrationStructuralModal()"
               >Graph changes need approval ({{ pending.proposal.ops.length }})</button>
             }
-          }
-          @if (store.graphOrchestrationActive()) {
-            <div class="orchestration-controls">
-              <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
-              <button
-                type="button"
-                class="ghost"
-                [disabled]="store.busy()"
-                (click)="store.toggleGraphOrchestrationPause()"
-              >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
-              <button
-                type="button"
-                class="ghost"
-                title="Sync agent, retry auto-merge, and advance the graph when a task is stuck"
-                [disabled]="store.busy()"
-                (click)="store.forceAdvanceOrchestrationTask()"
-              >Continue graph</button>
-              <button
-                type="button"
-                class="ghost"
-                title="Why scoped tasks cannot dispatch yet (dependencies, briefs, cross-graph approval)"
-                [disabled]="store.busy()"
-                (click)="openGraphOrchestrationBlockersModal()"
-              >Why waiting…</button>
-            </div>
           }
         </div>
         <div class="project-view-toggle" role="tablist" aria-label="Project view">
@@ -218,6 +228,40 @@
             }
           </div>
         } @else {
+        @if (showGraphRecoveryBanner()) {
+          <div class="map-graph-recovery-strip" role="status" data-testid="graph-recovery-banner">
+            <div class="map-graph-recovery-strip-body">
+              @if (graphRecoverySession()?.active) {
+                @if (graphRecoverySession()?.phase === 'connected') {
+                  Phase 1 — connected graph:
+                } @else {
+                  Phase 2 — orphaned tasks ({{ graphRecoverySession()!.orphaned_task_ids?.length ?? 0 }} on disk):
+                }
+                {{ graphRecoverySession()!.revealed_task_ids?.length ?? 0 }} on map,
+                {{ graphRecoverySession()!.confirmed_edges.length }} link(s).
+                @if (graphRecoverySession()?.paused) {
+                  Paused for your input (see dialog).
+                } @else {
+                  Next node in 5 seconds.
+                }
+              } @else if (store.project()?.task_graph_validation_issue) {
+                {{ store.project()!.task_graph_validation_issue }}
+              } @else {
+                Legacy mindmap coordinates detected — convert pins so tasks align with the canvas frame.
+              }
+            </div>
+            <div class="map-graph-recovery-strip-actions">
+              <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
+                {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
+              </button>
+              @if (mindmapPlacementLegacyUnconverted()) {
+                <button type="button" class="ghost map-graph-recovery-action" (click)="store.reopenMindmapPlacementMigrateOffer()">
+                  Convert mindmap coordinates…
+                </button>
+              }
+            </div>
+          </div>
+        }
         <div class="map-viewport">
         <div class="zoom-controls">
           <button type="button" (click)="zoomBy(1.15)" aria-label="Zoom in">+</button>
@@ -261,36 +305,6 @@
             </button>
           </div>
         </nav>
-        <p class="map-graph-recovery-notice" role="status">
-          @if (graphRecoverySession()?.active) {
-            @if (graphRecoverySession()?.phase === 'connected') {
-              Phase 1 — connected graph:
-            } @else {
-              Phase 2 — orphaned tasks ({{ graphRecoverySession()!.orphaned_task_ids?.length ?? 0 }} on disk):
-            }
-            {{ graphRecoverySession()!.revealed_task_ids?.length ?? 0 }} on map,
-            {{ graphRecoverySession()!.confirmed_edges.length }} link(s).
-            @if (graphRecoverySession()?.paused) {
-              Paused for your input (see dialog).
-            } @else {
-              Next node in 5 seconds.
-            }
-          } @else {
-            @if (store.project()?.task_graph_validation_issue; as graphIssue) {
-              {{ graphIssue }}
-            } @else {
-              Rebuild the mindmap from on-disk tasks and links if positions or connections look wrong.
-            }
-          }
-          <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
-            {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
-          </button>
-          @if (mindmapPlacementLegacyUnconverted()) {
-            <button type="button" class="ghost map-graph-recovery-action" (click)="store.reopenMindmapPlacementMigrateOffer()">
-              Convert mindmap coordinates…
-            </button>
-          }
-        </p>
         <div #mapStage class="map-stage" aria-label="Project mindmap" (scroll)="onMapStageScroll()" (pointerdown)="onStagePointerDown($event)">
           <div class="map-scaler" [style.width.px]="map().width * zoom()" [style.height.px]="map().height * zoom()">
             <div class="map-canvas" [style.width.px]="map().width" [style.height.px]="map().height" [style.transform]="'scale(' + zoom() + ')'">
@@ -676,6 +690,7 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'decisions'" (click)="setProjectPageTab('decisions')">Decisions</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'analysis'" (click)="setProjectPageTab('analysis')">Analysis</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'orchestration'" (click)="setProjectPageTab('orchestration')">Orchestration</button>
               </nav>
               <div class="task-page-actions">
@@ -758,6 +773,9 @@
             }
             @if (projectPageTab() === 'decisions') {
               <app-project-decisions-tab />
+            }
+            @if (projectPageTab() === 'analysis') {
+              <app-project-analysis-tab />
             }
             @if (projectPageTab() === 'orchestration') {
               <div class="project-settings-panel">
@@ -945,16 +963,6 @@
                   [attr.aria-selected]="taskPageTab() === 'chat'"
                   (click)="setTaskPageTab('chat')"
                 >Chat</button>
-                @if (canShowGraphGapAudit(task)) {
-                  <button
-                    type="button"
-                    role="tab"
-                    class="task-page-tab"
-                    [class.active]="taskPageTab() === 'analyze'"
-                    [attr.aria-selected]="taskPageTab() === 'analyze'"
-                    (click)="setTaskPageTab('analyze')"
-                  >Analyze</button>
-                }
                 <button
                   type="button"
                   role="tab"
@@ -1010,115 +1018,6 @@
             }
 
             <div class="task-page-body" [class.task-page-body--scroll]="taskPageTab() !== 'chat'">
-            @if (taskPageTab() === 'analyze' && canShowGraphGapAudit(task)) {
-              <div class="task-analyze-stack" data-testid="task-analyze-panel">
-                <app-collapsible-section
-                  prefsKey="task-analyze:gap-workflow"
-                  title="Gap audit workflow"
-                  [summary]="gapAuditWorkflowSummary(task)"
-                >
-                  <div class="task-analyze-indicators" role="status" aria-live="polite">
-                    <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
-                    <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
-                    <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
-                    @if (store.pendingReply()) {
-                      <span class="task-analyze-indicator pending">Agent working…</span>
-                    }
-                  </div>
-                  <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
-                  <ol class="task-workflow-steps">
-                    <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
-                    <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
-                    <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
-                    <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
-                  </ol>
-                  @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
-                    <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
-                  }
-                  <div class="discovery-start-actions">
-                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
-                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
-                    <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
-                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
-                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
-                  </div>
-                </app-collapsible-section>
-
-                @if (store.graphGapAuditPartitions().length === 0) {
-                  <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
-                } @else {
-                  <app-collapsible-section
-                    prefsKey="task-analyze:search-gaps"
-                    title="Search for GAPs"
-                    [summary]="graphGapSearchSectionSummary()"
-                  >
-                    <ul class="graph-gap-audit-list">
-                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
-                        <li>
-                          <label class="graph-gap-audit-row">
-                            <input
-                              type="checkbox"
-                              [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
-                              (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
-                            />
-                            <span class="graph-gap-audit-label">
-                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
-                              — {{ row.done_count }}/{{ row.task_count }} done
-                              @if (row.final_goal) {
-                                <span class="task-meta-hint"> · {{ row.final_goal }}</span>
-                              }
-                            </span>
-                          </label>
-                        </li>
-                      }
-                    </ul>
-                  </app-collapsible-section>
-                  <app-collapsible-section
-                    prefsKey="task-analyze:amend-gaps"
-                    title="Amend to fix GAPs"
-                    [summary]="graphGapAmendSectionSummary()"
-                  >
-                    <ul class="graph-gap-audit-list">
-                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
-                        <li>
-                          <label class="graph-gap-audit-row">
-                            <input
-                              type="checkbox"
-                              [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
-                              (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
-                            />
-                            <span class="graph-gap-audit-label">
-                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
-                              — writable
-                            </span>
-                          </label>
-                        </li>
-                      }
-                    </ul>
-                  </app-collapsible-section>
-                }
-
-                <app-collapsible-section
-                  prefsKey="task-analyze:project-decisions"
-                  title="Decisions for this graph (shared ledger)"
-                  [summary]="taskAnalyzeDecisionsSectionSummary(task.task_id)"
-                >
-                  @if (taskAnalyzeLedgerEntries(task.task_id).length === 0) {
-                    <p class="eyebrow">No applicable ledger decisions yet. Agents record decisions with BATTLEPLAN_DECISION tokens; grilling answers are promoted into the shared ledger when you Send.</p>
-                  } @else {
-                    <ul class="decision-ledger-list" id="decision-ledger-heading" data-testid="analyze-decision-ledger-list">
-                      @for (entry of taskAnalyzeLedgerEntries(task.task_id); track entry.decision_id) {
-                        <li data-testid="analyze-decision-entry" [attr.data-decision-id]="entry.decision_id">
-                          <strong>{{ entry.decision_id }}</strong>
-                          — {{ entry.chosen_option }}
-                          <span class="muted">{{ ledgerEntryProvenanceLabel(entry) }}</span>
-                        </li>
-                      }
-                    </ul>
-                  }
-                </app-collapsible-section>
-              </div>
-            }
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
                   <app-collapsible-section

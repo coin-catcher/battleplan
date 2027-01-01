@@ -529,6 +529,10 @@ export class BattleplanApi {
     return this.engine.revertOrchestrationGapAuditAmendment(projectId, auditId);
   }
 
+  runOnDemandGraphAnalysis(projectId: string, graphId: string): Promise<void> {
+    return this.engine.runOnDemandGraphAnalysis(projectId, graphId);
+  }
+
   completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
     return this.engine.completeOrchestrationGapAuditReply(projectId, replyText);
   }

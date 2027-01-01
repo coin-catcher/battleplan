@@ -7,8 +7,8 @@ import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/see
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 
-test.describe('Analyze tab scroll (Electron)', () => {
-  test('project decisions reachable at 720px height with collapsible sections', async () => {
+test.describe('Project Analysis tab scroll (Electron)', () => {
+  test('Analysis and Decisions reachable at 720px with collapsible sections', async () => {
     const mainPath = path.join(process.cwd(), 'dist-electron/electron/main.js');
     const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bp-analyze-e2e-'));
     const userData = electronUserDataDir(tempRoot);
@@ -41,25 +41,17 @@ test.describe('Analyze tab scroll (Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await clickMindmapNode(window, 'brain-a');
-      await expect(window.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 20_000 });
-      await window.getByRole('tab', { name: 'Analyze' }).click();
-      await expect(window.getByTestId('task-analyze-panel')).toBeVisible({ timeout: 15_000 });
+      await clickMindmapNode(window, 'project');
+      await window.getByRole('tab', { name: 'Analysis' }).click();
+      await expect(window.getByTestId('project-analysis-tab')).toBeVisible({ timeout: 15_000 });
 
-      const workflowHeader = window.getByTestId('collapsible-section-task-analyze:gap-workflow')
+      const introHeader = window.getByTestId('collapsible-section-project-analysis:intro')
         .locator('.collapsible-section-header');
-      await workflowHeader.click();
+      await introHeader.click();
 
-      const decisionsSection = window.getByTestId('collapsible-section-task-analyze:project-decisions');
-      await decisionsSection.scrollIntoViewIfNeeded();
-      await expect(window.getByTestId('analyze-decision-entry')).toBeVisible({ timeout: 10_000 });
-
-      const decisionsHeader = decisionsSection.locator('.collapsible-section-header');
-      await expect(decisionsHeader).toHaveAttribute('aria-expanded', 'true');
-      await decisionsHeader.click();
-      await expect(decisionsHeader).toHaveAttribute('aria-expanded', 'false');
-      await decisionsHeader.click();
-      await expect(decisionsHeader).toHaveAttribute('aria-expanded', 'true');
+      await window.getByRole('tab', { name: 'Decisions' }).click();
+      await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
+      await expect(window.getByTestId('ledger-row-G-e2e-scroll')).toBeVisible({ timeout: 10_000 });
 
       await window.screenshot({
         path: '/opt/cursor/artifacts/electron-analyze-panel-720px.png',

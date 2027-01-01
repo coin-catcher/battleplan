@@ -271,7 +271,12 @@ import {
   orchestrationGapAuditBlocksDispatch,
   type GraphOrchestrationRunState,
 } from '../core/graph-orchestration';
-import { buildOrchestrationScopedGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
+import { buildAnalyzePhaseOrchestrationGapAuditMarkdown, buildOrchestrationScopedGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
+import {
+  buildAnalyzePhaseGapAuditScope,
+  formatAnalyzePhaseTaskAuditLine,
+  persistAnalyzePhaseGapAuditScope,
+} from '../core/gap-audit-analyze-phase';
 import {
   gapAuditPartitionsForOrchestration,
   resolveGapAuditHostTask,
@@ -280,13 +285,21 @@ import { tryParseOrchestrationGapAuditBlocks } from '../core/graph-delta-orchest
 import {
   buildStructuralProposal,
   classifyGraphDeltaOps,
+  enforceAnalyzePhaseAmendRules,
 } from '../core/graph-delta-classify';
 import {
   defaultOrchestrationGapAuditState,
+  patchGapAuditHistoryOutcome,
   type GapAuditAmendmentLogEntry,
   type GapAuditHistoryEntry,
+  type GapAuditHistoryOutcome,
   type OrchestrationGapAuditState,
 } from '../core/orchestration-gap-audit';
+import {
+  collectSubtreeTaskIds,
+  isGapAuditPartitionSelectable,
+  summarizeTaskGraphPartitions,
+} from '../core/task-graphs-document';
 import {
   appendDeferredAnalyzeTaskId,
   shiftDeferredAnalyzeTaskId,
@@ -3405,7 +3418,7 @@ export class LocalEngine {
       await this.tryFinishTaskAnalyzePhase(projectId, taskId);
       return;
     }
-    await this.runOrchestrationGapAudit(projectId, [taskId], gap);
+    await this.runOrchestrationGapAudit(projectId, [taskId], gap, { analyzePhase: true });
   }
 
   private async resumeStaleTaskAnalyzePhases(projectId: string): Promise<void> {
@@ -5709,12 +5722,18 @@ export class LocalEngine {
     projectId: string,
     triggerTaskIds: string[],
     gapInput: OrchestrationGapAuditState,
+    options?: { analyzePhase?: boolean },
   ): Promise<void> {
     const project = await this.requireProject(projectId);
     const run = project.graph_orchestration;
     if (!run) return;
     const tasks = await this.listTasks(projectId);
-    const host = resolveGapAuditHostTask(project, tasks, run);
+    const edges = graphEdgesForRun(project, tasks);
+    const triggerTaskId = triggerTaskIds[0] ?? '';
+    const analyzeScope = options?.analyzePhase && triggerTaskId
+      ? buildAnalyzePhaseGapAuditScope(project, tasks, edges, run, triggerTaskId)
+      : null;
+    const host = analyzeScope?.host ?? resolveGapAuditHostTask(project, tasks, run);
     if (!host) {
       this.orchTrace(projectId, {
         kind: 'event',
@@ -5727,7 +5746,6 @@ export class LocalEngine {
       }
       return;
     }
-    const { searchGraphIds, amendGraphIds } = gapAuditPartitionsForOrchestration(project, tasks, run, host);
     try {
       await this.syncTaskGraphsToGitMirror(projectId);
     } catch {
@@ -5742,6 +5760,7 @@ export class LocalEngine {
       host_task_id: host.task_id,
       started_at: this.now(),
       trigger_task_ids: triggerTaskIds,
+      analyze_phase: analyzeScope ? persistAnalyzePhaseGapAuditScope(analyzeScope) : undefined,
     };
     let nextRun = appendOrchestrationTransition(run, 'gap_audit_start', {
       detail: auditId,
@@ -5756,13 +5775,42 @@ export class LocalEngine {
     const ledgerBlock = ledger.filter((e) => e.status === 'active').slice(0, 50).map(
       (e) => `- ${e.decision_id}: ${e.chosen_option}`,
     ).join('\n');
-    const prompt = buildOrchestrationScopedGapAuditMarkdown({
-      gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
-      sourceBranch: sourceBranch(project),
-      searchGraphIds,
-      amendGraphIds,
-      orchestrationAppendix: [appendix, ledgerBlock ? `Active decisions:\n${ledgerBlock}` : ''].filter(Boolean).join('\n\n'),
-    });
+    const orchestrationAppendix = [appendix, ledgerBlock ? `Active decisions:\n${ledgerBlock}` : ''].filter(Boolean).join('\n\n');
+    const prompt = analyzeScope
+      ? buildAnalyzePhaseOrchestrationGapAuditMarkdown({
+        gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
+        sourceBranch: sourceBranch(project),
+        graphRootTaskId: analyzeScope.graphRoot.task_id,
+        triggerTaskId: analyzeScope.triggerTaskId,
+        changeableTaskLines: analyzeScope.searchTaskIds
+          .map((id) => tasks.find((t) => t.task_id === id))
+          .filter((t): t is ProjectTask => Boolean(t))
+          .filter((t) => analyzeScope.amendTaskIds.includes(t.task_id))
+          .map((t) => formatAnalyzePhaseTaskAuditLine(t, {
+            downstreamOfTrigger: analyzeScope.downstreamOfTriggerIds.has(t.task_id),
+            amendEligible: true,
+          }))
+          .join('\n'),
+        completedTaskLines: analyzeScope.completedTaskIds
+          .map((id) => tasks.find((t) => t.task_id === id))
+          .filter((t): t is ProjectTask => Boolean(t))
+          .map((t) => formatAnalyzePhaseTaskAuditLine(t, {
+            downstreamOfTrigger: analyzeScope.downstreamOfTriggerIds.has(t.task_id),
+            amendEligible: false,
+          }))
+          .join('\n'),
+        orchestrationAppendix,
+      })
+      : (() => {
+        const { searchGraphIds, amendGraphIds } = gapAuditPartitionsForOrchestration(project, tasks, run, host);
+        return buildOrchestrationScopedGapAuditMarkdown({
+          gitTaskGraphsPath: battleplanTaskGraphsGitRelativePath(projectId),
+          sourceBranch: sourceBranch(project),
+          searchGraphIds,
+          amendGraphIds,
+          orchestrationAppendix,
+        });
+      })();
     try {
       await this.sendOrchestrationGapAuditMessage(host, prompt);
     } catch (error) {
@@ -5867,8 +5915,16 @@ export class LocalEngine {
     const structuralProposal = parsed.structuralProposal;
     let autoCount = 0;
     let structuralCount = 0;
+    const analyzePersisted = gap.in_flight?.analyze_phase;
     if (autoProposal?.ops.length) {
-      const classified = classifyGraphDeltaOps(autoProposal, tasks, edges, scope);
+      let classified = classifyGraphDeltaOps(autoProposal, tasks, edges, scope);
+      if (analyzePersisted) {
+        classified = enforceAnalyzePhaseAmendRules(
+          classified,
+          tasks,
+          new Set(analyzePersisted.amend_task_ids),
+        );
+      }
       autoCount = await this.applyOrchestrationAutoAmendments(
         project,
         run,
@@ -5899,15 +5955,32 @@ export class LocalEngine {
     });
     nextRun = { ...nextRun, gap_audit: gap, updated_at: this.now() };
     project.graph_orchestration = nextRun;
-    const graphKey = tasks.find((t) => triggerTaskIds.includes(t.task_id))?.graph_id
+    const graphKey = tasks.find((t) => triggerTaskIds.includes(t.task_id))?.graph_id?.trim()
       ?? run.root_task_id
       ?? 'project';
+    const analyzePhase = Boolean(analyzePersisted);
+    let outcome: GapAuditHistoryOutcome = 'auto_done';
+    if (
+      gap.pending_structural?.status === 'pending'
+      && gap.pending_structural.audit_id === auditId
+    ) {
+      outcome = 'awaiting_approval';
+    } else {
+      const triggersStillAnalyze = triggerTaskIds.some((id) => {
+        const row = tasks.find((t) => t.task_id === id);
+        return row?.status === 'ANALYZE';
+      });
+      if (triggersStillAnalyze) outcome = 'awaiting_approval';
+    }
     this.appendGapAuditHistory(project, {
       audit_id: auditId,
       at: this.now(),
       trigger_task_ids: triggerTaskIds,
       auto_patch_count: autoCount,
       structural_op_count: structuralCount,
+      analyze_phase: analyzePhase,
+      outcome,
+      graph_key: graphKey,
     }, graphKey);
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -6033,11 +6106,13 @@ export class LocalEngine {
     if (!ops.length) {
       const gap = { ...project.graph_orchestration!.gap_audit! };
       gap.pending_structural = { ...pending, status: 'rejected' };
+      patchGapAuditHistoryOutcome(project, pending.audit_id, 'rejected');
       project.graph_orchestration = {
         ...project.graph_orchestration!,
         gap_audit: gap,
         updated_at: this.now(),
       };
+      project.updated_at = this.now();
       await this.repo.saveProject(project);
       await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
       void this.autoDispatchReadyTasks(projectId);
@@ -6052,6 +6127,7 @@ export class LocalEngine {
       'gap_audit_apply_structural',
       { detail: pending.proposal_id },
     );
+    patchGapAuditHistoryOutcome(project, pending.audit_id, 'auto_done');
     project.updated_at = this.now();
     await this.repo.saveProject(project);
     await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
@@ -6065,11 +6141,72 @@ export class LocalEngine {
     if (!pending) return;
     const gap = { ...project.graph_orchestration!.gap_audit! };
     gap.pending_structural = { ...pending, status: 'rejected' };
+    patchGapAuditHistoryOutcome(project, pending.audit_id, 'rejected');
     project.graph_orchestration = { ...project.graph_orchestration!, gap_audit: gap, updated_at: this.now() };
+    project.updated_at = this.now();
     await this.repo.saveProject(project);
     await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
     await this.flushDeferredTaskAnalyzeGapAudits(projectId);
     void this.autoDispatchReadyTasks(projectId);
+  }
+
+  async runOnDemandGraphAnalysis(projectId: string, graphId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const run = project.graph_orchestration;
+    if (!run) {
+      throw new Error('Start graph orchestration before running analysis.');
+    }
+    if (!isGapAuditPartitionSelectable(graphId)) {
+      throw new Error('Invalid graph id for analysis.');
+    }
+    const gap = this.gapAuditState(run);
+    if (!gap.auto_gap_audit_enabled) {
+      throw new Error('Automatic gap audit is disabled for this orchestration run.');
+    }
+    if (gap.in_flight) {
+      throw new Error('A gap audit is already in flight.');
+    }
+    if (gap.pending_structural?.status === 'pending') {
+      throw new Error('Approve or reject the pending structural proposal first.');
+    }
+    if (gap.audits_started >= gap.auto_gap_audit_max_runs_per_orchestration) {
+      throw new Error('Gap audit run cap reached for this orchestration run.');
+    }
+    const tasks = await this.listTasks(projectId);
+    const triggerTaskId = this.resolveOnDemandGraphAnalysisTrigger(project, tasks, run, graphId);
+    if (!triggerTaskId) {
+      throw new Error('No task found to anchor analysis for this graph.');
+    }
+    await this.runOrchestrationGapAudit(projectId, [triggerTaskId], gap, { analyzePhase: true });
+  }
+
+  private resolveOnDemandGraphAnalysisTrigger(
+    project: Project,
+    tasks: ProjectTask[],
+    run: GraphOrchestrationRunState,
+    graphId: string,
+  ): string | null {
+    const host = resolveGapAuditHostTask(project, tasks, run);
+    if (!host) return null;
+    const partitions = summarizeTaskGraphPartitions(project, tasks, { brainstormRootTaskId: host.task_id });
+    const row = partitions.find((item) => item.graph_id === graphId);
+    if (!row) return null;
+    const memberIds = new Set(
+      tasks
+        .filter((task) => (task.graph_id?.trim() || '__ungrouped__') === graphId)
+        .map((task) => task.task_id),
+    );
+    if (row.root_task_id) {
+      for (const id of collectSubtreeTaskIds(row.root_task_id, tasks)) memberIds.add(id);
+      memberIds.add(row.root_task_id);
+    }
+    const candidates = tasks.filter((task) => memberIds.has(task.task_id));
+    const orchestrationRoot = tasks.find((task) => task.task_id === run.root_task_id);
+    if (orchestrationRoot && memberIds.has(orchestrationRoot.task_id)) {
+      return orchestrationRoot.task_id;
+    }
+    const open = candidates.find((task) => task.status !== 'DONE' && task.status !== 'ABANDONED');
+    return open?.task_id ?? row.root_task_id ?? candidates[0]?.task_id ?? null;
   }
 
   async revertOrchestrationGapAuditAmendment(projectId: string, auditId: string): Promise<void> {
@@ -6092,6 +6229,7 @@ export class LocalEngine {
     project.updated_at = this.now();
     await this.repo.saveProject(project);
     await this.flushTaskGraphsDocument(projectId);
+    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration']);
   }
 
   private async captureAssistantDecisionBlocks(task: ProjectTask, content: string): Promise<void> {

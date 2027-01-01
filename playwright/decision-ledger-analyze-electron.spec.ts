@@ -7,8 +7,8 @@ import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/see
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 
-test.describe('Decision ledger Analyze tab (Electron)', () => {
-  test('Analyze shows graph-scoped ledger rows for the task graph (shared ledger)', async () => {
+test.describe('Decision ledger project tab (Electron)', () => {
+  test('Decisions tab shows graph-scoped and project ledger rows (shared ledger)', async () => {
     const mainPath = path.join(process.cwd(), 'dist-electron/electron/main.js');
     const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bp-ledger-e2e-'));
     const userData = electronUserDataDir(tempRoot);
@@ -59,15 +59,12 @@ test.describe('Decision ledger Analyze tab (Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await clickMindmapNode(window, 'brain-a');
-      await expect(window.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 20_000 });
-      await window.getByRole('tab', { name: 'Analyze' }).click();
-      await expect(window.getByTestId('task-analyze-panel')).toBeVisible({ timeout: 15_000 });
+      await clickMindmapNode(window, 'project');
+      await window.getByRole('tab', { name: 'Decisions' }).click();
+      await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
 
-      const list = window.getByTestId('analyze-decision-ledger-list');
-      await expect(list.getByTestId('analyze-decision-entry').filter({ hasText: 'G-cross-task' })).toBeVisible();
-      await expect(list.getByTestId('analyze-decision-entry').filter({ hasText: 'P-wide' })).toBeVisible();
-      await expect(list.getByText('Graph decision · from task')).toBeVisible();
+      await expect(window.getByTestId('ledger-row-G-cross-task')).toBeVisible();
+      await expect(window.getByTestId('ledger-row-P-wide')).toBeVisible();
     } finally {
       await app.close();
     }
