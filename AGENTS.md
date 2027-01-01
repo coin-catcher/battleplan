@@ -6,6 +6,7 @@ Applies to Cursor Cloud Agents and anyone committing to this repository.
 
 - Use one **working branch** per agent or task; sync with **develop** (or the project Source branch) before new work when behind.
 - Do **not** create, update, or merge pull requests from the agent (`gh pr`, ManagePullRequest, etc.). Battleplan or humans open PRs.
+- **Scoped exception (`develop` CI auto-fix only):** coding agents still do **not** merge or open PRs. When **`test-develop.yml`** fails, a fix agent may push **`cursor/ci-fix-*`**; if **`.github/workflows/test-branch.yml`** is green, **GitHub Actions** may auto-merge that branch into **`develop`**. Otherwise merge via Battleplan **Merge fix** or a human. See `docs/specs/auto-analyze-graph-orchestrate-GAPS-PLAN.md` (**D24**, ~10:07 PM ET).
 
 ## Verify before commit and push
 
