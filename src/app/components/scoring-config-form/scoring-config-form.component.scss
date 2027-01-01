@@ -1,0 +1,37 @@
+.scoring-config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.scoring-band table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+.scoring-band th,
+.scoring-band td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.scoring-band-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.scoring-config-errors {
+  color: var(--danger, #c62828);
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.scoring-config-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

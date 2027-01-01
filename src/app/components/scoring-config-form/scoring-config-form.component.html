@@ -1,0 +1,75 @@
+<section class="scoring-config-form" data-testid="scoring-config-form">
+  <header class="scoring-config-head">
+    <h2>Orchestration scoring</h2>
+    <p class="eyebrow">Edits <code>scoring_config.json</code> on the project Source branch when you Save.</p>
+  </header>
+
+  @if (validationErrors().length) {
+    <ul class="scoring-config-errors" data-testid="scoring-config-errors">
+      @for (err of validationErrors(); track err.field) {
+        <li>{{ err.field }} — {{ err.message }}</li>
+      }
+    </ul>
+  }
+
+  <section class="scoring-band">
+    <h3>Brief blast-radius (D1)</h3>
+    <div class="scoring-band-controls">
+      <label>Trigger ratio <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().brief_blast_radius.trigger_ratio" (ngModelChange)="updateBandRatio('brief', 'trigger_ratio', $event)" /></label>
+      <label>Lower cutoff <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().brief_blast_radius.lower_cutoff" (ngModelChange)="updateBandRatio('brief', 'lower_cutoff', $event)" /></label>
+      <label>Upper cutoff <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().brief_blast_radius.upper_cutoff" (ngModelChange)="updateBandRatio('brief', 'upper_cutoff', $event)" /></label>
+    </div>
+    <table>
+      <thead><tr><th>Signal</th><th>Weight</th><th>Mandatory review</th></tr></thead>
+      <tbody>
+        @for (row of signalRows('brief'); track row.id; let i = $index) {
+          <tr>
+            <td>{{ row.label }}</td>
+            <td><input type="number" min="0" [ngModel]="row.weight" (ngModelChange)="updateSignalWeight('brief', i, $event)" /></td>
+            <td><input type="checkbox" [ngModel]="row.mandatory_review" (ngModelChange)="updateSignalMandatory('brief', i, $event)" /></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="scoring-band">
+    <h3>Decision blast-radius (D22-A)</h3>
+    <div class="scoring-band-controls">
+      <label>Trigger ratio <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().decision_blast_radius.trigger_ratio" (ngModelChange)="updateBandRatio('decision', 'trigger_ratio', $event)" /></label>
+      <label>Lower cutoff <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().decision_blast_radius.lower_cutoff" (ngModelChange)="updateBandRatio('decision', 'lower_cutoff', $event)" /></label>
+      <label>Upper cutoff <input type="number" step="0.01" min="0" max="1" [ngModel]="draft().decision_blast_radius.upper_cutoff" (ngModelChange)="updateBandRatio('decision', 'upper_cutoff', $event)" /></label>
+    </div>
+    <table>
+      <thead><tr><th>Signal</th><th>Weight</th><th>Mandatory review</th></tr></thead>
+      <tbody>
+        @for (row of signalRows('decision'); track row.id; let i = $index) {
+          <tr>
+            <td>{{ row.label }}</td>
+            <td><input type="number" min="0" [ngModel]="row.weight" (ngModelChange)="updateSignalWeight('decision', i, $event)" /></td>
+            <td><input type="checkbox" [ngModel]="row.mandatory_review" (ngModelChange)="updateSignalMandatory('decision', i, $event)" /></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="scoring-band">
+    <h3>Gap audit</h3>
+    <label>
+      Max new tasks per audit
+      <input
+        type="number"
+        min="1"
+        data-testid="gap-audit-max-new-tasks"
+        [ngModel]="draft().gap_audit.gap_audit_max_new_tasks_per_audit"
+        (ngModelChange)="updateGapAuditMax($event)"
+      />
+    </label>
+  </section>
+
+  <div class="scoring-config-actions">
+    <button type="button" class="ghost" [disabled]="busy()" (click)="reset()">Reset to defaults</button>
+    <button type="button" class="primary" data-testid="scoring-config-save" [disabled]="!canSave()" (click)="save()">Save to Source branch</button>
+  </div>
+</section>

@@ -13,6 +13,6 @@ describe('planning-impact-analysis (Gap 1)', () => {
   });
 
   it('names E-review sub-branches off working branch', () => {
-    expect(impactReviewBranchName('cursor/feature-61b3', 2)).toContain('--bp-planning-review-2');
+    expect(impactReviewBranchName('cursor/feature-61b3', 2)).toContain('--bp-graph-review-2');
   });
 });

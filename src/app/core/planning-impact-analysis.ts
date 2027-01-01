@@ -1,5 +1,6 @@
 import type { BlastRadiusTier } from './brief-blast-radius';
 import { tierFromDeterministicScore } from './brief-blast-radius';
+import { planningReviewBranchName } from './planning-option-e';
 
 export const DEFAULT_IMPACT_TRIGGER_RATIO = 0.5;
 
@@ -38,9 +39,9 @@ export function evaluatePlanningImpactGate(input: {
   };
 }
 
+/** @deprecated use planningReviewBranchName with kind graph | decisions */
 export function impactReviewBranchName(workingBranch: string, sequence: number): string {
-  const base = workingBranch.trim() || 'cursor/working';
-  return `${base}--bp-planning-review-${sequence}`;
+  return planningReviewBranchName(workingBranch, 'graph', sequence);
 }
 
 export function planningImpactSteerMessage(input: { reviewBranch: string; summary: string }): string {

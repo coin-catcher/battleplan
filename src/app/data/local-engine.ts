@@ -2830,6 +2830,67 @@ export class LocalEngine {
     await this.repo.saveProject(project);
   }
 
+  async readProjectScoringConfig(projectId: string): Promise<import('../core/scoring-config').ScoringConfigDocument> {
+    const { defaultScoringConfig, parseScoringConfigJson, scoringConfigGitPath } = await import('../core/scoring-config');
+    const raw = await this.repo.readGitMirrorFile(projectId, scoringConfigGitPath(projectId));
+    if (!raw?.trim()) return defaultScoringConfig();
+    return parseScoringConfigJson(raw);
+  }
+
+  async saveProjectScoringConfig(
+    projectId: string,
+    config: import('../core/scoring-config').ScoringConfigDocument,
+  ): Promise<void> {
+    const {
+      validateScoringConfig,
+      serializeScoringConfig,
+      scoringConfigGitPath,
+    } = await import('../core/scoring-config');
+    const errors = validateScoringConfig(config);
+    if (errors.length) {
+      throw new Error(errors.map((row) => `${row.field}: ${row.message}`).join('; '));
+    }
+    const project = await this.requireProject(projectId);
+    const utf8 = serializeScoringConfig(config);
+    await this.repo.writeGitMirrorFile(projectId, scoringConfigGitPath(projectId), utf8);
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    const branch = resolveProjectSourceBranch(project);
+    if (project.github_pat?.trim() && project.repo_url?.trim()) {
+      const { pushPlanningFilesToBranch } = await import('../core/planning-git-push');
+      await pushPlanningFilesToBranch(
+        project,
+        branch,
+        { scoringConfigUtf8: utf8 },
+        'battleplan(scoring_config)',
+        ['Battleplan-Scope: P1'],
+      );
+    }
+    await this.steerBranchRefreshForProject(project);
+  }
+
+  private async steerBranchRefreshForProject(project: Project): Promise<void> {
+    const { branchRefreshSteerMessage } = await import('../core/planning-option-e');
+    const message = branchRefreshSteerMessage();
+    const tasks = await this.repo.listTasks(project.project_id);
+    const active = tasks.filter(
+      (row) => (row.status === 'DOING' || row.status === 'REVIEW') && row.cursor_agent_id?.trim(),
+    );
+    for (const task of active) {
+      const agentId = task.cursor_agent_id!.trim();
+      try {
+        const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
+        await this.createCursorRunWithBusySteer(agentId, {
+          text: message,
+          mode: 'agent',
+          delivery: hasActiveRun ? 'steer' : undefined,
+        });
+      } catch {
+        // Best-effort refresh steer for active agents.
+      }
+    }
+  }
+
   private async afterTaskReachedDone(projectId: string, taskId: string): Promise<void> {
     const task = await this.repo.getTask(taskId);
     if (!task || task.decision_fallback_scanned_at) return;
