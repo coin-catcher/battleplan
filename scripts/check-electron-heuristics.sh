@@ -2,29 +2,31 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/lib/search-tool.sh
+source "$ROOT/scripts/lib/search-tool.sh"
+search_ensure_tool || exit 2
 
-if rg -n 'ipcRenderer\.sendSync|\.sendSync\(' src electron --glob '!**/*.test.ts' 2>/dev/null; then
+if search_paths_skip_test_ts 'ipcRenderer\.sendSync|\.sendSync\(' src electron; then
   echo "H1: synchronous IPC forbidden" >&2
   exit 1
 fi
 
-if rg -n '@electron/remote' src electron 2>/dev/null; then
+if search_paths_all '@electron/remote' src electron; then
   echo "H2: @electron/remote forbidden" >&2
   exit 1
 fi
 
-if rg -n 'readFileSync|writeFileSync|appendFileSync|readdirSync|statSync|copyFileSync|unlinkSync|mkdirSync|rmSync|execSync|spawnSync' \
-  electron --glob '!**/*.test.ts' --glob '!packaged-main-deps.test.ts' 2>/dev/null; then
+if search_electron_main_sync_fs 'readFileSync|writeFileSync|appendFileSync|readdirSync|statSync|copyFileSync|unlinkSync|mkdirSync|rmSync|execSync|spawnSync'; then
   echo "H3: synchronous fs/child_process in electron/ forbidden (use fs/promises)" >&2
   exit 1
 fi
 
-if ! rg -q "ipcMain\.handle\(channel, \(_event, \.\.\.args\) => handler\(\.\.\.args\)\)" electron/main.ts; then
+if ! search_file_quiet "ipcMain\.handle\(channel, \(_event, \.\.\.args\) => handler\(\.\.\.args\)\)" electron/main.ts; then
   echo "H4: ipcMain handlers must delegate to promise-returning handler table" >&2
   exit 1
 fi
 
-if rg -n "^\s*require\(['\"]" electron/main.ts electron/preload.ts 2>/dev/null; then
+if search_files_line_start "^\s*require\(['\"]" electron/main.ts electron/preload.ts; then
   echo "H5: top-level require() in electron main/preload forbidden" >&2
   exit 1
 fi
