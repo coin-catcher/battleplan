@@ -40,5 +40,20 @@ Screenshots: `/opt/cursor/artifacts/electron-project-analysis-tab.png` (`playwri
 
 ## Verify
 
-`npm run verify` **PASS** (733 unit tests, coverage >80%) at `2db6fff` on `cursor/orchestrate-ui-completion`.  
+`npm run verify` **PASS** (733 unit tests, coverage >80%) at `3e6da3d` on `cursor/orchestrate-ui-completion`.  
 Electron: `playwright/project-analysis-electron.spec.ts` **PASS** → `/opt/cursor/artifacts/electron-project-analysis-tab.png`.
+
+## Backlog vs audit (2026-01-01)
+
+Reconciled with [UI completion backlog](bc-378cdb28-6849-5e3e-a77e-3330ed160139) audit on this branch:
+
+| Area | Audit note | Current branch |
+|------|------------|----------------|
+| Pending merge retry | No `pending_merge` symbol; logic inline on `pending_action: 'merge'` | **Shipped** in engine/watch/reconcile; no separate FSM module (optional doc-only improvement). |
+| Gap audit history + revert | Drawer `gap-amendment-history` only | **Also shipped** on project **Analysis** tab (virtualized `gap_audit_history` + revert); drawer remains for Needs attention. |
+| Structural approval UI | Stale `openOrchestrationStructuralModal` name | **Renamed** `openOrchestrationStructuralApprovals` → opens Needs attention Approvals. |
+| Repeat grilling / ledger dispatch | Engine + tests | **Shipped**; UI “answered from ledger” badge and grilling Playwright still **open**. |
+| Grilling cards (~12:58 PM) | In progress in table above | Still **open** (prompt/parse done; cards + e2e pending). |
+| Decisions tab create entry | Not in UI | Still **open**. |
+| Develop CI red “Merge fix” | Missing in HTML | Still **open**. |
+| Live graph updates | Workspace bus + `orchestration-live-electron` | **Shipped**. |

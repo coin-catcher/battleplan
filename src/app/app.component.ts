@@ -957,7 +957,7 @@ export class AppComponent implements OnInit {
     this.graphOrchestrationBlockersModalOpen.set(false);
   }
 
-  openOrchestrationStructuralModal(): void {
+  openOrchestrationStructuralApprovals(): void {
     this.store.openNeedsAttentionDrawer('approvals');
   }
 
