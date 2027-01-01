@@ -55,6 +55,15 @@ describe('task-graphs-document', () => {
     expect(applied.project.map_x).toBe(10);
   });
 
+  it('keeps task document graph_id when graph node omits graph_id', () => {
+    const live = task({ task_id: 'a', title: 'A', graph_id: 'g-live' });
+    const doc = buildTaskGraphsDocument(project(), [task({ task_id: 'a', title: 'A' })]);
+    const node = doc.nodes.find((n) => n.task_id === 'a');
+    if (node) delete node.graph_id;
+    const applied = applyTaskGraphsDocument(project(), [live], doc);
+    expect(applied.tasks[0]?.graph_id).toBe('g-live');
+  });
+
   it('does not overwrite live task workflow status from stale graph nodes', () => {
     const live = task({ task_id: 'a', title: 'A', status: 'REVIEW' });
     const doc = buildTaskGraphsDocument(project(), [task({ task_id: 'a', title: 'A', status: 'TODO' })]);

@@ -173,12 +173,7 @@ import { shouldRestartBrainstormSession } from '../core/brainstorm-session';
 import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
 import type { GraphDeltaProposal } from '../core/graph-delta';
 import { decisionsFromGrillingAnswers } from '../core/decision-grilling-capture';
-import { decisionsForTask } from '../core/decision-ledger';
-import { applicableRulesFromLedger } from '../core/applicable-rules';
-import {
-  queueItemsFromRuleConflictReport,
-  withheldDecisionIdsFromConflicts,
-} from '../core/decision-conflict-queue';
+import { queueItemsFromRuleConflictReport } from '../core/decision-conflict-queue';
 import {
   collectPromotableDecisionsFromMessages,
   filterNewLedgerEntries,
@@ -216,7 +211,11 @@ import {
 } from '../core/decision-ledger';
 import { appendGapAuditHistoryForGraph, DEFAULT_GAP_AUDIT_MAX_NEW_TASKS_PER_AUDIT } from '../core/orchestration-gap-caps';
 import { evaluatePlanningImpactGate } from '../core/planning-impact-analysis';
-import { DECISION_LEDGER_AGENT_CONTRACT, formatDecisionsAlreadyMadeBlock } from '../core/decision-propagate';
+import { DECISION_LEDGER_AGENT_CONTRACT } from '../core/decision-propagate';
+import {
+  composeTaskAgentMessageBody,
+  taskAgentDecisionExtras,
+} from '../core/task-agent-decision-prompt';
 import { parseGrillingQuestions } from '../core/agent-interaction-prompt';
 import { appendDecisionEntries, readDecisionLedgerEntries } from './decision-ledger-engine';
 import {
@@ -435,10 +434,14 @@ type QueuedCursorRun = {
   projectId: string;
   taskId?: string;
   userMessageId: string;
+  /** Task body before decision injection (rebuilt at flush for task scope). */
+  rawBody?: string;
   promptText: string;
   mode: 'agent' | 'plan';
   apiKey?: string;
   delivery?: 'steer';
+  baseBranch?: string;
+  agentBranch?: string;
 };
 
 /** Test-only delay (Electron env); safe in browser builds (returns 0). */
@@ -2040,10 +2043,12 @@ export class LocalEngine {
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
-    const run = await this.createCursorRunWithBusySteer(agentId, {
-      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+    const run = await this.dispatchTaskScopedCursorRun(task, project, text, {
+      agentId,
       mode: runMode,
       apiKey: launch.apiKey,
+      baseBranch: base,
+      agentBranch,
     });
     return this.record({
       scope: 'task',
@@ -2090,10 +2095,12 @@ export class LocalEngine {
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
-    const run = await this.createCursorRunWithBusySteer(agentId, {
-      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+    const run = await this.dispatchTaskScopedCursorRun(task, project, text, {
+      agentId,
       mode: runMode,
       apiKey: launch.apiKey,
+      baseBranch: base,
+      agentBranch,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -2127,10 +2134,12 @@ export class LocalEngine {
     const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const runMode = resolveTaskCursorRunMode(task, project, launch.mode);
-    const run = await this.createCursorRunWithBusySteer(agentId, {
-      text: wrapAgentRunPromptForProject(text, { baseBranch: base, agentBranch }, project),
+    const run = await this.dispatchTaskScopedCursorRun(task, project, text, {
+      agentId,
       mode: runMode,
       apiKey: launch.apiKey,
+      baseBranch: base,
+      agentBranch,
     });
     this.markTaskDoingOnAgentChat(task);
     task.latest_run_id = run.id;
@@ -2805,24 +2814,23 @@ export class LocalEngine {
     const tasks = projectTasks;
     const inputDocs = buildInputDocumentsSection(task, tasks, graphEdges);
     const upstream = this.upstreamHandoffMarkdown(task, tasks);
-    const decisionExtras = await this.decisionPromptExtras(task, project);
     let body = buildOrchestrationReExecuteMessage({
       inputDocuments: inputDocs,
       upstreamHandoff: upstream,
       crossGraphRationale: task.cross_graph_edit_rationale,
       objectivesReminder: taskInitialPrompt(task) || undefined,
-      decisionsBlock: decisionExtras.block,
     });
-    task.last_dispatch_decision_ids = decisionExtras.ids;
     if (task.output_type === 'code') {
       body = joinDarSections([body, codeTaskAgentCompletionPolicy()]);
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
     const orchRunId = project.graph_orchestration?.run_id;
-    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
-      text: wrapAgentRunPromptForProject(body, { baseBranch: base, agentBranch }, project),
+    const run = await this.dispatchTaskScopedCursorRun(task, project, body, {
+      agentId: task.cursor_agent_id!,
       mode: 'agent',
+      baseBranch: base,
+      agentBranch,
       orchTrace: {
         projectId: task.project_id,
         taskId: task.task_id,
@@ -3081,6 +3089,7 @@ export class LocalEngine {
     project.develop_ci_attention = state;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.touchWorkspace(projectId, ['project', 'needs_attention']);
     return state;
   }
 
@@ -3217,11 +3226,19 @@ export class LocalEngine {
     for (const task of active) {
       const agentId = task.cursor_agent_id!.trim();
       try {
+        const agents = await this.repo.listProjectAgents(project.project_id);
+        const codeAgent = findProjectAgent(agents, resolveCodeAgentId(task, project));
+        const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
+        const base = launch.startingRef?.trim() || agentSyncBaseBranch(project);
+        const agentBranch = await this.taskWorkingBranch(task, project);
         const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
-        await this.createCursorRunWithBusySteer(agentId, {
-          text: message,
+        await this.dispatchTaskScopedCursorRun(task, project, message, {
+          agentId,
           mode: 'agent',
           delivery: hasActiveRun ? 'steer' : undefined,
+          apiKey: launch.apiKey,
+          baseBranch: base,
+          agentBranch,
         });
       } catch {
         // Best-effort refresh steer for active agents.
@@ -3242,27 +3259,72 @@ export class LocalEngine {
     task: ProjectTask,
     project: Project,
   ): Promise<{ block: string; ids: string[] }> {
-    const tasks = await this.listTasks(project.project_id);
-    const edges = graphEdgesForRun(project, tasks);
     const entries = await readDecisionLedgerEntries(this.repo, project.project_id);
-    const withheld = withheldDecisionIdsFromConflicts(project.decision_conflicts_pending);
-    const applicable = applicableRulesFromLedger({
-      entries,
-      task,
-      context: {
-        project_id: project.project_id,
-        graph_id: task.graph_id,
-        task_id: task.task_id,
-        withheld_decision_ids: withheld,
-      },
+    return taskAgentDecisionExtras(entries, task, project);
+  }
+
+  private async persistTaskDispatchDecisionIds(task: ProjectTask, decisionIds: string[]): Promise<void> {
+    task.last_dispatch_decision_ids = decisionIds;
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
+  private async wrapTaskScopedCursorPrompt(
+    task: ProjectTask,
+    project: Project,
+    body: string,
+    branches: { baseBranch: string; agentBranch: string },
+    options?: { includeContract?: boolean; persistDecisionIds?: boolean },
+  ): Promise<{ promptText: string; decisionIds: string[] }> {
+    const entries = await readDecisionLedgerEntries(this.repo, project.project_id);
+    const extras = taskAgentDecisionExtras(entries, task, project);
+    const enriched = composeTaskAgentMessageBody(body, extras, {
+      includeContract: options?.includeContract,
     });
-    const relevant = applicable.binding_rules.length
-      ? applicable.binding_rules
-      : decisionsForTask(task, tasks, edges, entries);
+    const persist = options?.persistDecisionIds !== false;
+    if (persist) {
+      await this.persistTaskDispatchDecisionIds(task, extras.ids);
+    }
     return {
-      block: formatDecisionsAlreadyMadeBlock(relevant),
-      ids: relevant.map((entry) => entry.decision_id),
+      promptText: wrapAgentRunPromptForProject(enriched, branches, project),
+      decisionIds: extras.ids,
     };
+  }
+
+  private async dispatchTaskScopedCursorRun(
+    task: ProjectTask,
+    project: Project,
+    body: string,
+    input: {
+      agentId: string;
+      mode?: 'agent' | 'plan';
+      apiKey?: string;
+      delivery?: 'steer';
+      baseBranch: string;
+      agentBranch: string;
+      includeContract?: boolean;
+      orchTrace?: {
+        projectId: string;
+        taskId?: string;
+        orchestrationRunId?: string;
+        label: string;
+      };
+    },
+  ): Promise<CursorRun> {
+    const { promptText } = await this.wrapTaskScopedCursorPrompt(
+      task,
+      project,
+      body,
+      { baseBranch: input.baseBranch, agentBranch: input.agentBranch },
+      { includeContract: input.includeContract },
+    );
+    return this.createCursorRunWithBusySteer(input.agentId, {
+      text: promptText,
+      mode: input.mode,
+      apiKey: input.apiKey,
+      delivery: input.delivery,
+      orchTrace: input.orchTrace,
+    });
   }
 
   private async captureGrillingDecisionsFromFeedback(
@@ -3333,21 +3395,18 @@ export class LocalEngine {
     const agentBranch = await this.taskWorkingBranch(active, project);
     const agentId = active.cursor_agent_id!;
     const priorMessages = await this.repo.listTaskMessages(taskId);
-    const decisionExtras = await this.decisionPromptExtras(active, project);
-    const feedbackBody = joinDarSections([
-      decisionExtras.block,
-      DECISION_LEDGER_AGENT_CONTRACT,
-      feedbackPrompt(active, feedback, project),
-    ].filter(Boolean));
-    const promptText = wrapAgentRunPromptForProject(feedbackBody, {
-      baseBranch: base,
-      agentBranch,
-    }, project);
+    const feedbackBody = feedbackPrompt(active, feedback, project);
     try {
       const runMode = options?.mode ?? resolveTaskCursorRunMode(active, project, launch.mode);
       const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
       const delivery = options?.delivery ?? (hasActiveRun ? 'steer' as const : undefined);
       this.cursorPendingDialog.delete(this.cursorDialogKey('task', taskId));
+      const { promptText } = await this.wrapTaskScopedCursorPrompt(
+        active,
+        project,
+        feedbackBody,
+        { baseBranch: base, agentBranch },
+      );
       const run = await this.createCursorRunWithBusySteer(agentId, {
         text: promptText,
         mode: runMode,
@@ -3909,8 +3968,19 @@ export class LocalEngine {
       if (await this.cursorAgentHasActiveRun(agentId)) return;
       const item = queue[0];
       try {
+        let promptText = item.promptText;
+        if (item.scope === 'task' && item.taskId && item.rawBody && item.baseBranch && item.agentBranch) {
+          const task = await this.requireTaskById(item.taskId);
+          const project = await this.requireProject(item.projectId);
+          ({ promptText } = await this.wrapTaskScopedCursorPrompt(
+            task,
+            project,
+            item.rawBody,
+            { baseBranch: item.baseBranch, agentBranch: item.agentBranch },
+          ));
+        }
         const run = await this.createCursorRunWithBusySteer(agentId, {
-          text: item.promptText,
+          text: promptText,
           mode: item.mode,
           apiKey: item.apiKey,
           delivery: item.delivery ?? 'steer',
@@ -5072,9 +5142,11 @@ export class LocalEngine {
     }
     this.markTaskDoingOnAgentChat(task);
     await this.repo.saveTask(task);
-    const run = await this.createCursorRunWithBusySteer(task.cursor_agent_id, {
-      text: wrapAgentRunPromptForProject(instructions, { baseBranch, agentBranch }, project),
+    const run = await this.dispatchTaskScopedCursorRun(task, project, instructions, {
+      agentId: task.cursor_agent_id!,
       mode: 'agent',
+      baseBranch,
+      agentBranch,
     });
     task.latest_run_id = run.id;
     task.updated_at = this.now();
@@ -5141,7 +5213,7 @@ export class LocalEngine {
     const decisionExtras = await this.decisionPromptExtras(task, project);
     if (decisionExtras.block) lines.push(decisionExtras.block);
     lines.push(DECISION_LEDGER_AGENT_CONTRACT);
-    task.last_dispatch_decision_ids = decisionExtras.ids;
+    await this.persistTaskDispatchDecisionIds(task, decisionExtras.ids);
     const siblingIds = siblingDependencyIds(task);
     if (siblingIds.length > 0) {
       lines.push(`This task depends on these completed task ids: ${siblingIds.join(', ')}.`);
@@ -5567,13 +5639,15 @@ export class LocalEngine {
     const launch = cursorLaunchFromLibrary(codeAgent, project, this.cursorApiKey());
     const agentId = active.cursor_agent_id;
     const hasActiveRun = await this.cursorAgentHasActiveRun(agentId);
-    const run = await this.createCursorRunWithBusySteer(agentId, {
-      text: wrapAgentRunPromptForProject(text, {
-        baseBranch: launch.startingRef?.trim() || agentSyncBaseBranch(project),
-        agentBranch: await this.taskWorkingBranch(active, project),
-      }, project),
+    const baseBranch = launch.startingRef?.trim() || agentSyncBaseBranch(project);
+    const agentBranch = await this.taskWorkingBranch(active, project);
+    const run = await this.dispatchTaskScopedCursorRun(active, project, text, {
+      agentId,
       mode: 'agent',
       delivery: hasActiveRun ? 'steer' : undefined,
+      apiKey: launch.apiKey,
+      baseBranch,
+      agentBranch,
     });
     active.latest_run_id = run.id;
     active.updated_at = this.now();

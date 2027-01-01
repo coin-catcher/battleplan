@@ -1,0 +1,44 @@
+.grilling-question-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--panel);
+}
+
+.grilling-description,
+.grilling-rationale,
+.grilling-scenario {
+  margin: 8px 0 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.grilling-options {
+  margin: 10px 0 0;
+  padding-left: 1.1rem;
+}
+
+.grilling-option {
+  margin-bottom: 8px;
+}
+
+.grilling-pros,
+.grilling-cons {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.grilling-pros span,
+.grilling-cons span,
+.grilling-recommended span,
+.grilling-rationale span,
+.grilling-scenario span {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.grilling-ask-details {
+  margin-top: 10px;
+}

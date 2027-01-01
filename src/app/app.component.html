@@ -476,6 +476,7 @@
               [style.top.px]="node.y"
               [style.width.px]="node.width"
               [style.height.px]="node.height"
+              [style.z-index]="mindmapNodeZIndex(node)"
               tabindex="0"
               role="button"
               (pointerdown)="onNodePointerDown(node, $event)"
@@ -899,17 +900,10 @@
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                 } @else if (prompt.questions.length > 0) {
-                  <ol class="grilling-questions">
-                    @for (q of prompt.questions; track q.id) {
-                      <li class="grilling-question">
-                        <p class="grilling-question-title">{{ q.title }}</p>
-                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                        @if (q.recommendedAnswer) {
-                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                        }
-                      </li>
-                    }
-                  </ol>
+                  <app-grilling-questions
+                    [questions]="prompt.questions"
+                    (askFullDetails)="requestGrillingFullDetails($event)"
+                  />
                   <div class="agent-interaction-actions">
                     <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                   </div>
@@ -1126,6 +1120,23 @@
             }
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
+                  <app-collapsible-section
+                    prefsKey="task-chat:decisions-sent"
+                    title="Decisions sent to agent"
+                    [summary]="taskDecisionsSentSummary(task)"
+                    data-testid="task-decisions-sent-panel"
+                  >
+                    @if ((task.last_dispatch_decision_ids ?? []).length === 0) {
+                      <p class="eyebrow">No Cursor dispatch recorded yet for this task, or the last message was project-scoped.</p>
+                    } @else {
+                      <p class="eyebrow">Decision IDs included in the most recent task-scoped agent prompt:</p>
+                      <ul class="decision-id-chip-list">
+                        @for (id of task.last_dispatch_decision_ids ?? []; track id) {
+                          <li><code>{{ id }}</code></li>
+                        }
+                      </ul>
+                    }
+                  </app-collapsible-section>
                   <div class="task-meta-row">
                     <label class="field task-meta-field task-title-field">
                       <span>Title</span>
@@ -1342,17 +1353,10 @@
                     @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                       <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                     } @else if (prompt.questions.length > 0) {
-                      <ol class="grilling-questions">
-                        @for (q of prompt.questions; track q.id) {
-                          <li class="grilling-question">
-                            <p class="grilling-question-title">{{ q.title }}</p>
-                            <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                            @if (q.recommendedAnswer) {
-                              <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                            }
-                          </li>
-                        }
-                      </ol>
+                      <app-grilling-questions
+                        [questions]="prompt.questions"
+                        (askFullDetails)="requestGrillingFullDetails($event)"
+                      />
                       <div class="agent-interaction-actions">
                         <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                       </div>
@@ -1724,17 +1728,10 @@
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                 } @else if (prompt.questions.length > 0) {
-                  <ol class="grilling-questions">
-                    @for (q of prompt.questions; track q.id) {
-                      <li class="grilling-question">
-                        <p class="grilling-question-title">{{ q.title }}</p>
-                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                        @if (q.recommendedAnswer) {
-                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                        }
-                      </li>
-                    }
-                  </ol>
+                  <app-grilling-questions
+                    [questions]="prompt.questions"
+                    (askFullDetails)="requestGrillingFullDetails($event)"
+                  />
                   <div class="agent-interaction-actions">
                     <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                   </div>

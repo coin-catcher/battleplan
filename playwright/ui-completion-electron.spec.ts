@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
+import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 import type { DecisionLedgerEntry } from '../src/app/core/decision-ledger';
 
@@ -69,7 +70,7 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await window.locator('[data-node-id="project"]').click();
+      await clickMindmapNode(window, 'project');
       await window.getByRole('tab', { name: 'Decisions' }).click();
       await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
       await window.screenshot({ path: '/opt/cursor/artifacts/electron-decisions-tab.png', fullPage: true });

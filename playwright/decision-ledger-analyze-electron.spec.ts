@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
+import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 
 test.describe('Decision ledger Analyze tab (Electron)', () => {
@@ -58,7 +59,8 @@ test.describe('Decision ledger Analyze tab (Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await window.locator('[data-node-id="brain-a"]').click();
+      await clickMindmapNode(window, 'brain-a');
+      await expect(window.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 20_000 });
       await window.getByRole('tab', { name: 'Analyze' }).click();
       await expect(window.getByTestId('task-analyze-panel')).toBeVisible({ timeout: 15_000 });
 

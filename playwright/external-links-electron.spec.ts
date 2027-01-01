@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
+import { clickMindmapNode } from './helpers/mindmap-click';
 
 const EXTERNAL_URL = 'https://example.test/battleplan-e2e-external-link';
 
@@ -41,8 +42,10 @@ test.describe('External links (Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await window.locator('[data-node-id="project"]').click();
+      await clickMindmapNode(window, 'project');
+      await expect(window.getByRole('tab', { name: 'Chat' })).toBeVisible({ timeout: 20_000 });
       await window.getByRole('tab', { name: 'Chat' }).click();
+      await expect(window.locator('.chat-transcript-scroll')).toContainText('workflow run', { timeout: 30_000 });
       const link = window.locator('.chat-transcript-scroll a[href]').filter({ hasText: 'workflow run' });
       await expect(link).toBeVisible({ timeout: 15_000 });
       await expect(link).toHaveAttribute('title', EXTERNAL_URL);

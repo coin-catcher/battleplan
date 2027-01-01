@@ -557,6 +557,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .map-node {
   position: absolute;
   overflow: visible;
+  z-index: 1;
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
@@ -588,8 +589,18 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .map-node[data-status="DONE"] { background: var(--status-done); color: #fff; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="BLOCKED"] { background: var(--status-blocked); color: #fff; --node-stroke: var(--map-contrast-border); }
 .map-node[data-status="ABANDONED"] { background: var(--status-abandoned); color: #f4efe6; --node-stroke: var(--map-contrast-border); }
-.map-node.active { box-shadow: var(--map-node-depth-inset), 0 0 0 3px var(--map-selection-ring); }
-.map-node.group-selected { box-shadow: var(--map-node-depth-inset), 0 0 0 3px var(--map-group-ring); }
+.map-node.active {
+  z-index: 10000;
+  box-shadow: var(--map-node-depth-inset), 0 0 0 3px var(--map-selection-ring);
+}
+.map-node.group-selected {
+  z-index: 9000;
+  box-shadow: var(--map-node-depth-inset), 0 0 0 3px var(--map-group-ring);
+}
+.map-node:hover,
+.map-node:focus-visible {
+  z-index: 9500;
+}
 .map-marquee {
   position: absolute;
   border: 1.5px dashed var(--map-marquee-border);
@@ -977,7 +988,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   height: 26px;
   border: 0;
   border-radius: 50%;
-  z-index: 3;
+  z-index: 10050;
+  pointer-events: auto;
   cursor: pointer;
   color: var(--map-control-ink);
   padding: 0;

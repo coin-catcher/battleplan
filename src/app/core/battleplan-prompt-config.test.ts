@@ -6,6 +6,7 @@ import {
   sessionPolicyLinesFromProject,
   wrapAgentRunPromptForProject,
 } from './battleplan-prompt-config';
+import { GRILLING_FORMAT_CONTRACT_MARKER } from './grilling-format-contract';
 import type { Project } from './models';
 
 function stubProject(overrides: Partial<Project> = {}): Project {
@@ -45,6 +46,7 @@ describe('battleplan-prompt-config', () => {
     expect(wrapped).toContain('Custom verify policy.');
     expect(wrapped).toContain('cursor/x');
     expect(wrapped).toContain('Do work.');
+    expect(wrapped).toContain(GRILLING_FORMAT_CONTRACT_MARKER);
   });
 
   it('builds session policy lines from effective values', () => {

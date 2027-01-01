@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
+import { clickMindmapNode } from './helpers/mindmap-click';
 
 test.describe('Unsaved changes modal (NFR-1 Electron)', () => {
   test('Yes dismisses modal within 1s while pending refresh is delayed 10s', async () => {
@@ -32,10 +33,12 @@ test.describe('Unsaved changes modal (NFR-1 Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
-      await window.locator('[data-node-id="code-a"]').click();
-      await window.locator('input[name="taskTitle-code-a"]').fill('Renamed task for unsaved modal');
+      await clickMindmapNode(window, 'code-a');
+      const titleField = window.getByRole('textbox', { name: 'Title' });
+      await expect(titleField).toBeVisible({ timeout: 30_000 });
+      await titleField.fill('Renamed task for unsaved modal');
 
-      await window.locator('[data-node-id="project"]').click();
+      await clickMindmapNode(window, 'project', { expectUnsavedPrompt: true });
       const modal = window.getByTestId('unsaved-changes-modal');
       await expect(modal).toBeVisible({ timeout: 15_000 });
 

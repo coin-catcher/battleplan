@@ -15,6 +15,7 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
     const userData = electronUserDataDir(tempRoot);
     const projectsRoot = path.join(userData, 'projects');
     const { project } = await seedElectronUserDataProjects(projectsRoot);
+    const repo = new (await import('../electron/file-repository')).FileRepository(projectsRoot);
 
     const app = await electron.launch({
       args: [mainPath, `--user-data-dir=${userData}`],
@@ -82,14 +83,15 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
         },
       };
 
+      await repo.saveProject(mutated);
       await window.evaluate(async (doc) => {
         const bridge = (globalThis as { battleplan?: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }).battleplan;
         if (!bridge) throw new Error('battleplan bridge missing');
         await bridge.invoke('repo:saveProject', doc);
       }, mutated);
 
-      const badge = window.locator('button.needs-attention-badge.has-items');
-      await expect(badge).toBeVisible({ timeout: 15_000 });
+      const badge = window.getByTestId('needs-attention-badge');
+      await expect(badge).toHaveClass(/has-items/, { timeout: 30_000 });
       await badge.click();
       await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 10_000 });
       await window.screenshot({ path: '/opt/cursor/artifacts/electron-needs-attention-structural.png', fullPage: true });

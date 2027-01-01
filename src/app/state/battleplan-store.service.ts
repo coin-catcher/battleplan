@@ -138,6 +138,7 @@ import {
   formatGrillingReplyAcceptRecommendations,
   type GrillingQuestion,
 } from '../core/agent-interaction-prompt';
+import { buildGrillingFullDetailsSteerMessage } from '../core/grilling-format-contract';
 import {
   compareOrchestrationDispatchOrder,
   isOrchestrationRunActive,
@@ -3125,6 +3126,16 @@ export class BattleplanStore {
     }
   }
 
+  async requestGrillingFullDetails(question: GrillingQuestion): Promise<void> {
+    const message = buildGrillingFullDetailsSteerMessage(question);
+    const selection = this.selection();
+    if (selection.kind === 'task' || selection.kind === 'subproject') {
+      await this.sendTaskMessage(message, { delivery: 'steer' });
+      return;
+    }
+    await this.sendProjectMessage(message, { delivery: 'steer' });
+  }
+
   async acceptAgentGrillingRecommendations(questions: GrillingQuestion[]): Promise<void> {
     const message = formatGrillingReplyAcceptRecommendations(questions);
     if (this.selection().kind === 'project') {
@@ -3851,6 +3862,9 @@ export class BattleplanStore {
     this.pendingWorkspaceAreas = [];
     if (areas.includes('ledger')) {
       await this.loadDecisionLedger();
+    }
+    if (areas.includes('needs_attention') || areas.includes('project')) {
+      await this.reloadProjects();
     }
   const prevTasks = this.tasks();
   const prevIds = new Set(prevTasks.map((task) => task.task_id));

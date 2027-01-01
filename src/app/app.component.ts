@@ -171,6 +171,8 @@ import { battleplanProjectDir } from './core/battleplan-storage';
 import { graphDeltaOpCountsFromAssistant } from './core/graph-delta-stats';
 import { ExternalLinksClickDirective } from './core/external-link-click.directive';
 import { CollapsibleSectionComponent } from './components/collapsible-section/collapsible-section.component';
+import { GrillingQuestionsComponent } from './components/grilling-questions/grilling-questions.component';
+import type { GrillingQuestion } from './core/agent-interaction-prompt';
 
 @Component({
   selector: 'app-root',
@@ -183,6 +185,7 @@ import { CollapsibleSectionComponent } from './components/collapsible-section/co
     ProjectDecisionsTabComponent,
     ExternalLinksClickDirective,
     CollapsibleSectionComponent,
+    GrillingQuestionsComponent,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
@@ -1553,6 +1556,13 @@ export class AppComponent implements OnInit {
     return count === 0 ? 'No applicable entries' : `${count} decision${count === 1 ? '' : 's'}`;
   }
 
+  taskDecisionsSentSummary(task: ProjectTask): string {
+    const ids = task.last_dispatch_decision_ids ?? [];
+    if (ids.length === 0) return 'None on last dispatch';
+    if (ids.length === 1) return `Last dispatch: ${ids[0]}`;
+    return `Last dispatch: ${ids.length} decisions`;
+  }
+
   ledgerEntryProvenanceLabel(entry: DecisionLedgerEntry): string {
     return formatLedgerEntryProvenance(entry, this.store.taskTitleById());
   }
@@ -2385,6 +2395,10 @@ export class AppComponent implements OnInit {
     void this.store.acceptAgentGrillingRecommendations(prompt.questions);
   }
 
+  requestGrillingFullDetails(question: GrillingQuestion): void {
+    void this.store.requestGrillingFullDetails(question);
+  }
+
   projectRootStatus(project: { status?: TaskStatus }): TaskStatus {
     return project.status ?? 'TODO';
   }
@@ -2534,6 +2548,11 @@ export class AppComponent implements OnInit {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  mindmapNodeZIndex(node: MindmapNode): number {
+    const idx = this.map().nodes.findIndex((item) => item.id === node.id);
+    return (idx >= 0 ? idx : 0) + 2;
   }
 
   onNodePointerDown(node: MindmapNode, event: PointerEvent): void {
