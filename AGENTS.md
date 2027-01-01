@@ -23,6 +23,10 @@ Code tasks launched from Battleplan also require the mandatory definition of don
 
 Battleplan prepends `globalAgentSessionPolicyLines()` and git branch policy to every Cursor run (`src/app/core/agent-branch.ts`). Keep that file accurate when changing agent behavior — including the **extended source-branch sync** rule above when wired in app code.
 
+## Human grilling format (application-wide, not configurable)
+
+When a Cursor agent asks the human for a clarification or decision, every question must include: what decision and why it matters, all options, pros/cons per option, recommended option with rationale, and a concrete scenario. Battleplan injects `BATTLEPLAN_GRILLING_FORMAT` into every agent run (`src/app/core/grilling-format-contract.ts`). Managed-repo copy: `battleplan/AGENTS.md`.
+
 ## Agent → Battleplan handoffs (plain-line tokens, D3 ~10:25 PM ET)
 
 **No markdown code fences** for decision ingest in gap-closure work. Put each **token on its own line**, then **`KEY: value`** lines (one line per key). Spec: `docs/specs/auto-analyze-graph-orchestrate-GAPS-PLAN.md` (**D3**).

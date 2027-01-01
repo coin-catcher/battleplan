@@ -39,12 +39,12 @@ describe('agentTurnMayCompleteWorkflow', () => {
     expect(agentTurnMayCompleteWorkflow(AGENT_RESPONSE_PLACEHOLDER, { status: 'FINISHED' })).toBe(false);
   });
 
-  it('uses heuristics while run is still RUNNING', () => {
+  it('does not complete while run is still RUNNING (no transcript heuristics)', () => {
     expect(agentTurnMayCompleteWorkflow('Got it.', { status: 'RUNNING' })).toBe(false);
     expect(agentTurnMayCompleteWorkflow(
-      'Here is a longer completed answer that should count as done even before the API marks the run finished.',
+      'Here is a longer completed answer that must wait for FINISHED status from Cursor.',
       { status: 'RUNNING' },
-    )).toBe(true);
+    )).toBe(false);
   });
 });
 

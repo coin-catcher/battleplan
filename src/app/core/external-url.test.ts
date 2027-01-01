@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { isHttpOrHttpsUrl } from './external-url';
+import { isAllowedExternalUrl, isHttpOrHttpsUrl } from './external-url';
 
-describe('isHttpOrHttpsUrl', () => {
-  it('accepts http and https', () => {
-    expect(isHttpOrHttpsUrl('https://example.test/a')).toBe(true);
-    expect(isHttpOrHttpsUrl('http://127.0.0.1:1/')).toBe(true);
+describe('external URL allowlist', () => {
+  it('allows http, https, and mailto', () => {
+    expect(isAllowedExternalUrl('https://github.com/org/repo/pull/1')).toBe(true);
+    expect(isAllowedExternalUrl('http://localhost:4200/')).toBe(true);
+    expect(isAllowedExternalUrl('mailto:team@example.com')).toBe(true);
   });
 
-  it('rejects other schemes', () => {
-    expect(isHttpOrHttpsUrl('mailto:a@b.test')).toBe(false);
-    expect(isHttpOrHttpsUrl('not-a-url')).toBe(false);
+  it('rejects dangerous or in-app custom schemes', () => {
+    expect(isAllowedExternalUrl('javascript:alert(1)')).toBe(false);
+    expect(isAllowedExternalUrl('file:///etc/passwd')).toBe(false);
+    expect(isAllowedExternalUrl('cursor://agent/id')).toBe(false);
+    expect(isAllowedExternalUrl('')).toBe(false);
+    expect(isAllowedExternalUrl('not-a-url')).toBe(false);
+  });
+
+  it('isHttpOrHttpsUrl stays http(s) only', () => {
+    expect(isHttpOrHttpsUrl('https://cursor.com/agents/x')).toBe(true);
+    expect(isHttpOrHttpsUrl('mailto:a@b.co')).toBe(false);
   });
 });

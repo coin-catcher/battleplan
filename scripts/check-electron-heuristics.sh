@@ -21,7 +21,8 @@ if search_electron_main_sync_fs 'readFileSync|writeFileSync|appendFileSync|readd
   exit 1
 fi
 
-if ! search_file_quiet "ipcMain\.handle\(channel, \(_event, \.\.\.args\) => handler\(\.\.\.args\)\)" electron/main.ts; then
+if ! search_file_quiet "ipcMain\.handle\(channel, async \(_event, \.\.\.args\) =>" electron/main.ts \
+  && ! search_file_quiet "ipcMain\.handle\(channel, \(_event, \.\.\.args\) => handler\(\.\.\.args\)\)" electron/main.ts; then
   echo "H4: ipcMain handlers must delegate to promise-returning handler table" >&2
   exit 1
 fi

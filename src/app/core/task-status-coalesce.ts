@@ -1,9 +1,17 @@
 import type { ChatMessage, ProjectTask, TaskStatus } from './models';
+import { authoritativeWorkflowMayComplete } from './agent-authoritative-completion';
 import { agentTurnMayCompleteWorkflow, taskTurnAwaitingCompletion } from './agent-run-completion';
 import { isSubstantiveAgentResponse, isTerminalAgentRunStatus, type AgentRunTextSource } from './agent-run-response';
 import { taskNeedsDoingBackgroundPoll } from './task-state-machine';
 
-const TERMINAL_WHILE_POLLING: TaskStatus[] = ['TODO', 'REVIEW', 'DONE', 'BLOCKED', 'ABANDONED'];
+const TERMINAL_WHILE_POLLING: TaskStatus[] = [
+  'TODO',
+  'REVIEW',
+  'ANALYZE',
+  'DONE',
+  'BLOCKED',
+  'ABANDONED',
+];
 
 /** Higher rank wins when merging live store rows with chat cache or engine snapshots. */
 const WORKFLOW_STATUS_RANK: Record<TaskStatus, number> = {
@@ -11,8 +19,9 @@ const WORKFLOW_STATUS_RANK: Record<TaskStatus, number> = {
   DOING: 1,
   BLOCKED: 2,
   REVIEW: 3,
-  DONE: 4,
-  ABANDONED: 5,
+  ANALYZE: 4,
+  DONE: 5,
+  ABANDONED: 6,
 };
 
 export function preferredTaskWorkflowStatus(left: TaskStatus, right: TaskStatus): TaskStatus {
@@ -124,9 +133,10 @@ export function shouldCoalesceInboundTaskStatus(
   const runId = live.latest_run_id ?? inbound.latest_run_id;
   const assistant = latestRunAssistantMessage(messages, inbound.task_id, runId);
   const assistantText = assistant?.content ?? '';
+  const runStatus = (latestRun?.status ?? '').trim().toUpperCase();
   const terminalFromRun = latestRun
-    && isTerminalAgentRunStatus(latestRun.status)
-    && agentTurnMayCompleteWorkflow(assistantText, latestRun);
+    && runStatus === 'FINISHED'
+    && authoritativeWorkflowMayComplete(assistantText, latestRun);
   if (
     (inbound.status === 'REVIEW' || inbound.status === 'DONE')
     && terminalFromRun
@@ -136,7 +146,10 @@ export function shouldCoalesceInboundTaskStatus(
   if (
     inbound.status === 'REVIEW'
     && assistant
-    && agentTurnMayCompleteWorkflow(assistant.content, latestRun ?? { result: assistant.content })
+    && authoritativeWorkflowMayComplete(
+      assistant.content,
+      latestRun ?? { status: 'FINISHED', result: assistant.content },
+    )
   ) {
     return false;
   }

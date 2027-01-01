@@ -19,12 +19,20 @@ import { BrowserCursor } from '../data/cursor-browser';
 import { CursorKey } from '../data/cursor-key.service';
 import type { ProjectWorkspaceUiState } from '../core/project-ui-state';
 import { createBattleplanRepository } from '../data/repository-factory';
+import { electronBridge } from '../data/electron-bridge';
 import { LocalEngine } from '../data/local-engine';
+import {
+  type WorkspaceChangeArea,
+  type WorkspaceChangeEvent,
+  type WorkspaceChangeListener,
+  WorkspaceChangeBus,
+} from '../core/workspace-change';
 
 @Injectable({ providedIn: 'root' })
 export class BattleplanApi {
   private readonly keys = inject(CursorKey);
   private readonly repository = createBattleplanRepository();
+  private readonly workspaceBus = new WorkspaceChangeBus();
   private readonly engine = new LocalEngine(
     this.repository,
     new BrowserCursor(() => this.keys.value()),
@@ -32,6 +40,54 @@ export class BattleplanApi {
     undefined,
     () => this.keys.value(),
   );
+
+  constructor() {
+    this.engine.attachWorkspaceChangeBus(this.workspaceBus);
+    const bridge = electronBridge();
+    if (bridge) {
+      bridge.on('battleplan:workspace-changed', (payload) => {
+        const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+        const projectId = typeof record['projectId'] === 'string' ? record['projectId'] : '';
+        const rawAreas = Array.isArray(record['areas']) ? record['areas'] : ['project', 'tasks'];
+        const areas = rawAreas.filter((value): value is WorkspaceChangeArea => (
+          value === 'project'
+          || value === 'tasks'
+          || value === 'orchestration'
+          || value === 'ledger'
+          || value === 'needs_attention'
+          || value === 'messages'
+        ));
+        if (!projectId) return;
+        this.workspaceBus.publish(projectId, areas, new Date().toISOString());
+      });
+    }
+  }
+
+  onWorkspaceChange(listener: WorkspaceChangeListener): () => void {
+    return this.workspaceBus.subscribe(listener);
+  }
+
+  async syncAgentStatusWatches(tasks: ProjectTask[]): Promise<void> {
+    const bridge = electronBridge();
+    if (!bridge) return;
+    const watches = tasks
+      .filter((task) => task.cursor_agent_id && (
+        task.status === 'DOING'
+        || task.status === 'REVIEW'
+        || task.merge_recovery?.phase === 'syncing'
+        || task.merge_recovery?.phase === 'merge_retry'
+      ))
+      .map((task) => ({
+        agentId: task.cursor_agent_id as string,
+        taskId: task.task_id,
+        projectId: task.project_id,
+      }));
+    await bridge.invoke('agent-monitor:sync-watches', { watches });
+  }
+
+  clearAgentRunError(taskId: string): Promise<ProjectTask> {
+    return this.engine.clearAgentRunError(taskId);
+  }
 
   listProjects(): Promise<Project[]> {
     return this.engine.listProjects();
@@ -432,6 +488,10 @@ export class BattleplanApi {
     return this.engine.executeApproveMerge(taskId);
   }
 
+  retryTaskMergeRecovery(taskId: string): Promise<ProjectTask> {
+    return this.engine.retryTaskMergeRecovery(taskId);
+  }
+
   approve(taskId: string): Promise<ProjectTask> {
     return this.engine.approve(taskId);
   }
@@ -495,6 +555,10 @@ export class BattleplanApi {
     return this.engine.revertOrchestrationGapAuditAmendment(projectId, auditId);
   }
 
+  runOnDemandGraphAnalysis(projectId: string, graphId: string): Promise<void> {
+    return this.engine.runOnDemandGraphAnalysis(projectId, graphId);
+  }
+
   completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
     return this.engine.completeOrchestrationGapAuditReply(projectId, replyText);
   }
@@ -505,6 +569,66 @@ export class BattleplanApi {
     status: 'resolved' | 'dismissed',
   ): Promise<void> {
     return this.engine.resolveDecisionConflict(projectId, conflictId, status);
+  }
+
+  mergeDecisionConflictReview(projectId: string, conflictId: string) {
+    return this.engine.mergeDecisionConflictReviewBranch(projectId, conflictId);
+  }
+
+  rejectDecisionConflictReview(projectId: string, conflictId: string) {
+    return this.engine.rejectDecisionConflictReviewBranch(projectId, conflictId);
+  }
+
+  mergePlanningReview(projectId: string, reviewId: string) {
+    return this.engine.mergePlanningReview(projectId, reviewId);
+  }
+
+  rejectPlanningReview(projectId: string, reviewId: string) {
+    return this.engine.rejectPlanningReview(projectId, reviewId);
+  }
+
+  refreshDevelopCiAttention(projectId: string) {
+    return this.engine.refreshDevelopCiAttention(projectId);
+  }
+
+  dispatchDevelopCiMergeFix(projectId: string) {
+    return this.engine.dispatchDevelopCiMergeFix(projectId);
+  }
+
+  clearImpactAnalysisAttention(projectId: string) {
+    return this.engine.clearImpactAnalysisAttention(projectId);
+  }
+
+  updateDecisionLedgerEntry(
+    projectId: string,
+    decisionId: string,
+    patch: Partial<Pick<import('../core/decision-ledger').DecisionLedgerEntry, 'chosen_option' | 'rationale' | 'question' | 'tags'>>,
+  ) {
+    return this.engine.updateDecisionLedgerEntry(projectId, decisionId, patch);
+  }
+
+  revokeDecisionLedgerEntry(projectId: string, decisionId: string) {
+    return this.engine.revokeDecisionLedgerEntry(projectId, decisionId);
+  }
+
+  supersedeDecisionLedgerEntry(
+    projectId: string,
+    targetDecisionId: string,
+    replacement: import('../core/decision-ledger').DecisionLedgerEntry,
+  ) {
+    return this.engine.supersedeDecisionLedgerEntry(projectId, targetDecisionId, replacement);
+  }
+
+  confirmPendingDecision(projectId: string, confirmId: string) {
+    return this.engine.confirmPendingDecision(projectId, confirmId);
+  }
+
+  rejectPendingDecision(projectId: string, confirmId: string) {
+    return this.engine.rejectPendingDecision(projectId, confirmId);
+  }
+
+  comparePlanningReviewDiff(projectId: string, reviewBranch: string) {
+    return this.engine.comparePlanningReviewDiff(projectId, reviewBranch);
   }
 
   readProjectScoringConfig(projectId: string) {

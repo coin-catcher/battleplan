@@ -51,6 +51,16 @@ describe('decision-ledger', () => {
     expect(forB.map((e) => e.decision_id)).toEqual(['dec-1']);
   });
 
+  it('includes graph-scoped decisions for all tasks in the same graph without edges', () => {
+    const tasks = [
+      task({ task_id: 'task-a', title: 'A', graph_id: 'g1' }),
+      task({ task_id: 'task-b', title: 'B', graph_id: 'g1' }),
+    ];
+    const entries = [baseEntry({ source_task_id: 'task-a' })];
+    const forB = decisionsForTask(tasks[1], tasks, [], entries);
+    expect(forB.map((e) => e.decision_id)).toEqual(['dec-1']);
+  });
+
   it('supersedes same dedupe key on upsert', () => {
     const first = baseEntry({ decision_id: 'dec-old' });
     const second = baseEntry({

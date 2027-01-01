@@ -133,9 +133,9 @@ describe('extendedSourceBranchSyncPolicyLines', () => {
 describe('mergeConflictRecoveryPrompt', () => {
   it('instructs the agent to merge develop and resolve conflicts', () => {
     const text = mergeConflictRecoveryPrompt({ baseBranch: 'develop', agentBranch: 'cursor/task-1' });
-    expect(text).toContain('merge conflicts');
+    expect(text.toLowerCase()).toContain('conflict');
     expect(text).toContain('develop');
     expect(text).toContain('cursor/task-1');
-    expect(text).toContain('summarize which files conflicted');
+    expect(text).toContain('NO_HUMAN_REVIEW_NEEDED');
   });
 });

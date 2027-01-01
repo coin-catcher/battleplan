@@ -11,6 +11,10 @@ describe('scoring-config', () => {
     expect(defaultScoringConfig().gap_audit.gap_audit_max_new_tasks_per_audit).toBe(10);
   });
 
+  it('defaults include max parallel orchestration tasks', () => {
+    expect(defaultScoringConfig().orchestration.max_parallel_tasks).toBe(5);
+  });
+
   it('rejects lower cutoff >= upper cutoff', () => {
     const base = defaultScoringConfig();
     const bad = mergeScoringConfig(base, {

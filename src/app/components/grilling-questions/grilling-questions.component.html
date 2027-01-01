@@ -1,0 +1,54 @@
+<ol class="grilling-questions" data-testid="grilling-questions-list">
+  @for (q of questions(); track trackQuestion(q)) {
+    <li class="grilling-question-card" [attr.data-testid]="'grilling-question-' + q.id">
+      <p class="grilling-question-title">{{ q.title }}</p>
+      @if (q.description?.trim()) {
+        <p class="grilling-description" data-testid="grilling-description">{{ q.description }}</p>
+      } @else if (q.body.trim()) {
+        <p class="grilling-description" data-testid="grilling-description">{{ q.body }}</p>
+      }
+      @if (q.options?.length) {
+        <ul class="grilling-options">
+          @for (opt of q.options; track opt.label) {
+            <li class="grilling-option">
+              <strong>{{ opt.label }}</strong>
+              @if (opt.pros?.trim()) {
+                <p class="grilling-pros"><span>Pros:</span> {{ opt.pros }}</p>
+              }
+              @if (opt.cons?.trim()) {
+                <p class="grilling-cons"><span>Cons:</span> {{ opt.cons }}</p>
+              }
+            </li>
+          }
+        </ul>
+      }
+      @if (q.recommendedOption?.trim() || q.recommendedAnswer?.trim()) {
+        <p class="grilling-recommended">
+          <span>Recommended:</span>
+          {{ q.recommendedOption?.trim() || q.recommendedAnswer }}
+        </p>
+      }
+      @if (q.rationale?.trim()) {
+        <p class="grilling-rationale"><span>Rationale:</span> {{ q.rationale }}</p>
+      }
+      @if (q.scenario?.trim()) {
+        <p class="grilling-scenario"><span>Scenario:</span> {{ q.scenario }}</p>
+      }
+      @if (ledgerByQuestionId()[q.id]; as ledgerRow) {
+        <p class="grilling-ledger-answer" data-testid="grilling-answered-from-ledger">
+          <span class="badge" data-testid="answered-from-ledger-badge">Answered from ledger</span>
+          <strong>{{ ledgerRow.decision_id }}</strong> — {{ ledgerRow.chosen_option }}
+          <span class="muted">{{ answeredFromLedgerNote }}</span>
+        </p>
+      }
+      @if (!hasFullFormat(q)) {
+        <button
+          type="button"
+          class="ghost grilling-ask-details"
+          data-testid="grilling-ask-full-details"
+          (click)="askFullDetails.emit(q)"
+        >Ask agent for full details</button>
+      }
+    </li>
+  }
+</ol>

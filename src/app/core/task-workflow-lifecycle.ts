@@ -1,4 +1,5 @@
 import { BRAINSTORM_FRONTIER_PROBE_MARKDOWN } from './brainstorm-frontier-probe';
+import { GRILLING_FORMAT_CONTRACT_MARKER } from './grilling-format-contract';
 import { codeTaskDefinitionOfDoneMarkdown } from './code-task-dod';
 import type { Project, ProjectTask } from './models';
 import type { TaskBrief } from './task-brief';
@@ -88,6 +89,7 @@ export function applyWorkflowKindBriefDefaults(brief: TaskBrief, kind: WorkflowT
 
 const GRILL_ROUND_RULES = [
   'Grilling rules (every round):',
+  `- Follow ${GRILLING_FORMAT_CONTRACT_MARKER} (injected above) for every human decision question.`,
   '- Treat the human as the source of truth for scope and readiness.',
   '- Reflect their feedback explicitly before adding new material.',
   '- Ask concise questions when requirements, DoD, or rubric are ambiguous.',

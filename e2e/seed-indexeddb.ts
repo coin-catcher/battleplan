@@ -1,5 +1,6 @@
 import type { Project, ProjectTask } from '../src/app/core/models';
 import { layoutMindmap, MINDMAP_PLACEMENT_VERSION, resolvePersistedMindmapPin } from '../src/app/core/mindmap';
+import { stabilizeMindmapProjectForE2E } from '../src/app/core/e2e-mindmap-project-stable';
 import {
   MINDMAP_SAMPLE_GRAPH_EDGES,
   MINDMAP_SAMPLE_PROJECT,
@@ -52,12 +53,12 @@ export function mindmapBrowserSeedPayloadMigrated(): BrowserSeedPayload {
   );
   const projectNode = layout.nodes.find((node) => node.id === 'project')!;
   return {
-    project: {
+    project: stabilizeMindmapProjectForE2E({
       ...project,
       map_x: Math.round(projectNode.x),
       map_y: Math.round(projectNode.y),
       mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
-    },
+    }),
     tasks: mindmapSampleTasksWithLayoutPins(layout.nodes),
   };
 }

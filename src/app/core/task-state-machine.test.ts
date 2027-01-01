@@ -27,8 +27,10 @@ describe('task-state-machine', () => {
     expect(() => assertTaskTransition('TODO', 'DOING', 'execute_or_send')).not.toThrow();
     expect(() => assertTaskTransition('DOING', 'REVIEW', 'agent_finished')).not.toThrow();
     expect(() => assertTaskTransition('REVIEW', 'DOING', 'execute_or_send')).not.toThrow();
-    expect(() => assertTaskTransition('REVIEW', 'DONE', 'approve_merge')).not.toThrow();
-    expect(() => assertTaskTransition('DOING', 'DONE', 'approve_merge')).not.toThrow();
+    expect(() => assertTaskTransition('REVIEW', 'ANALYZE', 'approve_merge')).not.toThrow();
+    expect(() => assertTaskTransition('DOING', 'ANALYZE', 'approve_merge')).not.toThrow();
+    expect(() => assertTaskTransition('REVIEW', 'ANALYZE', 'enter_analyze')).not.toThrow();
+    expect(() => assertTaskTransition('ANALYZE', 'DONE', 'analyze_complete')).not.toThrow();
     expect(() => assertTaskTransition('REVIEW', 'DOING', 'approve_start')).not.toThrow();
   });
 
@@ -47,9 +49,11 @@ describe('task-state-machine', () => {
 
   it('applyTaskStatusTransition updates status and clears pending_action', () => {
     const item = task({ status: 'REVIEW', pending_action: 'merge' });
-    applyTaskStatusTransition(item, 'DONE', 'approve_merge');
-    expect(item.status).toBe('DONE');
+    applyTaskStatusTransition(item, 'ANALYZE', 'approve_merge');
+    expect(item.status).toBe('ANALYZE');
     expect(item.pending_action).toBeUndefined();
+    applyTaskStatusTransition(item, 'DONE', 'analyze_complete');
+    expect(item.status).toBe('DONE');
   });
 
   it('taskNeedsDoingBackgroundPoll matches DOING tasks with an agent', () => {

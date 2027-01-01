@@ -7,11 +7,12 @@ import {
   type ScoringConfigValidationError,
   type ScoringSignalRow,
 } from '../../core/scoring-config';
+import { CollapsibleSectionComponent } from '../collapsible-section/collapsible-section.component';
 
 @Component({
   selector: 'app-scoring-config-form',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, CollapsibleSectionComponent],
   templateUrl: './scoring-config-form.component.html',
   styleUrl: './scoring-config-form.component.scss',
 })
@@ -71,6 +72,13 @@ export class ScoringConfigFormComponent {
   updateGapAuditMax(value: number): void {
     const next = structuredClone(this.draft());
     next.gap_audit.gap_audit_max_new_tasks_per_audit = value;
+    this.draft.set(next);
+    this.onDraftChange();
+  }
+
+  updateMaxParallelTasks(value: number): void {
+    const next = structuredClone(this.draft());
+    next.orchestration.max_parallel_tasks = value;
     this.draft.set(next);
     this.onDraftChange();
   }

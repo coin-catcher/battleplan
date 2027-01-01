@@ -22,7 +22,7 @@ export interface ApplicableRulesResult {
 
 const TYPE_RANK: Record<DecisionRuleType, number> = { epoch: 2, graph: 1, project: 0 };
 
-function ruleTypeOf(entry: DecisionLedgerEntry): DecisionRuleType {
+export function ruleTypeOf(entry: DecisionLedgerEntry): DecisionRuleType {
   const tags = entry.tags ?? [];
   const tag = tags.find((t) => t.startsWith('rule_type:'));
   if (tag) {
@@ -41,7 +41,7 @@ function semverToTuple(line: string): [number, number] {
   return [Number.isFinite(major) ? major : 0, Number.isFinite(minor) ? minor : 0];
 }
 
-function isEffectiveWindow(entry: DecisionLedgerEntry, bindingMajorMinor: string): 'binding' | 'upcoming' | 'expired' {
+export function isEffectiveWindow(entry: DecisionLedgerEntry, bindingMajorMinor: string): 'binding' | 'upcoming' | 'expired' {
   const from = entry.tags?.find((t) => t.startsWith('effective_from:'))?.slice('effective_from:'.length);
   const until = entry.tags?.find((t) => t.startsWith('effective_until:'))?.slice('effective_until:'.length);
   const binding = semverToTuple(bindingMajorMinor);

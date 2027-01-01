@@ -256,7 +256,7 @@ export function applyTaskGraphsNodeOverlay(
     order: node.order,
     node_kind: node.node_kind,
     lifecycle_phase: node.lifecycle_phase,
-    graph_id: node.graph_id,
+    graph_id: node.graph_id ?? task.graph_id,
     map_x: mapPin.map_x,
     map_y: mapPin.map_y,
     dependencies: [...node.dependencies],

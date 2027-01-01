@@ -1,0 +1,192 @@
+<section class="project-analysis" data-testid="project-analysis-tab">
+  <app-collapsible-section
+    prefsKey="project-analysis:intro"
+    title="Graph analysis"
+    summary="Automatic ANALYZE audits, amendments, and on-demand runs"
+    headingLevel="h3"
+  >
+    <p class="eyebrow">
+      Whole-graph tiered audits run when tasks enter <strong>ANALYZE</strong> or when you use <strong>Run analysis now</strong>.
+      Decisions live only on the Decisions tab.
+    </p>
+  </app-collapsible-section>
+
+  @if (gapAuditInFlight(); as inFlight) {
+    <app-collapsible-section
+      prefsKey="project-analysis:in-flight"
+      title="Audit in flight"
+      [summary]="inFlight.audit_id"
+      headingLevel="h4"
+    >
+      <p class="task-meta-hint">
+        Started {{ inFlight.started_at | date: 'medium' }} · triggers
+        {{ inFlight.trigger_task_ids.join(', ') }}
+      </p>
+    </app-collapsible-section>
+  }
+
+  <app-collapsible-section
+    prefsKey="project-analysis:run-now"
+    title="Run analysis now"
+    [summary]="graphRunRows().length + ' graphs'"
+    headingLevel="h4"
+  >
+    @if (!store.graphOrchestrationActive()) {
+      <p class="task-meta-hint">Start graph orchestration to run on-demand whole-graph analysis.</p>
+    } @else if (graphRunRows().length === 0) {
+      <p class="task-meta-hint">No task graphs found for this orchestration run.</p>
+    } @else {
+      <ul class="analysis-graph-actions">
+        @for (row of graphRunRows(); track row.graph_id) {
+          <li>
+            <span class="analysis-graph-label">
+              <code>{{ graphPartitionLabel(row) }}</code>
+              <span class="muted">{{ row.done_count }}/{{ row.task_count }} done</span>
+            </span>
+            <button
+              type="button"
+              class="accent"
+              data-testid="run-graph-analysis"
+              [attr.data-graph-id]="row.graph_id"
+              [disabled]="analysisRunDisabled()"
+              (click)="runAnalysis(row.graph_id)"
+            >
+              Run analysis now
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </app-collapsible-section>
+
+  <app-collapsible-section
+    prefsKey="project-analysis:analyze-tasks"
+    title="Tasks in ANALYZE"
+    [summary]="tasksInAnalyzeSummary()"
+    headingLevel="h4"
+  >
+    @if (tasksInAnalyze().length === 0) {
+      <p class="task-meta-hint">No tasks are currently in ANALYZE.</p>
+    } @else {
+      <ul class="analysis-analyze-tasks" data-testid="analysis-analyze-tasks">
+        @for (task of tasksInAnalyze(); track task.task_id) {
+          <li>
+            <strong>{{ task.title }}</strong>
+            <span class="muted">{{ task.task_id }}</span>
+            <span class="badge">phase: {{ analyzePhaseLabel(task) }}</span>
+          </li>
+        }
+      </ul>
+    }
+  </app-collapsible-section>
+
+  <app-collapsible-section
+    prefsKey="project-analysis:history"
+    title="Audit history"
+    [summary]="historySummary()"
+    headingLevel="h4"
+  >
+    <div class="analysis-history-layout">
+    <div class="filters" aria-label="Graph filter">
+      <label>
+        Graph
+        <select [ngModel]="graphFilter()" (ngModelChange)="graphFilter.set($event)">
+          <option value="all">All graphs</option>
+          @for (g of graphFilterOptions(); track g) {
+            <option [value]="g">{{ g }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    @if (historyRows().length === 0) {
+      <p class="task-meta-hint">No automatic audits recorded yet for this filter.</p>
+    } @else {
+      <app-virtual-list
+        [items]="historyRows()"
+        [rowHeight]="88"
+        [trackKey]="trackHistoryRow.bind(this)"
+        data-testid="analysis-history-virtual-list"
+      >
+        <ng-template #row let-row>
+          <article
+            class="analysis-history-row"
+            [attr.data-audit-id]="row.audit_id"
+            data-testid="analysis-history-entry"
+          >
+            <header class="analysis-history-head">
+              <button
+                type="button"
+                class="ghost analysis-history-toggle"
+                data-testid="analysis-history-details"
+                [attr.data-audit-id]="row.audit_id"
+                (click)="toggleAuditDetail(row.audit_id)"
+              >
+                {{ expandedAuditId() === row.audit_id ? 'Hide' : 'Details' }}
+              </button>
+              <span class="analysis-outcome" [attr.data-outcome]="row.outcome ?? 'unknown'">
+                {{ outcomeLabel(row.outcome) }}
+              </span>
+              <time [attr.datetime]="row.at">{{ row.at | date: 'medium' }}</time>
+            </header>
+            <p class="analysis-history-meta">
+              <code>{{ row.graph_label }}</code>
+              · triggers: {{ row.trigger_titles.join(', ') || '—' }}
+              · auto {{ row.auto_patch_count }} · structural {{ row.structural_op_count }}
+              @if (row.analyze_phase) {
+                <span class="badge">ANALYZE phase</span>
+              }
+            </p>
+          </article>
+        </ng-template>
+      </app-virtual-list>
+      @if (expandedHistoryRow(); as detail) {
+        <div class="analysis-audit-detail" [attr.data-audit-id]="detail.audit_id" data-testid="analysis-audit-detail">
+          @if (pendingStructuralFor(detail.audit_id); as structural) {
+            <div class="analysis-structural-pending" data-testid="analysis-structural-pending">
+              <p><strong>Structural proposal pending</strong> — {{ structural.proposal.ops.length }} op(s)</p>
+              <div class="analysis-structural-actions">
+                <button type="button" class="accent" [disabled]="store.busy()" (click)="approveStructural(detail.audit_id)">Approve</button>
+                <button type="button" class="ghost" [disabled]="store.busy()" (click)="rejectStructural(detail.audit_id)">Reject</button>
+                <button type="button" class="ghost" (click)="openApprovals()">Open Needs attention</button>
+              </div>
+            </div>
+          }
+          @if (amendmentFor(detail.audit_id); as amendment) {
+            <div class="analysis-amendments" data-testid="analysis-amendments">
+              <h5>Amendments</h5>
+              @if (amendment.reverted_at) {
+                <p class="muted">Reverted {{ amendment.reverted_at | date: 'medium' }}</p>
+              }
+              <ul>
+                @for (patch of amendment.patches; track patch.task_id) {
+                  <li>
+                    <strong>{{ patch.title }}</strong> ({{ patch.task_id }})
+                    <span class="muted">{{ patch.fields_changed.join(', ') }}</span>
+                    <details>
+                      <summary>Before / after</summary>
+                      <pre class="analysis-diff">{{ patch.before | json }}</pre>
+                      <pre class="analysis-diff">{{ patch.after | json }}</pre>
+                    </details>
+                  </li>
+                }
+              </ul>
+              @if (canRevertAmendment(detail.audit_id)) {
+                <button
+                  type="button"
+                  class="ghost"
+                  data-testid="revert-gap-audit-amendment"
+                  [attr.data-audit-id]="detail.audit_id"
+                  [disabled]="store.busy()"
+                  (click)="revertAmendment(detail.audit_id)"
+                >
+                  Revert
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    }
+    </div>
+  </app-collapsible-section>
+</section>

@@ -138,6 +138,53 @@ Emit exactly two fenced JSON blocks:
 
 2. \`structural-proposal\` — graph-delta proposal with any \`add_node\`, \`add_edge\`, \`graduate_fog\`, \`resolve_decision\`, title/kind changes, or \`task_graphs.json\` wholesale edits. If none, use \`{ "proposal_id": "...", "source": "runtime_proposal", "created_at": "...", "ops": [] }\`.`;
 
+const ANALYZE_PHASE_GAP_AUDIT_SCOPE = `## Analyze-phase gap audit (automatic)
+
+This audit runs from the **graph root** task when a scoped task enters ANALYZE. **All tasks in the graph** below are in the search set. Do **not** use per-partition Search/Amend graph_id pickers for this run.
+
+### Changeable tasks — full critique
+
+Apply full frontier probe and brief critique. You may emit \`patch_node\` ops **only** for tasks listed here (status not DONE/ABANDONED). Tasks marked \`downstream-of-trigger\` need extra scrutiny.
+
+CHANGEABLE_TASKS
+
+### Completed tasks — context, light critique, fix-forward only
+
+Read for context and light critique only. **Never** emit \`patch_node\` on these tasks. If you find a real gap in completed work, propose a **new follow-up task** via \`structural-proposal\` (\`add_node\` / \`add_edge\`), consistent with fix-forward policy.
+
+COMPLETED_TASKS
+
+- **Graph root (coordinator):** GRAPH_ROOT_TASK_ID
+- **Triggering task (just accepted):** TRIGGER_TASK_ID
+- **Git task graphs path:** \`GIT_TASK_GRAPHS_PATH\` on **SOURCE_BRANCH**`;
+
+export function buildAnalyzePhaseOrchestrationGapAuditMarkdown(options: {
+  gitTaskGraphsPath: string;
+  sourceBranch: string;
+  graphRootTaskId: string;
+  triggerTaskId: string;
+  changeableTaskLines: string;
+  completedTaskLines: string;
+  orchestrationAppendix: string;
+}): string {
+  const scopeBlock = ANALYZE_PHASE_GAP_AUDIT_SCOPE
+    .replace('CHANGEABLE_TASKS', options.changeableTaskLines.trim() || '(none)')
+    .replace('COMPLETED_TASKS', options.completedTaskLines.trim() || '(none)')
+    .replace('GRAPH_ROOT_TASK_ID', options.graphRootTaskId)
+    .replace('TRIGGER_TASK_ID', options.triggerTaskId)
+    .replace('GIT_TASK_GRAPHS_PATH', options.gitTaskGraphsPath)
+    .replace('SOURCE_BRANCH', options.sourceBranch.trim() || 'develop');
+  const base = [
+    BRAINSTORM_TASK_GRAPH_RETRO_GAP_SCAN_MARKDOWN,
+    scopeBlock,
+    ORCHESTRATION_MACHINE_OUTPUTS,
+    '### Amend rules (analyze phase)',
+    '- `auto-amendments` patch_node ops must target **changeable** task ids only.',
+    '- DONE/ABANDONED gaps → `structural-proposal` add_node follow-up (max new tasks per audit applies).',
+  ].join('\n\n');
+  return [base, options.orchestrationAppendix].filter(Boolean).join('\n\n');
+}
+
 export function buildOrchestrationScopedGapAuditMarkdown(options: {
   gitTaskGraphsPath: string;
   sourceBranch: string;

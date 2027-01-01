@@ -15,12 +15,19 @@ export interface ScoringBandConfig {
   signals: ScoringSignalRow[];
 }
 
+export const DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS = 5;
+export const MIN_MAX_PARALLEL_ORCHESTRATION_TASKS = 1;
+export const MAX_MAX_PARALLEL_ORCHESTRATION_TASKS = 20;
+
 export interface ScoringConfigDocument {
   schema_version: typeof SCORING_CONFIG_SCHEMA_VERSION;
   brief_blast_radius: ScoringBandConfig;
   decision_blast_radius: ScoringBandConfig;
   gap_audit: {
     gap_audit_max_new_tasks_per_audit: number;
+  };
+  orchestration: {
+    max_parallel_tasks: number;
   };
 }
 
@@ -65,7 +72,22 @@ export function defaultScoringConfig(): ScoringConfigDocument {
     gap_audit: {
       gap_audit_max_new_tasks_per_audit: 10,
     },
+    orchestration: {
+      max_parallel_tasks: DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS,
+    },
   };
+}
+
+export function clampMaxParallelOrchestrationTasks(value: number): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS;
+  return Math.min(MAX_MAX_PARALLEL_ORCHESTRATION_TASKS, Math.max(MIN_MAX_PARALLEL_ORCHESTRATION_TASKS, n));
+}
+
+export function maxParallelTasksFromScoringConfig(
+  config: ScoringConfigDocument | null | undefined,
+): number {
+  return clampMaxParallelOrchestrationTasks(config?.orchestration?.max_parallel_tasks ?? DEFAULT_MAX_PARALLEL_ORCHESTRATION_TASKS);
 }
 
 export function parseScoringConfigJson(raw: string): ScoringConfigDocument {
@@ -93,6 +115,10 @@ export function mergeScoringConfig(
     gap_audit: {
       ...base.gap_audit,
       ...patch.gap_audit,
+    },
+    orchestration: {
+      ...base.orchestration,
+      ...patch.orchestration,
     },
   };
 }
@@ -126,6 +152,13 @@ export function validateScoringConfig(config: ScoringConfigDocument): ScoringCon
     errors.push({
       field: 'gap_audit.gap_audit_max_new_tasks_per_audit',
       message: 'Must be at least 1',
+    });
+  }
+  const parallel = config.orchestration?.max_parallel_tasks;
+  if (parallel == null || parallel < MIN_MAX_PARALLEL_ORCHESTRATION_TASKS || parallel > MAX_MAX_PARALLEL_ORCHESTRATION_TASKS) {
+    errors.push({
+      field: 'orchestration.max_parallel_tasks',
+      message: `Must be between ${MIN_MAX_PARALLEL_ORCHESTRATION_TASKS} and ${MAX_MAX_PARALLEL_ORCHESTRATION_TASKS}`,
     });
   }
   return errors;

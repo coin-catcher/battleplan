@@ -960,7 +960,7 @@ describe('LocalEngine', () => {
     expect(page.messages.some((message) => message.content.includes('implement the plan'))).toBe(true);
   });
 
-  it('executeChildren dispatches one child per orchestration advance', async () => {
+  it('executeChildren dispatches ready children up to parallel capacity', async () => {
     const repo = new MemoryRepository();
     const client = cursor();
     let tick = 0;
@@ -989,8 +989,8 @@ describe('LocalEngine', () => {
       initial_prompt: 'Right go',
     });
     const started = await engine.executeChildren('p1', parent.task_id);
-    expect(started.map((task) => task.task_id)).toEqual([left.task_id]);
-    expect(client.prompts.length).toBe(1);
+    expect(started.map((task) => task.task_id).sort()).toEqual([left.task_id, right.task_id].sort());
+    expect(client.prompts.length).toBe(2);
   });
 
   it('allows chat after Start Discovery without Execute', async () => {
@@ -1917,7 +1917,7 @@ describe('LocalEngine', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { BRANCH_SYNC_AGENT_SENTINEL } = await import('../core/github-client');
     await expect(engine.approveProjectRelease('p1')).rejects.toThrow(new RegExp(BRANCH_SYNC_AGENT_SENTINEL));
-    expect(prompts.some((text) => text.includes('merge conflicts') || text.includes('Merge the latest'))).toBe(true);
+    expect(prompts.some((text) => text.includes('develop') && text.includes('NO_HUMAN_REVIEW_NEEDED'))).toBe(true);
     expect(await repo.getProject('p1')).toMatchObject({ status: 'REVIEW' });
     vi.unstubAllGlobals();
   });

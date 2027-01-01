@@ -12,8 +12,31 @@ import type { LoopMode, TaskNodeKind } from './task-node-kind';
 import type { TaskBrief } from './task-brief';
 import type { TaskHandoff } from './task-handoff';
 
-export const TASK_STATUSES = ['TODO', 'DOING', 'REVIEW', 'BLOCKED', 'DONE', 'ABANDONED'] as const;
+export const TASK_STATUSES = [
+  'TODO',
+  'DOING',
+  'REVIEW',
+  'ANALYZE',
+  'BLOCKED',
+  'DONE',
+  'ABANDONED',
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** Persisted gap-analysis phase while task status is ANALYZE (restart-safe). */
+export type TaskAnalyzePhase =
+  | 'starting'
+  | 'audit_in_flight'
+  | 'awaiting_structural'
+  | 'completing';
+
+export interface TaskAnalyzeState {
+  started_at: string;
+  phase: TaskAnalyzePhase;
+  audit_id?: string;
+  /** Why the task entered ANALYZE (merge vs no-human-review auto path). */
+  trigger?: 'approve_merge' | 'no_human_review';
+}
 export type OutputType = 'code' | 'research' | 'subproject' | 'execute' | 'add_workflow';
 
 export interface PendingChange {
@@ -127,6 +150,14 @@ export interface Project {
   gap_audit_history_by_graph?: Record<string, import('./orchestration-gap-audit').GapAuditHistoryEntry[]>;
   /** Rule–rule and task–rule conflicts awaiting human review (9-RC). */
   decision_conflicts_pending?: import('./decision-conflict-queue').DecisionConflictQueueItem[];
+  /** E-review sub-branches (BATTLEPLAN_REVIEW_REQUIRED). */
+  planning_reviews_pending?: import('./planning-review-queue').PlanningReviewQueueItem[];
+  /** High blast-radius confirm requests (BATTLEPLAN_DECISION_CONFIRM_REQUEST). */
+  decision_confirms_pending?: import('./decision-confirm-queue').DecisionConfirmQueueItem[];
+  /** GitHub Actions develop gate snapshot for Needs attention. */
+  develop_ci_attention?: import('./develop-ci-status').DevelopCiAttentionState;
+  /** Decision 7 impact-analysis gate awaiting E-review. */
+  impact_analysis_attention?: import('./impact-analysis-attention').ImpactAnalysisAttentionState;
   created_at: string;
   updated_at: string;
 }
@@ -167,7 +198,13 @@ export interface ProjectTask {
   /** When true, Battleplan sends Cursor runs in plan mode for this task agent. */
   cursor_use_plan_mode?: boolean;
   latest_run_id?: string;
+  /** True while createRun is in flight — ignore terminal runs for other ids. */
+  run_dispatch_in_flight?: boolean;
+  /** Last terminal agent failure for the task panel banner + Retry. */
+  agent_run_error?: { run_id: string; message: string; at: string };
   pending_action?: 'merge';
+  /** Approve / NO_HUMAN_REVIEW auto-merge recovery (serialized per Source branch). */
+  merge_recovery?: import('./task-merge-recovery').TaskMergeRecoveryState;
   /** Bound research agent from the project library (optional). */
   research_agent_id?: string;
   /** Bound code agent from the project library (optional). */
@@ -209,6 +246,8 @@ export interface ProjectTask {
   handoff?: TaskHandoff;
   /** Decision ledger ids injected on the most recent Execute dispatch. */
   last_dispatch_decision_ids?: string[];
+  /** Graph gap audit lifecycle after work is accepted (status ANALYZE). */
+  analyze_state?: TaskAnalyzeState;
   /** Explicit context inclusion (git + Mnemosyne pointers). */
   context_manifest?: TaskContextManifest;
   /** Canonical graph type (research | code | critique) for discovery / mindmap semantics. */

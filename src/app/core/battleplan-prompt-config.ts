@@ -5,6 +5,7 @@ import {
   repositoryChangeVerificationPolicyLines,
 } from './agent-branch';
 import { codeTaskFeedbackFollowUpPolicy } from './code-task-dod';
+import { grillingFormatContractBlock } from './grilling-format-contract';
 import type { Project } from './models';
 import {
   displayReleasePostMergePrompt,
@@ -231,6 +232,8 @@ export function wrapAgentRunPromptForProject(
     ...gitLines,
     '',
     ...sessionPolicyLinesFromProject(project),
+    '',
+    grillingFormatContractBlock(),
   ].join('\n');
   return `${header}\n\n${body.trim()}`;
 }

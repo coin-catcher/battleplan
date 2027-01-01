@@ -1,3 +1,5 @@
+import { grillingFormatContractBlock } from './grilling-format-contract';
+
 /** Shown when a run is terminal but Cursor did not return inline result text yet. */
 export const AGENT_RESPONSE_PLACEHOLDER =
   'The agent finished. Attached files are shown with this conversation.';
@@ -8,13 +10,8 @@ export const NO_HUMAN_REVIEW_NEEDED_SENTINEL = 'NO_HUMAN_REVIEW_NEEDED';
 /** Common agent typo; treated the same as {@link NO_HUMAN_REVIEW_NEEDED_SENTINEL}. */
 export const NO_HUMAN_REVIEW_REQUIRED_ALIAS = 'NO_HUMAN_REVIEW_REQUIRED';
 
-/** Appended to new task agent instructions (Cursor launch). */
-export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = [
-  'For any grilling questions that are part of the response, explain the decision that is being requested',
-  'along with the likely options that should be selected for those decisions.',
-  'If you have high confidence that the likely options for each decision are the correct choices,',
-  `then respond with ${NO_HUMAN_REVIEW_NEEDED_SENTINEL} (exact token) on its own line at the end of your message.`,
-].join(' ');
+/** Appended wherever Battleplan steers grilling behavior (see also wrapAgentRunPromptForProject). */
+export const NO_HUMAN_REVIEW_GRILLING_INSTRUCTION = grillingFormatContractBlock();
 
 export function mergeAgentTurnText(content: string, run?: AgentRunTextSource): string {
   const parts = [run?.result?.trim(), content.trim()].filter(Boolean);

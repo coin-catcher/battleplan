@@ -6,6 +6,7 @@ import { scoreBriefFieldChange, type BlastRadiusTier } from './brief-blast-radiu
 import type { TaskGraphEdge } from './task-graph';
 import { briefFieldDiffs, mergeTaskBriefFields, taskBriefFieldsPresent } from './task-brief-diff';
 import { maxBlastRadiusTier } from './orchestration-gap-audit';
+import { taskStatusAllowsGapAmend } from './gap-audit-analyze-phase';
 
 export type GraphDeltaOpClassification = 'auto_amendment' | 'structural';
 
@@ -36,7 +37,9 @@ export function classifyPatchNodeOp(
 ): { kind: GraphDeltaOpClassification; classified?: ClassifiedBriefPatch } {
   const task = tasksById.get(op.task_id);
   if (!task) return { kind: 'structural' };
-  if (task.status === 'BLOCKED' || task.status === 'ABANDONED') return { kind: 'structural' };
+  if (task.status === 'BLOCKED' || task.status === 'ABANDONED' || task.status === 'DONE') {
+    return { kind: 'structural' };
+  }
   const patch = op.patch;
   if (patchTouchesStructuralKeys(patch as Record<string, unknown>)) return { kind: 'structural' };
   if (patch.brief?.git) return { kind: 'structural' };
@@ -95,6 +98,26 @@ export function classifyGraphDeltaOps(
     structuralOps.push(op);
   }
   return { autoAmendments, structuralOps, highTierBriefPatches };
+}
+
+/** ANALYZE-phase: only amend non-terminal tasks in the precomputed amend set; DONE patches → structural. */
+export function enforceAnalyzePhaseAmendRules(
+  result: ClassifyGraphDeltaResult,
+  tasks: ProjectTask[],
+  amendTaskIds: Set<string>,
+): ClassifyGraphDeltaResult {
+  const tasksById = new Map(tasks.map((t) => [t.task_id, t]));
+  const autoAmendments: ClassifiedBriefPatch[] = [];
+  const structuralOps: GraphDeltaOp[] = [...result.structuralOps];
+  for (const item of result.autoAmendments) {
+    const task = tasksById.get(item.op.task_id);
+    if (!task || !taskStatusAllowsGapAmend(task.status) || !amendTaskIds.has(task.task_id)) {
+      structuralOps.push(item.op);
+      continue;
+    }
+    autoAmendments.push(item);
+  }
+  return { ...result, autoAmendments, structuralOps };
 }
 
 export function buildAutoAmendmentProposal(

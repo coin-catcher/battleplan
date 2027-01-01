@@ -1,0 +1,27 @@
+<section
+  class="collapsible-section"
+  [class.is-collapsed]="collapsed()"
+  [attr.data-testid]="'collapsible-section-' + prefsKey()"
+>
+  <button
+    type="button"
+    class="collapsible-section-header"
+    [attr.aria-expanded]="!collapsed()"
+    [attr.aria-controls]="panelId"
+    (click)="toggle()"
+    (keydown)="onHeaderKeydown($event)"
+  >
+    <span class="collapsible-chevron" aria-hidden="true"></span>
+    @if (headingLevel() === 'h4') {
+      <h4 class="collapsible-title">{{ title() }}</h4>
+    } @else {
+      <h3 class="collapsible-title">{{ title() }}</h3>
+    }
+    @if (collapsed() && summary()) {
+      <span class="collapsible-summary">{{ summary() }}</span>
+    }
+  </button>
+  <div [id]="panelId" class="collapsible-section-body" [hidden]="collapsed()">
+    <ng-content />
+  </div>
+</section>

@@ -35,6 +35,7 @@ export interface AppConfigDocument {
   open_project_ids?: string[];
   window_maximized?: boolean;
   window_bounds?: AppWindowBounds;
+  panel_sections_collapsed?: Record<string, boolean>;
 }
 
 export interface ProjectDocument {

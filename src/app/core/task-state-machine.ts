@@ -6,17 +6,22 @@ export type TaskTransitionTrigger =
   | 'execute_or_send'
   | 'agent_finished'
   | 'approve_start'
-  | 'approve_merge';
+  | 'approve_merge'
+  | 'enter_analyze'
+  | 'analyze_complete';
 
 const AUTOMATIC_TRANSITIONS: Partial<Record<TaskStatus, Partial<Record<TaskStatus, TaskTransitionTrigger[]>>>> = {
   TODO: { DOING: ['execute_or_send'] },
   DOING: {
     REVIEW: ['agent_finished'],
-    DONE: ['approve_merge'],
+    ANALYZE: ['approve_merge'],
   },
   REVIEW: {
     DOING: ['execute_or_send', 'approve_start'],
-    DONE: ['approve_merge'],
+    ANALYZE: ['approve_merge', 'enter_analyze'],
+  },
+  ANALYZE: {
+    DONE: ['analyze_complete'],
   },
 };
 

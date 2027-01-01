@@ -13,7 +13,7 @@
   </div>
 }
 
-<div class="shell" [style.--pane-width.px]="paneWidth()">
+<div class="shell" battleplanExternalLinks [style.--pane-width.px]="paneWidth()">
   <aside class="sidebar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
@@ -26,7 +26,20 @@
     @if (store.project()) {
       <section class="pending-changes">
         <header class="pending-changes-head">
-          <h2>Pending Changes</h2>
+          <div class="pending-changes-title-row">
+            <h2>Pending Changes</h2>
+            @if (store.pendingChangesPhase() === 'saving') {
+              <span class="pending-inline-status" data-testid="pending-changes-status">Saving…</span>
+            } @else if (store.pendingChangesPhase() === 'refreshing' || store.pendingChangesSyncing()) {
+              <span class="pending-inline-status" data-testid="pending-changes-status">Refreshing…</span>
+            }
+          </div>
+          @if (store.editorSaveError(); as saveErr) {
+            <p class="pending-save-error" data-testid="editor-save-error" role="alert">
+              {{ saveErr }}
+              <button type="button" class="ghost compact" (click)="retryEditorSave()">Retry</button>
+            </p>
+          }
           <div class="pending-changes-actions">
             <button
               type="button"
@@ -105,15 +118,51 @@
         </div>
       </section>
 
+      @if (store.graphOrchestrationActive()) {
+        <nav class="orchestration-icon-cluster" aria-label="Graph orchestration controls" data-testid="orchestration-icon-cluster">
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            title="Stop execution"
+            aria-label="Stop execution"
+            [disabled]="store.busy()"
+            (click)="store.stopGraphOrchestration()"
+          >
+            <span aria-hidden="true">■</span>
+          </button>
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            [title]="store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause execution' : 'Pause execution'"
+            [attr.aria-label]="store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause execution' : 'Pause execution'"
+            [disabled]="store.busy()"
+            (click)="store.toggleGraphOrchestrationPause()"
+          >
+            <span aria-hidden="true">{{ store.graphOrchestrationRun()?.status === 'paused' ? '▶' : '‖' }}</span>
+          </button>
+          <button
+            type="button"
+            class="orchestration-icon-btn"
+            title="Why tasks are waiting to dispatch"
+            aria-label="Why tasks are waiting to dispatch"
+            [disabled]="store.busy()"
+            (click)="openGraphOrchestrationBlockersModal()"
+          >
+            <span aria-hidden="true">?</span>
+          </button>
+        </nav>
+      }
+
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
         <div class="orchestration-toolbar" aria-live="polite">
-          @if (store.needsAttentionCount() > 0) {
+          @if (store.project()) {
             <button
               type="button"
               class="ghost needs-attention-badge"
+              [class.has-items]="store.needsAttentionCount() > 0"
               data-testid="needs-attention-badge"
-              (click)="store.openNeedsAttentionDrawer('approvals')"
-            >Needs attention ({{ store.needsAttentionCount() }})</button>
+              (click)="openNeedsAttentionBadge()"
+            >Needs attention@if (store.needsAttentionCount() > 0) { ({{ store.needsAttentionCount() }}) }</button>
           }
           @if (store.orchestrationGapAuditInFlight()) {
             <span class="orchestration-gap-audit-badge" role="status" data-testid="gap-audit-in-flight">Gap audit running…</span>
@@ -124,41 +173,10 @@
                 type="button"
                 class="ghost orchestration-structural-approval"
                 [disabled]="store.busy()"
-                (click)="openOrchestrationStructuralModal()"
+                (click)="openOrchestrationStructuralApprovals()"
               >Graph changes need approval ({{ pending.proposal.ops.length }})</button>
             }
           }
-          @if (store.graphOrchestrationActive()) {
-            <div class="orchestration-controls">
-              <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.stopGraphOrchestration()">Stop Execution</button>
-              <button
-                type="button"
-                class="ghost"
-                [disabled]="store.busy()"
-                (click)="store.toggleGraphOrchestrationPause()"
-              >{{ store.graphOrchestrationRun()?.status === 'paused' ? 'Unpause Execution' : 'Pause Execution' }}</button>
-              <button
-                type="button"
-                class="ghost"
-                title="Sync agent, retry auto-merge, and advance the graph when a task is stuck"
-                [disabled]="store.busy()"
-                (click)="store.forceAdvanceOrchestrationTask()"
-              >Continue graph</button>
-              <button
-                type="button"
-                class="ghost"
-                title="Why scoped tasks cannot dispatch yet (dependencies, briefs, cross-graph approval)"
-                [disabled]="store.busy()"
-                (click)="openGraphOrchestrationBlockersModal()"
-              >Why waiting…</button>
-            </div>
-          }
-          <button
-            type="button"
-            class="ghost orchestration-trace-btn"
-            title="View function-call trace for task graph orchestration"
-            (click)="openGraphOrchestrationTraceModal()"
-          >Orchestration trace…</button>
         </div>
         <div class="project-view-toggle" role="tablist" aria-label="Project view">
           <button
@@ -210,6 +228,40 @@
             }
           </div>
         } @else {
+        @if (showGraphRecoveryBanner()) {
+          <div class="map-graph-recovery-strip" role="status" data-testid="graph-recovery-banner">
+            <div class="map-graph-recovery-strip-body">
+              @if (graphRecoverySession()?.active) {
+                @if (graphRecoverySession()?.phase === 'connected') {
+                  Phase 1 — connected graph:
+                } @else {
+                  Phase 2 — orphaned tasks ({{ graphRecoverySession()!.orphaned_task_ids?.length ?? 0 }} on disk):
+                }
+                {{ graphRecoverySession()!.revealed_task_ids?.length ?? 0 }} on map,
+                {{ graphRecoverySession()!.confirmed_edges.length }} link(s).
+                @if (graphRecoverySession()?.paused) {
+                  Paused for your input (see dialog).
+                } @else {
+                  Next node in 5 seconds.
+                }
+              } @else if (store.project()?.task_graph_validation_issue) {
+                {{ store.project()!.task_graph_validation_issue }}
+              } @else {
+                Legacy mindmap coordinates detected — convert pins so tasks align with the canvas frame.
+              }
+            </div>
+            <div class="map-graph-recovery-strip-actions">
+              <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
+                {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
+              </button>
+              @if (mindmapPlacementLegacyUnconverted()) {
+                <button type="button" class="ghost map-graph-recovery-action" (click)="store.reopenMindmapPlacementMigrateOffer()">
+                  Convert mindmap coordinates…
+                </button>
+              }
+            </div>
+          </div>
+        }
         <div class="map-viewport">
         <div class="zoom-controls">
           <button type="button" (click)="zoomBy(1.15)" aria-label="Zoom in">+</button>
@@ -253,36 +305,6 @@
             </button>
           </div>
         </nav>
-        <p class="map-graph-recovery-notice" role="status">
-          @if (graphRecoverySession()?.active) {
-            @if (graphRecoverySession()?.phase === 'connected') {
-              Phase 1 — connected graph:
-            } @else {
-              Phase 2 — orphaned tasks ({{ graphRecoverySession()!.orphaned_task_ids?.length ?? 0 }} on disk):
-            }
-            {{ graphRecoverySession()!.revealed_task_ids?.length ?? 0 }} on map,
-            {{ graphRecoverySession()!.confirmed_edges.length }} link(s).
-            @if (graphRecoverySession()?.paused) {
-              Paused for your input (see dialog).
-            } @else {
-              Next node in 5 seconds.
-            }
-          } @else {
-            @if (store.project()?.task_graph_validation_issue; as graphIssue) {
-              {{ graphIssue }}
-            } @else {
-              Rebuild the mindmap from on-disk tasks and links if positions or connections look wrong.
-            }
-          }
-          <button type="button" class="ghost map-graph-recovery-action" (click)="forceGraphRecovery()">
-            {{ graphRecoverySession()?.active ? 'Restart graph recovery' : 'Start graph recovery' }}
-          </button>
-          @if (mindmapPlacementLegacyUnconverted()) {
-            <button type="button" class="ghost map-graph-recovery-action" (click)="store.reopenMindmapPlacementMigrateOffer()">
-              Convert mindmap coordinates…
-            </button>
-          }
-        </p>
         <div #mapStage class="map-stage" aria-label="Project mindmap" (scroll)="onMapStageScroll()" (pointerdown)="onStagePointerDown($event)">
           <div class="map-scaler" [style.width.px]="map().width * zoom()" [style.height.px]="map().height * zoom()">
             <div class="map-canvas" [style.width.px]="map().width" [style.height.px]="map().height" [style.transform]="'scale(' + zoom() + ')'">
@@ -462,11 +484,13 @@
               [class.orchestration-in-run]="node.kind === 'task' && store.isTaskInOrchestrationScope(node.id)"
               [class.orchestration-paused]="node.kind === 'task' && store.isOrchestrationTaskPaused(node.id)"
               [class.connect-drop-target]="isConnectionDropTarget(node.id)"
+              [class.map-node-live-new]="node.kind === 'task' && store.isMindmapTaskHighlighted(node.id)"
               [attr.data-status]="node.status ?? null"
               [style.left.px]="node.x"
               [style.top.px]="node.y"
               [style.width.px]="node.width"
               [style.height.px]="node.height"
+              [style.z-index]="mindmapNodeZIndex(node)"
               tabindex="0"
               role="button"
               (pointerdown)="onNodePointerDown(node, $event)"
@@ -539,6 +563,7 @@
       <li data-status="TODO">TODO</li>
       <li data-status="DOING">DOING</li>
       <li data-status="REVIEW">REVIEW</li>
+      <li data-status="ANALYZE">ANALYZE</li>
       <li data-status="DONE">DONE</li>
       <li data-status="BLOCKED">BLOCKED</li>
       <li data-status="ABANDONED">ABANDONED</li>
@@ -655,7 +680,7 @@
       }
       @case ('project') {
         @if (store.project(); as project) {
-          <section class="panel chat-layout project-page">
+          <section class="panel chat-layout project-page" [class.project-page--chat]="projectPageTab() === 'chat'">
             <header class="project-page-header">
               <nav class="task-page-tabs project-page-tabs" role="tablist" aria-label="Project sections">
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'chat'" (click)="setProjectPageTab('chat')">Chat</button>
@@ -664,6 +689,8 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'decisions'" (click)="setProjectPageTab('decisions')">Decisions</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'analysis'" (click)="setProjectPageTab('analysis')">Analysis</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'orchestration'" (click)="setProjectPageTab('orchestration')">Orchestration</button>
               </nav>
               <div class="task-page-actions">
@@ -743,6 +770,12 @@
                 <h2 class="task-details-title">Skills library</h2>
                 <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
               </section>
+            }
+            @if (projectPageTab() === 'decisions') {
+              <app-project-decisions-tab />
+            }
+            @if (projectPageTab() === 'analysis') {
+              <app-project-analysis-tab />
             }
             @if (projectPageTab() === 'orchestration') {
               <div class="project-settings-panel">
@@ -886,17 +919,11 @@
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                 } @else if (prompt.questions.length > 0) {
-                  <ol class="grilling-questions">
-                    @for (q of prompt.questions; track q.id) {
-                      <li class="grilling-question">
-                        <p class="grilling-question-title">{{ q.title }}</p>
-                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                        @if (q.recommendedAnswer) {
-                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                        }
-                      </li>
-                    }
-                  </ol>
+                  <app-grilling-questions
+                    [questions]="prompt.questions"
+                    [ledgerByQuestionId]="grillingLedgerByQuestionId()"
+                    (askFullDetails)="requestGrillingFullDetails($event)"
+                  />
                   <div class="agent-interaction-actions">
                     <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                   </div>
@@ -928,6 +955,15 @@
         @if (store.selectedTask(); as task) {
           <section class="panel chat-layout task-page">
             <header class="task-page-header">
+              @if (store.agentLiveLabel(task.task_id); as agentLive) {
+                <p class="agent-live-indicator" data-testid="task-agent-live-status">{{ agentLive }}</p>
+              }
+              @if (task.agent_run_error; as agentError) {
+                <p class="agent-run-error-banner" data-testid="task-agent-run-error">
+                  {{ agentError.message }}
+                  <button type="button" class="ghost" (click)="store.clearAgentRunError(task.task_id)">Dismiss</button>
+                </p>
+              }
               <nav class="task-page-tabs" role="tablist" aria-label="Task sections">
                 <button
                   type="button"
@@ -937,16 +973,6 @@
                   [attr.aria-selected]="taskPageTab() === 'chat'"
                   (click)="setTaskPageTab('chat')"
                 >Chat</button>
-                @if (canShowGraphGapAudit(task)) {
-                  <button
-                    type="button"
-                    role="tab"
-                    class="task-page-tab"
-                    [class.active]="taskPageTab() === 'analyze'"
-                    [attr.aria-selected]="taskPageTab() === 'analyze'"
-                    (click)="setTaskPageTab('analyze')"
-                  >Analyze</button>
-                }
                 <button
                   type="button"
                   role="tab"
@@ -1001,98 +1027,31 @@
               </div>
             }
 
-            <div class="task-page-body">
-            @if (taskPageTab() === 'analyze' && canShowGraphGapAudit(task)) {
-              <section class="task-graph-gap-audit task-analyze-panel" aria-labelledby="graph-gap-audit-heading">
-                <div class="task-analyze-indicators" role="status" aria-live="polite">
-                  <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
-                  <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
-                  <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
-                  @if (store.pendingReply()) {
-                    <span class="task-analyze-indicator pending">Agent working…</span>
-                  }
-                </div>
-                <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
-                <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
-                <ol class="task-workflow-steps">
-                  <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
-                  <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
-                  <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
-                  <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
-                </ol>
-                @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
-                  <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
-                }
-                  @if (store.graphGapAuditPartitions().length === 0) {
-                    <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
-                  } @else {
-                    <p class="eyebrow">Search for GAPs</p>
-                    <ul class="graph-gap-audit-list">
-                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
-                        <li>
-                          <label class="graph-gap-audit-row">
-                            <input
-                              type="checkbox"
-                              [checked]="store.isGraphGapAuditSearchSelected(row.graph_id)"
-                              (change)="store.setGraphGapAuditSearchSelected(row.graph_id, $any($event.target).checked)"
-                            />
-                            <span class="graph-gap-audit-label">
-                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
-                              — {{ row.done_count }}/{{ row.task_count }} done
-                              @if (row.final_goal) {
-                                <span class="task-meta-hint"> · {{ row.final_goal }}</span>
-                              }
-                            </span>
-                          </label>
-                        </li>
-                      }
-                    </ul>
-                    <p class="eyebrow">Amend to fix GAPs</p>
-                    <ul class="graph-gap-audit-list">
-                      @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
-                        <li>
-                          <label class="graph-gap-audit-row">
-                            <input
-                              type="checkbox"
-                              [checked]="store.isGraphGapAuditAmendSelected(row.graph_id)"
-                              (change)="store.setGraphGapAuditAmendSelected(row.graph_id, $any($event.target).checked)"
-                            />
-                            <span class="graph-gap-audit-label">
-                              <code>{{ store.graphGapAuditPartitionLabel(row) }}</code>
-                              — writable
-                            </span>
-                          </label>
-                        </li>
-                      }
-                    </ul>
-                  }
-                <div class="discovery-start-actions">
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
-                  <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
-                </div>
-              </section>
-              <section class="decision-ledger-panel task-analyze-panel" aria-labelledby="decision-ledger-heading">
-                <h3 id="decision-ledger-heading" class="eyebrow">Project decisions (ledger)</h3>
-                @if (store.decisionLedgerEntries().length === 0) {
-                  <p class="eyebrow">No decisions recorded yet. Grilling answers are saved to the ledger when you Send.</p>
-                } @else {
-                  <ul class="decision-ledger-list">
-                    @for (entry of store.decisionLedgerEntries(); track entry.decision_id) {
-                      <li>
-                        <strong>{{ entry.decision_id }}</strong>
-                        — {{ entry.chosen_option }}
-                        <span class="muted">({{ entry.status }}, {{ entry.source_task_id }})</span>
-                      </li>
-                    }
-                  </ul>
-                }
-              </section>
-            }
+            <div class="task-page-body" [class.task-page-body--scroll]="taskPageTab() !== 'chat'">
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
+                  <app-collapsible-section
+                    prefsKey="task-chat:decisions-sent"
+                    title="Decisions sent to agent"
+                    [summary]="taskDecisionsSentSummary(task)"
+                    data-testid="task-decisions-sent-panel"
+                  >
+                    @if ((task.last_dispatch_decision_ids ?? []).length === 0) {
+                      <p class="eyebrow">No Cursor dispatch recorded yet for this task, or the last message was project-scoped.</p>
+                    } @else {
+                      <p class="eyebrow">Decision IDs included in the most recent task-scoped agent prompt:</p>
+                      <ul class="decision-id-chip-list">
+                        @for (id of task.last_dispatch_decision_ids ?? []; track id) {
+                          <li data-testid="task-decision-dispatch-chip">
+                            <code>{{ id }}</code>
+                            @if (decisionDispatchChipNote(task, id); as note) {
+                              <span class="muted decision-dispatch-note">{{ note }}</span>
+                            }
+                          </li>
+                        }
+                      </ul>
+                    }
+                  </app-collapsible-section>
                   <div class="task-meta-row">
                     <label class="field task-meta-field task-title-field">
                       <span>Title</span>
@@ -1309,17 +1268,11 @@
                     @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                       <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                     } @else if (prompt.questions.length > 0) {
-                      <ol class="grilling-questions">
-                        @for (q of prompt.questions; track q.id) {
-                          <li class="grilling-question">
-                            <p class="grilling-question-title">{{ q.title }}</p>
-                            <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                            @if (q.recommendedAnswer) {
-                              <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                            }
-                          </li>
-                        }
-                      </ol>
+                      <app-grilling-questions
+                        [questions]="prompt.questions"
+                        [ledgerByQuestionId]="grillingLedgerByQuestionId()"
+                        (askFullDetails)="requestGrillingFullDetails($event)"
+                      />
                       <div class="agent-interaction-actions">
                         <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                       </div>
@@ -1691,17 +1644,11 @@
                 @if (prompt.kind === 'build_spec' && prompt.buildSpecMarkdown) {
                   <markdown class="md chat-md agent-interaction-spec" mermaid [data]="planMarkdown(prompt.buildSpecMarkdown)"></markdown>
                 } @else if (prompt.questions.length > 0) {
-                  <ol class="grilling-questions">
-                    @for (q of prompt.questions; track q.id) {
-                      <li class="grilling-question">
-                        <p class="grilling-question-title">{{ q.title }}</p>
-                        <markdown class="md chat-md" [data]="planMarkdown(q.body)"></markdown>
-                        @if (q.recommendedAnswer) {
-                          <p class="grilling-recommended"><span>Recommended:</span> {{ q.recommendedAnswer }}</p>
-                        }
-                      </li>
-                    }
-                  </ol>
+                  <app-grilling-questions
+                    [questions]="prompt.questions"
+                    [ledgerByQuestionId]="grillingLedgerByQuestionId()"
+                    (askFullDetails)="requestGrillingFullDetails($event)"
+                  />
                   <div class="agent-interaction-actions">
                     <button type="button" class="primary" [disabled]="chatSendDisabled()" (click)="acceptGrillingRecommendations()">Use recommended answers</button>
                   </div>
@@ -2165,7 +2112,7 @@
 </div>
 
 @if (unsavedPromptOpen()) {
-  <div class="modal-backdrop" role="presentation">
+  <div class="modal-backdrop" role="presentation" data-testid="unsaved-changes-modal">
     <section class="modal" role="dialog" aria-labelledby="unsaved-title" aria-describedby="unsaved-desc">
       <header class="panel-head">
         <h2 id="unsaved-title">Unsaved changes!</h2>
@@ -2450,8 +2397,11 @@
           Critique return-path (cycle) edges do not block the first run.
         </p>
       </header>
-      @if (store.orchestrationDispatchBlockers().length === 0) {
-        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on an in-flight agent or paused tasks.</p>
+      @if (store.orchestrationParallelWaiting(); as parallelWait) {
+        <p class="orchestration-blockers-empty" role="status">{{ parallelWait }}</p>
+      }
+      @if (store.orchestrationDispatchBlockers().length === 0 && !store.orchestrationParallelWaiting()) {
+        <p class="orchestration-blockers-empty">No blockers in scope — orchestration may be waiting on paused tasks or agent capacity.</p>
       } @else {
         <ul class="orchestration-blockers-list">
           @for (row of store.orchestrationDispatchBlockers(); track row.task_id) {
@@ -2489,32 +2439,6 @@
       <div class="modal-actions">
         <span class="grow"></span>
         <button type="button" class="ghost" (click)="closeGraphOrchestrationBlockersModal()">Close</button>
-      </div>
-    </section>
-  </div>
-}
-
-@if (orchestrationStructuralModalOpen()) {
-  <div class="modal-backdrop" role="presentation" (click)="closeOrchestrationStructuralModal()">
-    <section
-      class="modal orchestration-blockers-modal"
-      role="dialog"
-      aria-labelledby="orchestration-structural-title"
-      (click)="$event.stopPropagation()"
-    >
-      <h2 id="orchestration-structural-title">Orchestration graph changes — approval required</h2>
-      @if (store.orchestrationPendingStructural(); as pending) {
-        <p class="eyebrow">{{ pending.proposal.ops.length }} proposed op(s) from gap audit {{ pending.audit_id }}</p>
-        <ul class="orchestration-structural-op-list">
-          @for (op of pending.proposal.ops; track $index) {
-            <li><code>{{ op.op }}</code> @if (op.op === 'add_edge') { {{ op.from }} → {{ op.to }} } @else if (op.op === 'patch_node') { {{ op.task_id }} }</li>
-          }
-        </ul>
-      }
-      <div class="modal-actions">
-        <span class="grow"></span>
-        <button type="button" class="ghost" [disabled]="store.busy()" (click)="rejectOrchestrationStructural()">Reject all</button>
-        <button type="button" class="primary" [disabled]="store.busy()" (click)="approveOrchestrationStructural()">Approve selected</button>
       </div>
     </section>
   </div>

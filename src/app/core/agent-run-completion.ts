@@ -13,10 +13,10 @@ export function normalizeAgentRunStatus(status?: string): string {
 /**
  * Whether this agent turn is complete enough to leave DOING (advance workflow).
  *
- * Policy (recommended permanent approach):
- * 1. **FINISHED run** from the agent backend + substantive transcript/result → complete (no length heuristics).
- * 2. **Other terminal run** (ERROR, etc.) + substantive content → complete (user can recover in REVIEW).
- * 3. **Non-terminal run** → fall back to transcript heuristics (ignore short in-flight acks).
+ * Authoritative policy (Chris 3:17 PM ET):
+ * - **FINISHED** run + substantive terminal reply only.
+ * - **Non-terminal** runs never complete from transcript heuristics (avoids premature DOING→REVIEW).
+ * - Other terminal statuses use substantive content (error path).
  */
 export function agentTurnMayCompleteWorkflow(
   content: string,
@@ -31,7 +31,7 @@ export function agentTurnMayCompleteWorkflow(
   if (isTerminalAgentRunStatus(status)) {
     return isSubstantiveAgentResponse(content, normalizedRun);
   }
-  return isWorkflowTerminalAgentReply(content, normalizedRun);
+  return false;
 }
 
 export function taskTurnAwaitingCompletion(

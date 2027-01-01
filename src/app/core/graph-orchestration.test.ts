@@ -84,12 +84,12 @@ describe('graph-orchestration', () => {
     expect(isOrchestrationDispatchCandidate(a, [a], [], run)).toBe(true);
   });
 
-  it('dispatches at most one ready task per advance (serial Cursor interaction)', () => {
+  it('dispatches multiple independent tasks up to the parallel limit', () => {
     const a = task({ task_id: 'a', title: 'A', initial_prompt: 'go', order: 1 });
     const b = task({ task_id: 'b', title: 'B', initial_prompt: 'go', order: 2 });
     const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
-    const batch = orchestrationDispatchBatch([a, b], [], run);
-    expect(batch.map((item) => item.task_id)).toEqual(['a']);
+    const batch = orchestrationDispatchBatch([a, b], [], run, { maxParallelTasks: 5 });
+    expect(batch.map((item) => item.task_id)).toEqual(['a', 'b']);
   });
 
   it('dispatches ready parallel tasks respecting pause list', () => {
@@ -102,18 +102,18 @@ describe('graph-orchestration', () => {
     expect(batch.map((item) => item.task_id)).toEqual(['a']);
   });
 
-  it('does not dispatch while a scoped task is in flight with the agent', () => {
+  it('still dispatches other ready tasks while one is in flight when under the parallel limit', () => {
     const doing = task({ task_id: 'a', title: 'A', status: 'DOING', cursor_agent_id: 'agent-1' });
-    const ready = task({ task_id: 'b', title: 'B', initial_prompt: 'go' });
+    const ready = task({ task_id: 'b', title: 'B', initial_prompt: 'go', order: 2 });
     const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
-    expect(orchestrationDispatchBatch([doing, ready], [], run)).toEqual([]);
+    expect(orchestrationDispatchBatch([doing, ready], [], run, { maxParallelTasks: 5 }).map((t) => t.task_id)).toEqual(['b']);
   });
 
   it('chooses the next task by order then title among executable tasks', () => {
     const first = task({ task_id: 'first', title: 'Zebra', initial_prompt: 'go', order: 1 });
     const second = task({ task_id: 'second', title: 'Alpha', initial_prompt: 'go', order: 2 });
     const run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
-    const batch = orchestrationDispatchBatch([first, second], [], run);
+    const batch = orchestrationDispatchBatch([first, second], [], run, { maxParallelTasks: 1 });
     expect(batch.map((item) => item.task_id)).toEqual(['first']);
   });
 
@@ -179,7 +179,7 @@ describe('graph-orchestration', () => {
     expect(healOrchestrationRunForControl(run, [doing, done]).status).toBe('running');
   });
 
-  it('blocks dispatch while gap audit or structural approval is pending', () => {
+  it('does not globally block dispatch for gap audit in flight (per-task structural only)', () => {
     let run = newGraphOrchestrationRun(undefined, 'run-1', '2020-01-01T00:00:00.000Z');
     expect(orchestrationGapAuditBlocksDispatch(run)).toBe(false);
     run = {
@@ -194,7 +194,7 @@ describe('graph-orchestration', () => {
         },
       },
     };
-    expect(orchestrationGapAuditBlocksDispatch(run)).toBe(true);
+    expect(orchestrationGapAuditBlocksDispatch(run)).toBe(false);
   });
 
   it('reconciles active agent runs after reload', () => {
