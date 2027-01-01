@@ -84,11 +84,17 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       };
 
       await repo.saveProject(mutated);
-      await window.evaluate(async (doc) => {
+      const pendingOnDisk = await window.evaluate(async (doc) => {
         const bridge = (globalThis as { battleplan?: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }).battleplan;
         if (!bridge) throw new Error('battleplan bridge missing');
         await bridge.invoke('repo:saveProject', doc);
+        const project = await bridge.invoke<{ graph_orchestration?: { gap_audit?: { pending_structural?: { status?: string } } } }>(
+          'repo:getProject',
+          doc.project_id,
+        );
+        return project?.graph_orchestration?.gap_audit?.pending_structural?.status ?? 'missing';
       }, mutated);
+      expect(pendingOnDisk).toBe('pending');
 
       const badge = window.getByTestId('needs-attention-badge');
       await expect(badge).toHaveClass(/has-items/, { timeout: 30_000 });
