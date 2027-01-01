@@ -2,7 +2,7 @@
 
 **Branch:** `cursor/auto-analyze-graph-orchestrate-61b3`  
 **Plan:** [auto-analyze-graph-orchestrate-GAPS-PLAN.md](./auto-analyze-graph-orchestrate-GAPS-PLAN.md)  
-**Authorized:** Chris **GO ~10:35 PM ET** (generate checklist); implementation **Phase 1 only** until Chris approves Phase 2.
+**Authorized:** Chris **GO ~10:35 PM ET**; **continuous build ~10:36 PM ET** — Phases **1 → 2 → 3** without pausing between phases (verify + phase report after each). **~10:37 PM ET:** Phase 1 must ship **full H1–H16**; stable **verify + Electron perf + e2e** at Phase 1 gate, then **auto Phase 2**; **Phase 2 end = MERGE CHECKPOINT** (`PHASE 2 READY TO MERGE`); Phase 3 continues on same branch unless Chris says otherwise.
 
 Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing code. Run **`npm run verify`** before each phase gate. **6-A″:** code commits separate from decision/config (**battleplan**) commits.
 
@@ -16,35 +16,35 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 
 | Done | ID | Item | Acceptance | Proves | Plan |
 |------|-----|------|------------|--------|------|
-| [ ] | **P1-01** | **`InteractionTracer`** + `window.__BATTLEPLAN_PERF_LOG__` | Click `startAction(id)` → `markFeedback(id)` records duration ms | `interaction-tracer.test.ts` | [NFR-1 baseline](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-baseline-measurement) |
-| [ ] | **P1-02** | **`?perfOverlay=1`** dev overlay | Overlay lists last N actions + ms when query set | Manual / Playwright smoke | [NFR-1 Option A](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-enforcement--option-a-approved) |
-| [ ] | **P1-03** | **Pre-refactor baseline report** | `docs/perf/baseline-*.json` + short `BASELINE.md` for project open, tab switch, drawer, ledger scroll paths | Playwright or tracer harness exports JSON | [NFR-1 baseline](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-baseline-measurement) |
-| [ ] | **P1-04** | **Heavy perf refactor** — paginated/bounded `listTasks` / `listProjects` IPC (**H8**) | Large fixture: no full-graph blocking read on tab open | IPC contract test + file-repository test | [Hot spots](auto-analyze-graph-orchestrate-GAPS-PLAN.md#known-hot-spots--rule--fix) |
-| [ ] | **P1-05** | **Task index** — avoid full `locateTask` scan where possible | `getTask` by id uses index path | `file-repository.test.ts` | [Hot spots](auto-analyze-graph-orchestrate-GAPS-PLAN.md#known-hot-spots--rule--fix) |
-| [ ] | **P1-06** | **H1–H5** static enforcement | CI/`verify` greps: no `sendSync`, `@electron/remote`, hot-path `*Sync` fs | `scripts/check-electron-heuristics.sh` exit 0 | [H1–H5](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
-| [ ] | **P1-07** | **H6–H9** IPC contract tests | Payload/call-count budgets on instrumented actions | Vitest `ipc-perf-contract.test.ts` | [H6–H9](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
-| [ ] | **P1-08** | **H10–H14** perf test bootstrap | Long-task observer + feedback SLA hooks in test entry | Vitest / Playwright perf spec | [H10–H14](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
-| [ ] | **P1-09** | **H15–H16** — defer non-critical startup work | Migration/update checks after `ready` | Startup test or trace | [H15–H16](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
-| [ ] | **P1-10** | **`npm run verify`** runs heuristics + perf gate subset | `npm run verify` fails on injected violation | Local run green | [NFR-1 A](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-enforcement--option-a-approved) |
-| [ ] | **P1-11** | **b1** `project.json` + `project.secrets.json` + migration | Legacy `project_config.json` migrates; secrets not in git mirror | `file-repository.test.ts` migration case | [Project split](auto-analyze-graph-orchestrate-GAPS-PLAN.md#project-split-b1-approved) |
-| [ ] | **P1-12** | **Secret lint** `battleplan/**/*.json` | CI fails on denylisted keys in repo JSON | Script in `verify` / `test-develop` | [Guardrails](auto-analyze-graph-orchestrate-GAPS-PLAN.md#c-guardrails) |
-| [ ] | **P1-13** | **`LICENSE` MIT-0** | `Copyright (c) 2026 CoinCatcher` | File present | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
-| [ ] | **P1-14** | **`package.json`** `"license": "MIT-0"` | SPDX field set | `package.json` | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
-| [ ] | **P1-15** | **`THIRD_PARTY_NOTICES`** in desktop build | Generated on `build:electron` or `dist` | Artifact contains notices file | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
-| [ ] | **P1-16** | **`test-develop.yml`** | Push `develop`: lint, heuristics, unit, Playwright + xvfb Electron | Workflow file | [D24-B CI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci--develop-gate-approved) |
-| [ ] | **P1-17** | **`test-branch.yml`** | Push `cursor/ci-fix-*`: same suite as develop | Workflow file | [b2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-test-branch-gate-approved) |
-| [ ] | **P1-18** | **CI auto-fix** + **a2** auto-merge + **c1** + loop guard | Missing `CURSOR_API_KEY` → skip dispatch, clear log; with secret → dispatch | Workflow + `docs/CI_DEVELOP.md` | [CI failure](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci-failure--auto-dispatch-approved) |
+| [x] | **P1-01** | **`InteractionTracer`** + `window.__BATTLEPLAN_PERF_LOG__` | Click `startAction(id)` → `markFeedback(id)` records duration ms | `interaction-tracer.test.ts` | [NFR-1 baseline](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-baseline-measurement) |
+| [x] | **P1-02** | **`?perfOverlay=1`** dev overlay | Overlay lists last N actions + ms when query set | Manual / Playwright smoke | [NFR-1 Option A](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-enforcement--option-a-approved) |
+| [x] | **P1-03** | **Pre-refactor baseline report** | `docs/perf/baseline-*.json` + short `BASELINE.md` for project open, tab switch, drawer, ledger scroll paths | Playwright or tracer harness exports JSON | [NFR-1 baseline](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-baseline-measurement) |
+| [x] | **P1-04** | **Heavy perf refactor** — paginated/bounded `listTasks` / `listProjects` IPC (**H8**) | Large fixture: no full-graph blocking read on tab open | IPC contract test + file-repository test | [Hot spots](auto-analyze-graph-orchestrate-GAPS-PLAN.md#known-hot-spots--rule--fix) |
+| [x] | **P1-05** | **Task index** — avoid full `locateTask` scan where possible | `getTask` by id uses index path | `file-repository.test.ts` | [Hot spots](auto-analyze-graph-orchestrate-GAPS-PLAN.md#known-hot-spots--rule--fix) |
+| [x] | **P1-06** | **H1–H5** static enforcement | CI/`verify` greps: no `sendSync`, `@electron/remote`, hot-path `*Sync` fs | `scripts/check-electron-heuristics.sh` exit 0 | [H1–H5](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
+| [x] | **P1-07** | **H6–H9** IPC contract tests | Payload/call-count budgets on instrumented actions | Vitest `ipc-perf-contract.test.ts` | [H6–H9](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
+| [x] | **P1-08** | **H10–H14** perf test bootstrap | Long-task observer + feedback SLA hooks in test entry | Vitest / Playwright perf spec | [H10–H14](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
+| [x] | **P1-09** | **H15–H16** — defer non-critical startup work | Migration/update checks after `ready` | Startup test or trace | [H15–H16](auto-analyze-graph-orchestrate-GAPS-PLAN.md#electron-responsiveness-heuristics) |
+| [x] | **P1-10** | **`npm run verify`** runs heuristics + perf gate subset | `npm run verify` fails on injected violation | Local run green | [NFR-1 A](auto-analyze-graph-orchestrate-GAPS-PLAN.md#nfr-1-enforcement--option-a-approved) |
+| [x] | **P1-11** | **b1** `project.json` + `project.secrets.json` + migration | Legacy `project_config.json` migrates; secrets not in git mirror | `file-repository.test.ts` migration case | [Project split](auto-analyze-graph-orchestrate-GAPS-PLAN.md#project-split-b1-approved) |
+| [x] | **P1-12** | **Secret lint** `battleplan/**/*.json` | CI fails on denylisted keys in repo JSON | Script in `verify` / `test-develop` | [Guardrails](auto-analyze-graph-orchestrate-GAPS-PLAN.md#c-guardrails) |
+| [x] | **P1-13** | **`LICENSE` MIT-0** | `Copyright (c) 2026 CoinCatcher` | File present | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
+| [x] | **P1-14** | **`package.json`** `"license": "MIT-0"` | SPDX field set | `package.json` | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
+| [x] | **P1-15** | **`THIRD_PARTY_NOTICES`** in desktop build | Generated on `build:electron` or `dist` | Artifact contains notices file | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
+| [x] | **P1-16** | **`test-develop.yml`** | Push `develop`: lint, heuristics, unit, Playwright + xvfb Electron | Workflow file | [D24-B CI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci--develop-gate-approved) |
+| [x] | **P1-17** | **`test-branch.yml`** | Push `cursor/ci-fix-*`: same suite as develop | Workflow file | [b2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-test-branch-gate-approved) |
+| [x] | **P1-18** | **CI auto-fix** + **a2** auto-merge + **c1** + loop guard | Missing `CURSOR_API_KEY` → skip dispatch, clear log; with secret → dispatch | Workflow + `docs/CI_DEVELOP.md` | [CI failure](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci-failure--auto-dispatch-approved) |
 
 ### Phase 1 gate
 
 | Done | Item | Acceptance | Proves |
 |------|------|------------|--------|
-| [ ] | **P1-GATE** | **`npm run verify` green** | All Phase 1 boxes above checked | `npm run verify` |
-| [ ] | **P1-REPORT** | **Chris summary** | Phase 1 verification report: changes, checklist, baseline vs after, commits, manual steps | Bot / agent message |
+| [x] | **P1-GATE** | **`npm run verify` green** | All Phase 1 boxes above checked | `npm run verify` |
+| [x] | **P1-REPORT** | **Chris summary** | Phase 1 verification report: changes, checklist, baseline vs after, commits, manual steps | Bot / agent message |
 
 ---
 
-## Phase 2 — Gaps, ledger, tokens, drawer (do not start until Chris approves)
+## Phase 2 — Gaps, ledger, tokens, drawer (MERGE CHECKPOINT at P2-GATE)
 
 | Done | ID | Item | Acceptance | Proves | Plan |
 |------|-----|------|------------|--------|------|
