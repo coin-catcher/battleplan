@@ -8,8 +8,10 @@ export default defineConfig({
   workers: 1,
   timeout: 180_000,
   reporter: [['list']],
+  // Do not run `npm run build` here: production `ng build` overwrites `dist/frontend/browser`
+  // and resets `<base href="/">`, which breaks Electron `loadFile` (CI Playwright electron specs).
   webServer: {
-    command: 'npm run build && npx ng serve --host 127.0.0.1 --port 4200',
+    command: 'npx ng serve --host 127.0.0.1 --port 4200 --configuration development',
     url: 'http://127.0.0.1:4200',
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 
@@ -11,10 +11,7 @@ const DONE_FILL = 'rgb(47, 143, 91)';
 
 async function launchMindmap(userData: string) {
   const mainPath = path.join(process.cwd(), 'dist-electron/electron/main.js');
-  const app = await electron.launch({
-    args: [mainPath, `--user-data-dir=${userData}`],
-    env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-  });
+  const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
   const window = await app.firstWindow();
   await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
   await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
@@ -73,7 +70,7 @@ test.describe('ANALYZE task status (Electron)', () => {
       await expect(window.getByTestId('graph-recovery-banner')).toHaveCount(0);
       const node = await focusTaskNode(window, 'code-a');
       await expectTaskNodeVisual(node, { status: 'ANALYZE', backgroundColor: ANALYZE_FILL, borderStyle: 'solid' });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-task-analyze-red.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-red.png', fullPage: true });
     } finally {
       await app.close();
     }
@@ -97,7 +94,7 @@ test.describe('ANALYZE task status (Electron)', () => {
     try {
       const node = await focusTaskNode(window, 'code-a');
       await expectTaskNodeVisual(node, { status: 'DONE', backgroundColor: DONE_FILL, borderStyle: 'solid' });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-task-analyze-done.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-done.png', fullPage: true });
     } finally {
       await app.close();
     }

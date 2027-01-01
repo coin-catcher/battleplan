@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
@@ -60,10 +60,7 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
       },
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -73,20 +70,20 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
       await clickMindmapNode(window, 'project');
       await window.getByRole('tab', { name: 'Decisions' }).click();
       await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-decisions-tab.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-decisions-tab.png', fullPage: true });
 
       await window.locator('button.needs-attention-badge').click();
       const drawer = window.getByTestId('needs-attention-drawer');
       await expect(drawer).toBeVisible();
       await window.getByTestId('needs-attention-tab-conflicts').click();
       await expect(window.getByTestId('conflict-row')).toBeVisible();
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-drawer-conflicts.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-drawer-conflicts.png', fullPage: true });
       await window.getByTestId('needs-attention-tab-pending').click();
       await expect(window.getByTestId('pending-confirm-cf1')).toBeVisible();
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-drawer-pending.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-drawer-pending.png', fullPage: true });
       await window.getByTestId('needs-attention-tab-approvals').click();
       await expect(window.getByTestId('develop-ci-red-row')).toBeVisible();
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-drawer-develop-red.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-drawer-develop-red.png', fullPage: true });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
@@ -30,10 +30,7 @@ test.describe('Project Analysis tab scroll (Electron)', () => {
       }],
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -54,7 +51,7 @@ test.describe('Project Analysis tab scroll (Electron)', () => {
       await expect(window.getByTestId('ledger-row-G-e2e-scroll')).toBeVisible({ timeout: 10_000 });
 
       await window.screenshot({
-        path: '/opt/cursor/artifacts/electron-analyze-panel-720px.png',
+        path: 'docs/reports/screenshots/electron-analyze-panel-720px.png',
         fullPage: true,
       });
     } finally {

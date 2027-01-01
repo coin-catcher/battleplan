@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 
 test.describe('Parallel orchestration (Electron)', () => {
@@ -24,10 +24,7 @@ test.describe('Parallel orchestration (Electron)', () => {
     }
     // Leave orchestration off so startup recover/advance does not resync task rows before the UI paints.
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -36,7 +33,7 @@ test.describe('Parallel orchestration (Electron)', () => {
       const doingNodes = window.locator('.map-node[data-status="DOING"]');
       await expect(doingNodes).toHaveCount(parallelIds.length, { timeout: 15_000 });
       await window.screenshot({
-        path: '/opt/cursor/artifacts/electron-orchestration-parallel-doing.png',
+        path: 'docs/reports/screenshots/electron-orchestration-parallel-doing.png',
         fullPage: true,
       });
     } finally {

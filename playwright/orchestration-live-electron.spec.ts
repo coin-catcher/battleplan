@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import {
   electronUserDataDir,
   seedElectronUserDataProjects,
@@ -75,10 +75,7 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
 
     await repo.saveProject(mutated);
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -101,11 +98,11 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       await expect(badge).toHaveClass(/has-items/, { timeout: 30_000 });
       await badge.click();
       await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 30_000 });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-needs-attention-structural.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-needs-attention-structural.png', fullPage: true });
 
       await window.getByTestId('approval-approve').click();
       await expect(window.locator('.map-node').filter({ hasText: 'Live orchestration task' })).toBeVisible({ timeout: 20_000 });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-mindmap-new-node.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-mindmap-new-node.png', fullPage: true });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 import type { GraphOrchestrationRunState } from '../src/app/core/graph-orchestration';
@@ -77,10 +77,7 @@ test.describe('Project Analysis tab (Electron)', () => {
     const roundTrip = await repo.getProject(project.project_id);
     expect(roundTrip?.graph_orchestration?.gap_audit?.amendment_log?.length).toBe(1);
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -101,12 +98,13 @@ test.describe('Project Analysis tab (Electron)', () => {
       await expect(window.getByTestId('revert-gap-audit-amendment')).toBeVisible();
 
       await window.screenshot({
-        path: '/opt/cursor/artifacts/electron-project-analysis-tab.png',
+        path: 'docs/reports/screenshots/electron-project-analysis-tab.png',
         fullPage: true,
       });
 
       await window.getByTestId('revert-gap-audit-amendment').click();
-      await expect(window.locator('.banner.notice')).toContainText(/reverted/i, { timeout: 30_000 });
+      // Amendment row shows reverted state (global notice can race with urgent workspace ingest).
+      await expect(window.getByTestId('analysis-amendments')).toContainText(/reverted/i, { timeout: 30_000 });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

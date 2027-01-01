@@ -3748,11 +3748,26 @@ export class LocalEngine {
     return { task: await this.requireTaskById(taskId), message };
   }
 
-  async executeApproveMerge(taskId: string): Promise<ProjectTask> {
+  private mergeSourceBranchKey(projectId: string, project: Project): string {
+    return `${projectId}:${sourceBranch(project)}`;
+  }
+
+  private async withMergeBySourceBranchLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+    const project = await this.requireProject(projectId);
+    const branchKey = this.mergeSourceBranchKey(projectId, project);
+    return this.mergeBySourceBranchMutex.run(branchKey, fn);
+  }
+
+  private async withTaskMergeBySourceBranchLock<T>(
+    taskId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
     const task = await this.requireTaskById(taskId);
-    const project = await this.requireProject(task.project_id);
-    const branchKey = `${task.project_id}:${sourceBranch(project)}`;
-    return this.mergeBySourceBranchMutex.run(branchKey, () => this.executeApproveMergeSerial(taskId));
+    return this.withMergeBySourceBranchLock(task.project_id, fn);
+  }
+
+  async executeApproveMerge(taskId: string): Promise<ProjectTask> {
+    return this.withTaskMergeBySourceBranchLock(taskId, () => this.executeApproveMergeSerial(taskId));
   }
 
   private async executeApproveMergeSerial(taskId: string): Promise<ProjectTask> {
@@ -4002,7 +4017,10 @@ export class LocalEngine {
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 
     try {
-      const merged = await this.executeApproveMergeWhilePending(taskId);
+      const merged = await this.withTaskMergeBySourceBranchLock(
+        taskId,
+        () => this.executeApproveMergeWhilePending(taskId),
+      );
       const done = await this.repo.getTask(merged.task_id);
       if (done) {
         done.merge_recovery = undefined;
