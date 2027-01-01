@@ -34,8 +34,9 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
 | **22** | **A** — tiered **decision blast-radius** signal table + **`decision-confirm-request`** fence | **Dec 31, 2026, ~4:49 PM ET** (Chris) | **22-D** shadow judge **optional**, default **off**. Echoes **`rule_type` + scope** per **9 F′**. |
+| **24** | **B + develop CI cadence (APPROVED)** — **24-B** Playwright; **`test-develop.yml`** on **`push` → `develop` only** (post-merge; **no** PR trigger) | **~10:00–10:02 PM ET** (Chris) | [D24-B CI gate](#d24-b-ci--develop-gate-approved). Supersedes **24-P-B** optional-Electron-as-PR-gate wording for **`develop`**. |
 
-*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **Local scope A**, and **Build** (3 phases). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
+*Gap-closure PR binding:* decisions **1**, **2**, **3**, **4**, **5**, **6**, **6-T**, **7**, **8**, **9**, **9-RC**, **10**, **11**, **12**, **13**, **22**, **23**, **24** (**B** + CI cadence), **Local scope A**, and **Build** (3 phases). **20** / **13L** / **D14–D21** / judge telemetry → [deferred local agents](#deferred--follow-up-pr-local-agents). All other numbered decisions: **not approved** for this PR unless listed in [still open](#gap-closure-pr--decisions-and-sub-details-still-open).*
 
 ### Approved requirement — judge call telemetry (calibration v1)
 
@@ -105,7 +106,7 @@ Store on **`agent_invalidation_audit[]`** (copy **`raw_p_yes`** into **`invalida
 
 ### Electron responsiveness heuristics
 
-Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **Status:** specification — **unapproved** until **D24** / perf job approved.
+Each rule maps to automated enforcement in Phase 3 / **`develop` CI** (**D24** approved ~10:00 PM ET). **Status:** **approved** for lint/grep + Vitest contract + Playwright paths in [CI gate](#d24-b-ci--develop-gate-approved).
 
 #### Static analysis / CI grep
 
@@ -175,7 +176,7 @@ Each rule maps to automated enforcement (gap-closure or **D24** follow-up). **St
 | **13** | **APPROVED** — **folded into 9-RC** (~6:19 PM ET); clashes only in this PR |
 | **Local scope** | **APPROVED Option A** (~6:25 PM ET) — **no** local model in gap-closure PR |
 | **20**, **13L**, **13G**, **13R**, **14–19**, **21**, judge telemetry, **ORI-1** | **Deferred** — [follow-up PR: local agents](#deferred--follow-up-pr-local-agents); prior approved/pending preserved there |
-| **24** | **Not approved** (**leans B** / **24-P-B**); **Phase 3** when approved |
+| **24** | **APPROVED** — **24-B** + **`develop` CI cadence** (~10:00–10:02 PM ET Chris) |
 | **8** | **APPROVED** (Option **A′′′**, Chris **Dec 31, 2026 ~5:53 PM ET**) — git `scoring_config.json` on **source branch**; Orchestration tab; scorer CLI + drift policy below |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
 | **6** | **APPROVED** (Option **A′′**, Chris **Dec 31, 2026 ~5:16 PM ET**) — commit **taxonomy**; git mechanics (**B3**, **R1**, **P1**, push API) **recommended**, not Chris-approved |
@@ -1752,12 +1753,12 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 ### Decision 24 — Deterministic UI-level automated test harness?
 
-**Status: Not approved** — Chris **leans Option B** (**Dec 31, 2026, ~5:02 PM ET**); **[Decision 5-A](#decision-5--e2e-test-seam-on-localengine)** **approved** for in-memory engine tests only. **Footnote:** **[NFR-1](#nfr-1--ui-responsiveness-1s)** + **[Electron responsiveness heuristics](#electron-responsiveness-heuristics)** — enforce responsiveness via lint/contract/browser perf (**24-P-B**), not primarily real-Electron CI. **Recommendation:** **24-B** functional harness when approved; perf posture **24-P-B**.
+**Status: APPROVED** — Chris **Option B** (**24-B**), **Dec 31, 2026, ~5:02 PM ET** (lean); **CI cadence on `develop`**, **~10:00–10:02 PM ET** (**supersedes** open “when approved” / **24-P-B** as the **`develop`** merge gate — see [CI section](#d24-b-ci--develop-gate-approved)). **[Decision 5-A](#decision-5--e2e-test-seam-on-localengine)** remains in-memory engine proof. **Reject 24-C** (WDIO).
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
-| **24-A** | **Playwright `_electron.launch`** — drive packaged/dev **Electron** (real preload + main process) | Exercises true `IpcRepository` + on-disk `FileRepository`; closest to desktop | Playwright **Electron support is limited / often labeled experimental** — verify current `@playwright/test` docs at implementation; heavier CI; flaky on headless Linux without extra deps |
-| **24-B (Chris lean)** | **Playwright against Angular in Chromium** (`ng serve` or static `dist/` bundle) — **mock** everything that leaves the renderer’s trust boundary | Fast, deterministic, reuses existing `playwright/` + IndexedDB seed pattern (`playwright.config.ts`, `playwright/helpers/seed-mindmap.ts`); CI-friendly Docker image | **Does not** cover real Electron file I/O, native dialogs, or `electron/main.ts` handlers |
+| **24-A** | **Playwright `_electron.launch`** or **xvfb** Electron in CI container | Exercises true `IpcRepository` + on-disk `FileRepository`; closest to desktop | Heavier; **not** required on every **`develop`** push — **sub-option:** same Playwright container + **xvfb**, same job or separate **nightly** workflow ([CI gate](#d24-b-ci--develop-gate-approved)) |
+| **24-B (APPROVED)** | **Playwright against Angular in Chromium** (**browser test mode**, `?battleplanTest=1`) — **mock** all externals; **fail on `pageerror` / console `error`** | Fast, deterministic, reuses `playwright/` + IndexedDB seed; official Playwright container | **Does not** cover real Electron file I/O, native dialogs, or `electron/main.ts` handlers |
 | **24-C** | **WebdriverIO + `wdio-electron-service`** | Theoretical first-class Electron hooks | Ecosystem smaller than Playwright here; service maturity / API-mock story **weaker** than rolling 24-B; new stack beside existing `@playwright/test` **1.65** |
 
 **Scenarios (per option):**
@@ -1832,12 +1833,6 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 - Optional **`window.__BATTLEPLAN_TEST_EVENTS__`** queue fed by engine/trace (`graphOrchestrationTraceLog` or thin test hook) for “B dispatched with decision id X” without scraping Cursor mocks.
 - **Artifacts:** `trace: 'on-first-retry'`, screenshot on failure (existing Playwright config pattern).
 
-**Runtime / CI:**
-
-- Docker: **`mcr.microsoft.com/playwright:v1.65.x-jammy`** (pin to lockfile `@playwright/test` version).
-- New workflow e.g. `.github/workflows/ui-e2e.yml`: `npm ci` → `npx playwright install --with-deps chromium` → `npm run test:playwright` (extend config with `playwright/gap-audit-orchestration.spec.ts`).
-- Keep **`npm run verify`** unchanged for gap-closure PR until Chris approves **D24** and wires job (doc-only now).
-
 **First UI test scenario (target spec):**
 
 1. Seed fixture: orchestration scope tasks **A** (DONE) → **B**; ledger contains binding decision on **A**; `startGraphOrchestration` state `gap_audit.in_flight`.
@@ -1845,25 +1840,39 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 3. UI: **Needs attention** badge **1** → drawer **Approvals** → collapsed row summary → **Approve**.
 4. Assert: **B** receives dispatch (`ScriptedCursorClient` last `createAgent` / `createRun` prompt contains decision id); no console errors.
 
+#### D24-B CI — `develop` gate (APPROVED) {#d24-b-ci--develop-gate-approved}
+
+Chris **Dec 31, 2026, ~10:00–10:02 PM ET**. Runs on **every** update to **`develop`** (**push** to `develop`, including direct commits and **merged PRs**). **Supersedes** earlier doc that kept **`npm run verify`** as the only gate and treated **24-P-B** / **24-A** Electron as undecided PR cadence — for **`develop`**, this workflow **is** the approved merge gate (lint + heuristics + unit + **24-B** Playwright).
+
+| Piece | Rule |
+|-------|------|
+| **Workflow file** | **New** `.github/workflows/test-develop.yml` (repo today: `release-desktop.yml`, `release-desktop-reusable.yml`, `tag-desktop-release.yml` only) |
+| **Trigger** | **`push` to branch `develop` only** — **after merge** (direct commits + merged PRs). **No** `pull_request` workflow (Chris **~10:02 PM ET**) |
+| **Runner** | `ubuntu-latest` |
+| **Container** | **`mcr.microsoft.com/playwright:v1.65.1-noble`** (pin **with** `@playwright/test` **1.65.x** in `package.json` — bump image tag and devDependency together) |
+| **Steps** | `actions/checkout` → `setup-node` → **`npm ci`** → **lint** + **[Electron heuristics](#electron-responsiveness-heuristics)** (grep/ESLint per Phase 3 scripts) + **unit** (Vitest / `test:local` subset as implemented) → **`npx playwright test`** headless → upload Playwright **HTML report** + **traces** as workflow artifacts |
+| **Secrets / network** | **None** required — all inputs mocked in **24-B**; no live Cursor/GitHub in CI |
+| **Electron perf** | **Sub-option (recommend):** optional **24-A**-style Electron checks in the **same** Playwright image under **`xvfb`** — either appended to this job or a **nightly** workflow — **not** blocking **`develop`** unless Chris later arms it |
+
+**Local / agent:** **`npm run verify`** (build + `test:local` + coverage) remains the Battleplan agent commit gate per **`AGENTS.md`**; **`develop`** additionally requires the GitHub workflow green after merge.
+
 #### Relationship to Decision 5
 
 | Track | Scope | Role |
 |-------|--------|------|
 | **D5-A (APPROVED)** | **Gap-closure PR** — Vitest `local-engine.orchestration-gap-audit.test.ts` with **`MemoryRepository`** + `completeOrchestrationGapAuditReply` | Proves engine/orchestration logic without browser |
-| **D24-B (pending)** | **Build Phase 3** when approved — Playwright + **24-P-B** heuristics | Proves **4-A′** / **23-B** UI; IPC contract tests share fixtures |
+| **D24-B (APPROVED)** | **Build Phase 3** — Playwright + heuristics; **`test-develop.yml`** on **`develop`** | Proves **4-A′** / **23-B** UI; IPC contract tests share fixtures |
 
 **Shared fixtures (gap-closure / Phase 3):** `gap-audit-ab-orchestration.json`; **`version_line.json`** + **`applicable-rules-*`** CLI goldens (**D11**, **9 F′**); **`rule-conflict-agent-reply.txt`** (**9-RC**); Playwright IndexedDB seed (orchestration **A→B**, ledger, **Needs attention** flows). **Not this PR:** **`monorepo-version-fixture/`** (factory) or invalidation judge evidence cards (**local agents**). Vitest **`MemoryRepository`** for Gap 4.
 
-**Recommendation:** **24-B** when Chris approves; **reject 24-C** (WDIO); perf **24-P-B** (**unapproved**).
-
 #### D24 — Performance testing (NFR-1)
 
-**Status: Not approved.** **Requirement:** When **D24** lands, perf covers **all instrumented interactions** (mindmap, tabs, drawer, ledger, orchestration) — not only gap-audit — using **[heuristics](#electron-responsiveness-heuristics)** enforceable in **browser CI**.
+**Status: APPROVED for `develop` gate** (~10:00 PM ET) — implemented as **lint + heuristics + unit + Playwright** in [**CI gate**](#d24-b-ci--develop-gate-approved)**.** **Supersedes** **24-P-B** as a separate “unapproved PR policy” — the **heuristics-first** bundle (**H1–H14** where scripted) runs in that workflow. **Requirement:** perf covers instrumented interactions (mindmap, tabs, drawer, ledger, orchestration), not only gap-audit.
 
 | Option | Description | Pros | Cons |
 |--------|-------------|------|------|
 | **24-P-A** | **Heuristics + browser checks + required Electron pass** — lint/contract/Playwright long-task + click budgets on **S/L** fixtures **and** mandatory **`_electron.launch`** IPC/lag job | Measures real fs latency | Heavy CI; Electron Playwright experimental; duplicates contract value |
-| **24-P-B (recommended, Chris ~5:06 PM ET)** | **Heuristics-first PR gate:** ESLint/grep (**H1–H5**), Vitest IPC contract (**H6–H9**), Playwright click/long-task/virtualization (**H10–H14**) on **24-B**; **real-Electron pass optional/nightly** | Rules carry to Electron without per-PR Electron; matches [official performance guidance](https://www.electronjs.org/docs/latest/tutorial/performance) | Cannot prove disk/OS contention |
+| **24-P-B (APPROVED as `develop` gate — ~10:00 PM ET)** | Same as prior recommendation — now **`test-develop.yml`** on **`develop`**; **supersedes** “optional/nightly only” as the **primary** cadence for merged code | Rules carry to Electron without mandatory Electron on every push | Cannot prove disk/OS contention |
 | **24-P-C** | **Electron pass only** for func + perf | Real main process | Slow/flaky; misses fast Angular signal |
 
 **Scenarios:**
@@ -1876,7 +1885,7 @@ Store breakdown on entry: `decision_blast_radius_score`, `decision_blast_radius_
 
 **Playwright (24-B):** `__BATTLEPLAN_PERF_LOG__`, long-task observer, `data-testid` feedback ≤ 1s; fixtures **S** + **L** (200+ tasks, large ledger); baseline regression ±25% with absolute 1s SLA.
 
-**Recommendation:** **24-P-B** unless profiling shows contract tests systematically miss stalls — then add **optional 24-P-A** Electron job on `main` only.
+**Effective policy:** **24-P-B** via **`develop` CI**. Optional **24-P-A** / **xvfb** Electron in same container — [CI sub-option](#d24-b-ci--develop-gate-approved).
 
 *Detailed hot-spot → rule mapping lives in [Known hot spots](#known-hot-spots--rule--fix).*
 
@@ -1935,7 +1944,7 @@ Battleplan will act as a **registry and runtime coordinator** for **specialized 
 
 **Recommendation:** **A** — implement in **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** for this PR. **C** deferred.
 
-**Relationship to [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness):** **D5-A** = in-memory engine proof (**approved**); **D24-B** UI harness **not approved**; shared fixtures.
+**Relationship to [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness):** **D5-A** = in-memory engine proof (**approved**); **D24-B** + **`develop` CI** (**approved** ~10:00 PM ET); shared fixtures.
 
 ---
 
@@ -2257,7 +2266,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 |-------|--------|----------------------|
 | **1** | **Gap closure + extractor** — Gaps **1–4**, **`rules`/`applicable`** (**9**, **10**, **12**), **`version_line.json`** (**D11 A′**), **9-RC** / **D13**, **23-B**; **`score`** stub | **1–5**, **9**–**13**, **22**, **23** |
 | **2** | **Scorer CLI + sub-branch flow** — **`score`**, **6-T Option E** (E-auto / E-review / E-human, review branches, tags); pin CLI for cloud agents | **6-A′′**, **6-T**, **8-A′′′** |
-| **3** | **Harness + perf** — **D24-B** Playwright UI harness + **NFR-1** / **24-P-B** heuristics when Chris approves | **24**, NFR-1 |
+| **3** | **Harness + CI** — **24-B** Playwright specs (browser test mode, mocks, console gate) + **NFR-1** heuristics; wire **`.github/workflows/test-develop.yml`** (Playwright **v1.65.1-noble** container, **`push` → `develop`**) | **24**, NFR-1 |
 
 **Agent execution rules:**
 
@@ -2290,7 +2299,7 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 | **11-T1–T3** | Per-task / graph **MAJOR.MINOR** override | **Dropped** — **FIX-FWD** (~6:15 PM ET) |
 | *(bucket)* | Scaffolding, project templates, factory harnesses | Not specified in this plan — future onboarding decision |
 
-**D24 / fixtures:** multi-language **`monorepo-version-fixture/`** for **`versions check`** stays **factory-deferred**. **Phase 3** (when **D24-B** approved) uses orchestration / ledger / **9-RC** fixtures per [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness) — not manifest-sync fixtures.
+**D24 / fixtures:** **`monorepo-version-fixture/`** (factory / **`versions check`**) stays deferred. **Phase 3** uses orchestration / ledger / **9-RC** Playwright + CLI goldens per [Decision 24](#decision-24--deterministic-ui-level-automated-test-harness) — **not** manifest-sync fixtures.
 
 **When revived:** separate decision + **`BUILD-CHECKLIST.md`** section; do not block extractor **`binding_major_minor`** work.
 
@@ -2331,8 +2340,8 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 | Area | What’s open |
 |------|-------------|
-| **D24** | Approve **24-B** UI harness; approve **24-P-B** (or **24-P-A** / nightly **24-A**) **test cadence** vs `npm run verify` / new CI workflow |
-| **NFR-1** | Which **H1–H16** heuristics ship in Phase 3 vs doc-only; **InteractionTracer** / `?perfOverlay=1` in scope? |
+| **D24** | **Open (only):** optional **xvfb** Electron perf in same Playwright job vs separate **nightly** — **`develop` = `push` only**, no PR runs (**~10:02 PM ET**) |
+| **NFR-1** | Which **H1–H16** ship in Phase 3 scripts vs doc-only; **`InteractionTracer`** / `?perfOverlay=1` in scope? |
 | **6-T Option E** | Sub-details **not binding:** review sub-branch naming, **`BATTLEPLAN_*` tag spellings**, merge vs cherry-pick on approve, metadata/trailers vs sidecar JSON, **M1** stale review / **U1** merge conflict / **A1** abandoned-branch TTL, max pending reviews per kind |
 | **6 git mechanics** | **B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`** — **recommended**, not Chris-approved |
 | **8-A′′′** | **Orchestration tab** UX for **`scoring_config.json`** edit + commit on **develop** (approved in principle; layout/validation open) |
@@ -2376,4 +2385,4 @@ Chris has **not** fully closed these for **this** PR (implement only what is **a
 
 **Local agents follow-up PR:** **13L**, **13-E** label, **D14–D19**, **ORI-1**, shadow promotion, **D21** Docker UX, TypeSafe Jev escalation, **20-E** commercial **3B** — tracked under [deferred local agents](#deferred--follow-up-pr-local-agents).
 
-*Plan author: implementation agent. **Gap-closure PR (binding):** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process** (Phases **1–3** only), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **Local scope A** (no local model, ~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after Chris closes [open rows](#gap-closure-pr--decisions-and-sub-details-still-open).*
+*Plan author: implementation agent. **Gap-closure PR (binding):** **1-A**, **7-A**, **8-A′′′**, **2-B**, **3-A**, **4-A′**, **5-A**, **6-A′′**, **6-T Option E**, **build process** (Phases **1–3**), **9-RC** + **D13**, **9 F′**–**D12**, **22-A**, **23-B**, **24-B** + **`develop` CI** (~10:00 PM ET), **Local scope A** (~6:25 PM ET). **Deferred:** **20-A′**, judge stack, **D21**. **`BUILD-CHECKLIST.md`** after [open rows](#gap-closure-pr--decisions-and-sub-details-still-open) Chris cares about.*
