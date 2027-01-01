@@ -69,6 +69,8 @@ Cursor run `status` values are normalized to uppercase (`cursor-browser.mapRun`,
 
 **Reconcile policy:** `planTaskWorkflowReconcile` in `agent-workflow-reconcile.ts` — used by `reconcileTaskStatusWithLatestAgentRun` on every `listTaskMessages` sync. It is **monotonic**: sync must not move **`REVIEW` → `DOING`** or **`DONE` → `DOING`**.
 
+**Authoritative agent completion (Chris 3:17 PM ET):** Non-terminal Cursor runs never complete the workflow from transcript heuristics. `DOING → REVIEW` requires `FINISHED` on `latest_run_id`, substantive `GET /runs/{id}` result, a **3s settle** window, and no newer non-terminal agent run. Electron main holds persistent `GET /v1/agents/{id}/stream` when configured (`docs/AGENT_STATUS_MONITOR.md`). Transient send/network errors do not move tasks to `REVIEW`.
+
 ## Layer responsibilities
 
 | Layer | Updates persisted status? | Notes |
