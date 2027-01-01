@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron';
-import { shell } from 'electron';
 import { isHttpOrHttpsUrl } from '../src/app/core/external-url';
+import { openExternalUrlIfAllowed } from './open-external-url';
 
 export function isSameAppNavigation(url: string, devServerUrl: string | undefined): boolean {
   try {
@@ -15,10 +15,13 @@ export function isSameAppNavigation(url: string, devServerUrl: string | undefine
 }
 
 export function shouldOpenInSystemBrowser(url: string, devServerUrl?: string): boolean {
+  if (url.trim().toLowerCase().startsWith('mailto:')) {
+    return true;
+  }
   return isHttpOrHttpsUrl(url) && !isSameAppNavigation(url, devServerUrl);
 }
 
-/** Route http(s) links to the OS default browser instead of a blank Electron window. */
+/** Electron security: deny in-renderer navigation/popups; route allowed URLs to the OS browser. */
 export function attachExternalLinkHandlers(
   webContents: WebContents,
   options: { devServerUrl?: string },
@@ -26,14 +29,14 @@ export function attachExternalLinkHandlers(
   const devServerUrl = options.devServerUrl;
   webContents.setWindowOpenHandler(({ url }) => {
     if (shouldOpenInSystemBrowser(url, devServerUrl)) {
-      void shell.openExternal(url);
+      void openExternalUrlIfAllowed(url);
     }
     return { action: 'deny' };
   });
   webContents.on('will-navigate', (event, url) => {
     if (shouldOpenInSystemBrowser(url, devServerUrl)) {
       event.preventDefault();
-      void shell.openExternal(url);
+      void openExternalUrlIfAllowed(url);
     }
   });
 }

@@ -65,12 +65,12 @@ function buildDecisionEntry(
   const question = fields['QUESTION']?.trim() ?? '';
   const chosen = fields['CHOSEN_OPTION']?.trim() ?? '';
   if (!question || !chosen) return null;
-  const scopeRaw = fields['SCOPE']?.trim() ?? 'project';
+  const scopeRaw = fields['SCOPE']?.trim() ?? '';
   const decidedByRaw = fields['DECIDED_BY']?.trim() ?? context.decided_by ?? 'agent';
   const decided_by: DecisionDecidedBy =
     decidedByRaw === 'human' || decidedByRaw === 'system' || decidedByRaw === 'agent' ? decidedByRaw : 'agent';
   const decision_id = fields['DECISION_ID']?.trim() || `dec-${crypto.randomUUID()}`;
-  const scope = parsePlainScope(scopeRaw, context.task);
+  const scope = scopeRaw ? parsePlainScope(scopeRaw, context.task) : defaultGraphScopeForTask(context.task);
   const decided_at = context.at ?? new Date().toISOString();
   const entry: DecisionLedgerEntry = {
     decision_id,

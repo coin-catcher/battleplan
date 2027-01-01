@@ -5,13 +5,27 @@ import {
   looksLikeGrillingAwaitingHuman,
 } from './agent-run-response';
 import { normalizeAgentRunStatus } from './agent-run-completion';
+import { mergeGrillingQuestionFields } from './grilling-format-contract';
+
+export interface GrillingQuestionOption {
+  label: string;
+  pros?: string;
+  cons?: string;
+}
 
 export interface GrillingQuestion {
   id: string;
   title: string;
   body: string;
+  description?: string;
+  options?: GrillingQuestionOption[];
   recommendedAnswer?: string;
+  recommendedOption?: string;
+  rationale?: string;
+  scenario?: string;
 }
+
+export { GRILLING_FORMAT_CONTRACT, GRILLING_FORMAT_CONTRACT_MARKER, grillingFormatContractBlock } from './grilling-format-contract';
 
 export type AgentInteractionKind = 'grilling' | 'build_spec';
 
@@ -75,7 +89,8 @@ export function parseGrillingQuestions(content: string): GrillingQuestion[] {
       block = block.replace(RECOMMENDED_RE, '').trim();
     }
     block = block.replace(/^---\s*$/gm, '').trim();
-    questions.push({ id, title, body: block, recommendedAnswer });
+    const base: GrillingQuestion = { id, title, body: block, recommendedAnswer };
+    questions.push(mergeGrillingQuestionFields(base, block));
   }
   return questions;
 }

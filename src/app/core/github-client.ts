@@ -373,6 +373,27 @@ export async function measureBranchAhead(
   return { aheadBy, behindBy: behindBy ?? 0, status: status ?? '', commits };
 }
 
+/** Delete a remote branch ref (reject E-review / 9-RC). */
+export async function deleteGithubBranch(
+  owner: string,
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<void> {
+  const name = branch.trim();
+  if (!name) return;
+  try {
+    await githubJson(
+      token,
+      `https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${compareRefSegment(name)}`,
+      { method: 'DELETE' },
+    );
+  } catch (error) {
+    if (error instanceof Error && /GitHub API 404:/i.test(error.message)) return;
+    throw error;
+  }
+}
+
 /** Merge `head` into `base` on GitHub (e.g. merge Target into Source before release). */
 export async function mergeRemoteBranchIntoBase(input: {
   owner: string;

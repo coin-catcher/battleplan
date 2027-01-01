@@ -83,8 +83,11 @@ export function decisionsForTask(
       members.add(entry.scope.root_task_id);
       if (members.has(task.task_id)) return true;
     }
+    if (entry.scope.kind === 'graph' && decisionScopeMatchesTask(entry, task)) {
+      return true;
+    }
     if (entry.scope.kind === 'project' || entry.scope.kind === 'cross_graph') {
-      return upstream.has(entry.source_task_id) || entry.source_task_id === task.task_id;
+      return true;
     }
     return decisionScopeMatchesTask(entry, task) && (
       upstream.has(entry.source_task_id) || entry.source_task_id === task.task_id
@@ -136,4 +139,18 @@ export function revokeDecision(entries: DecisionLedgerEntry[], decisionId: strin
       ? { ...entry, status: 'revoked' as const, decided_at: at }
       : entry
   ));
+}
+
+export function supersedeDecisionWithEntry(
+  entries: DecisionLedgerEntry[],
+  targetDecisionId: string,
+  replacement: DecisionLedgerEntry,
+): DecisionLedgerEntry[] {
+  const marked = entries.map((entry) => (
+    entry.decision_id === targetDecisionId
+      ? { ...entry, status: 'superseded' as const, superseded_by: replacement.decision_id }
+      : entry
+  ));
+  const withLink = { ...replacement, supersedes: targetDecisionId };
+  return upsertDecisionEntry(marked, withLink, { supersedeSameDedupe: false });
 }

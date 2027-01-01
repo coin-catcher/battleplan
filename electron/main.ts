@@ -39,8 +39,8 @@ import type {
   TaskCodeOutput,
   TaskResearchOutput,
 } from '../src/app/core/models';
-import { isHttpOrHttpsUrl } from '../src/app/core/external-url';
 import { attachExternalLinkHandlers } from './external-links';
+import { openExternalUrlIfAllowed } from './open-external-url';
 import { scheduleDeferredStartupWork } from './startup-schedule';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
@@ -128,6 +128,7 @@ async function createWindow(): Promise<void> {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/frontend/browser/index.html'));
   }
 
+  // Apply to every BrowserWindow webContents (security: no blank popup windows for external URLs).
   attachExternalLinkHandlers(mainWindow.webContents, {
     devServerUrl: devUrl,
   });
@@ -253,10 +254,9 @@ function registerRepositoryHandlers(): void {
     'update:check': async () => checkForUpdatesFromGitHub(true),
     'shell:openExternal': async (url) => {
       const target = String(url ?? '').trim();
-      if (!isHttpOrHttpsUrl(target)) {
-        throw new Error('Only http(s) URLs can be opened externally.');
+      if (!(await openExternalUrlIfAllowed(target))) {
+        throw new Error('Only http(s) and mailto URLs can be opened externally.');
       }
-      await shell.openExternal(target);
       return { ok: true };
     },
     'agent:testConnection': async (params) =>
@@ -302,8 +302,48 @@ function registerRepositoryHandlers(): void {
     },
   };
 
+  const workspaceNotifyChannels = new Set([
+    'repo:saveProject',
+    'repo:saveTask',
+    'repo:saveTasks',
+    'repo:writeTaskGraphsDocument',
+    'repo:writeDecisionLedgerDocument',
+  ]);
+
+  function workspacePayloadFromChannel(channel: string, args: unknown[]): { projectId: string; areas: string[] } | null {
+    if (channel === 'repo:saveProject') {
+      const project = args[0] as Project | undefined;
+      return project?.project_id ? { projectId: project.project_id, areas: ['project', 'orchestration', 'needs_attention'] } : null;
+    }
+    if (channel === 'repo:saveTask') {
+      const task = args[0] as ProjectTask | undefined;
+      return task?.project_id ? { projectId: task.project_id, areas: ['tasks', 'orchestration', 'needs_attention'] } : null;
+    }
+    if (channel === 'repo:saveTasks') {
+      const tasks = args[0] as ProjectTask[] | undefined;
+      const projectId = tasks?.[0]?.project_id;
+      return projectId ? { projectId, areas: ['tasks', 'orchestration', 'needs_attention'] } : null;
+    }
+    if (channel === 'repo:writeTaskGraphsDocument' || channel === 'repo:writeDecisionLedgerDocument') {
+      const projectId = args[0] as string | undefined;
+      return projectId ? { projectId, areas: ['project', 'tasks', 'needs_attention', 'ledger'] } : null;
+    }
+    return null;
+  }
+
+  function notifyWorkspaceChanged(channel: string, args: unknown[]): void {
+    if (!workspaceNotifyChannels.has(channel)) return;
+    const payload = workspacePayloadFromChannel(channel, args);
+    if (!payload || !mainWindow) return;
+    mainWindow.webContents.send('battleplan:workspace-changed', payload);
+  }
+
   for (const [channel, handler] of Object.entries(handlers)) {
-    ipcMain.handle(channel, (_event, ...args) => handler(...args));
+    ipcMain.handle(channel, async (_event, ...args) => {
+      const result = await handler(...args);
+      notifyWorkspaceChanged(channel, args);
+      return result;
+    });
   }
 }
 

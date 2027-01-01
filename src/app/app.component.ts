@@ -51,6 +51,9 @@ import { isAgentDraftId } from './core/agent-id';
 import { AgentStatsComponent } from './components/agent-stats/agent-stats.component';
 import { NeedsAttentionDrawerComponent } from './components/needs-attention-drawer/needs-attention-drawer.component';
 import { ScoringConfigFormComponent } from './components/scoring-config-form/scoring-config-form.component';
+import { ProjectDecisionsTabComponent } from './components/project-decisions-tab/project-decisions-tab.component';
+import type { DecisionLedgerEntry } from './core/decision-ledger';
+import { ledgerEntryProvenanceLabel as formatLedgerEntryProvenance } from './core/decision-ledger-ui';
 import {
   defaultScoringConfig,
   type ScoringConfigDocument,
@@ -167,6 +170,7 @@ import {
 import { battleplanProjectDir } from './core/battleplan-storage';
 import { graphDeltaOpCountsFromAssistant } from './core/graph-delta-stats';
 import { ExternalLinksClickDirective } from './core/external-link-click.directive';
+import { CollapsibleSectionComponent } from './components/collapsible-section/collapsible-section.component';
 
 @Component({
   selector: 'app-root',
@@ -176,7 +180,9 @@ import { ExternalLinksClickDirective } from './core/external-link-click.directiv
     AgentStatsComponent,
     NeedsAttentionDrawerComponent,
     ScoringConfigFormComponent,
+    ProjectDecisionsTabComponent,
     ExternalLinksClickDirective,
+    CollapsibleSectionComponent,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
@@ -314,7 +320,7 @@ export class AppComponent implements OnInit {
   taskTitle = '';
   taskInitialPrompt = '';
   readonly taskPageTab = signal<'chat' | 'analyze' | 'details' | 'graph'>('chat');
-  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'orchestration'>('chat');
+  readonly projectPageTab = signal<'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'orchestration'>('chat');
   readonly projectScoringConfig = signal<ScoringConfigDocument>(defaultScoringConfig());
   readonly projectScoringConfigLoaded = signal(false);
   readonly battleplanPromptDefinitions = BATTLEPLAN_PROMPT_DEFINITIONS;
@@ -454,7 +460,6 @@ export class AppComponent implements OnInit {
   readonly graphOrchestrationTraceText = signal('');
   readonly graphOrchestrationTraceCopyNotice = signal('');
   readonly graphOrchestrationBlockersModalOpen = signal(false);
-  readonly orchestrationStructuralModalOpen = signal(false);
   releaseBranchOptions: string[] = [];
   releaseSourceBranchDraft = '';
   releaseTargetBranchDraft = '';
@@ -943,20 +948,6 @@ export class AppComponent implements OnInit {
     this.store.openNeedsAttentionDrawer('approvals');
   }
 
-  closeOrchestrationStructuralModal(): void {
-    this.orchestrationStructuralModalOpen.set(false);
-  }
-
-  async approveOrchestrationStructural(): Promise<void> {
-    await this.store.approveOrchestrationStructuralProposal();
-    this.closeOrchestrationStructuralModal();
-  }
-
-  async rejectOrchestrationStructural(): Promise<void> {
-    await this.store.rejectOrchestrationStructuralProposal();
-    this.closeOrchestrationStructuralModal();
-  }
-
   async approveOrchestrationCrossGraph(fromTaskId: string): Promise<void> {
     await this.store.approveOrchestrationCrossGraphPrerequisite(fromTaskId);
   }
@@ -1267,15 +1258,7 @@ export class AppComponent implements OnInit {
       return;
     }
     if (this.autoSaveEnabled()) {
-      if (await this.persistEditorChangesWithFeedback()) {
-        if (this.editorIsDirty()) {
-          const updated = this.store.selectedTask();
-          if (updated && this.store.selection().kind === 'task') {
-            this.bindTaskEditorFromTask(updated);
-          }
-        }
-        if (!this.editorIsDirty()) await navigate();
-      }
+      void this.finishUnsavedSaveAndNavigate(navigate);
       return;
     }
     this.pendingNavigation = navigate;
@@ -1334,9 +1317,19 @@ export class AppComponent implements OnInit {
     }
     if (choice === 'yes-always') {
       this.autoSaveEnabled.set(true);
-      await this.preferences.saveAutoSave(true);
+      void this.preferences.saveAutoSave(true);
     }
-    const saved = await this.persistEditorChangesWithFeedback();
+    this.pendingNavigation = null;
+    this.unsavedPromptOpen.set(false);
+    void this.finishUnsavedSaveAndNavigate(navigate);
+  }
+
+  retryEditorSave(): void {
+    void this.persistEditorChangesOptimistic();
+  }
+
+  private async finishUnsavedSaveAndNavigate(navigate: () => Promise<void>): Promise<void> {
+    const saved = await this.persistEditorChangesOptimistic();
     if (!saved) {
       return;
     }
@@ -1347,12 +1340,82 @@ export class AppComponent implements OnInit {
       }
     }
     if (this.editorIsDirty()) {
-      this.store.notice.set('Save succeeded but the editor still has unsynced fields; use No to discard and leave, or fix save errors.');
+      this.store.editorSaveError.set(
+        'Save succeeded but the editor still has unsynced fields. Fix the fields or use No to discard and leave.',
+      );
       return;
     }
-    this.pendingNavigation = null;
-    this.unsavedPromptOpen.set(false);
     await navigate();
+  }
+
+  private async persistEditorChangesOptimistic(): Promise<boolean> {
+    const selection = this.store.selection();
+    if (selection.kind === 'project') {
+      return this.store.saveProjectFromEditor({
+        title: this.title.trim(),
+        repo_url: this.projectRepo.trim(),
+        release_source_ref: this.projectBranch.trim() || 'develop',
+        release_target_ref: this.projectTargetBranch.trim() || 'main',
+        project_working_branch: this.projectWorkingBranch.trim() || undefined,
+        github_pat: this.projectGithubPat.trim(),
+        dar: this.battleplanPromptForm.project_standing_context,
+        default_research_agent_id: this.defaultResearchAgentId,
+        default_code_agent_id: this.defaultCodeAgentId,
+        mindmap_theme: this.mindmapTheme,
+        release_post_merge_prompt: normalizeReleasePostMergePromptForSave(this.battleplanPromptForm.release_post_merge),
+        prompts: normalizePromptOverridesForSave(this.battleplanPromptForm),
+      });
+    }
+    if (selection.kind === 'subproject') {
+      return this.store.saveEditorProjectFromEditor({
+        title: this.title.trim(),
+        repo_url: this.projectRepo.trim(),
+        release_source_ref: this.projectBranch.trim() || 'develop',
+        github_pat: this.projectGithubPat.trim(),
+        dar: this.projectDar,
+        initial_prompt: this.subprojectInitialPrompt,
+      });
+    }
+    if (selection.kind === 'task') {
+      const task = this.store.selectedTask();
+      if (!task) return false;
+      const ok = await this.store.saveTaskFromEditor(buildTaskEditorSavePatch(task, {
+        title: this.taskTitle,
+        initial_prompt: this.taskInitialPrompt,
+        editor_kind: this.taskEditorKind,
+        dependencies: this.dependencies,
+        sibling_dependencies: this.siblingDependencies,
+        research_agent_id: this.taskResearchAgentId,
+        code_agent_id: this.taskCodeAgentId,
+        repo_path: this.taskRepoPath,
+        brief: this.taskBriefForm,
+        execute_config: this.taskExecuteConfigPatch(),
+        cursor_chat_link: this.taskCursorChatLink,
+      }));
+      if (ok) {
+        this.outputType = fieldsFromTaskEditorKind(this.taskEditorKind).output_type;
+        const updated = this.store.selectedTask();
+        if (updated) {
+          this.bindTaskEditorFromTask(updated);
+        }
+      }
+      return ok;
+    }
+    if (selection.kind === 'agent' || selection.kind === 'agent-create') {
+      await this.store.saveAgentFromEditor(this.agentEditorForm());
+      if (this.store.error()) {
+        this.store.editorSaveError.set(this.store.error());
+        return false;
+      }
+      this.agentApiKeyEdited = false;
+      this.agentApiKeyFocused = false;
+      this.agentAdminApiKeyEdited = false;
+      this.agentAdminApiKeyFocused = false;
+      const agent = this.store.selectedAgent();
+      if (agent) this.bindAgentForm(agent);
+      return true;
+    }
+    return true;
   }
 
   checkForUpdates(): void {
@@ -1395,10 +1458,13 @@ export class AppComponent implements OnInit {
     return this.editorIsDirty();
   }
 
-  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'orchestration'): void {
+  setProjectPageTab(tab: 'chat' | 'git' | 'prompts' | 'skills' | 'agents' | 'graph' | 'decisions' | 'orchestration'): void {
     this.projectPageTab.set(tab);
     if (tab === 'graph') {
       this.logGraphUi('project_graph_tab_opened');
+    }
+    if (tab === 'decisions') {
+      void this.store.loadDecisionLedger();
     }
     if (tab === 'orchestration') {
       void this.loadProjectScoringConfig();
@@ -1459,6 +1525,36 @@ export class AppComponent implements OnInit {
   gapAuditStatusLabel(task: ProjectTask): string {
     if (this.store.pendingReply()) return 'DOING';
     return task.status;
+  }
+
+  gapAuditWorkflowSummary(task: ProjectTask): string {
+    const deltas = this.gapAuditDeltaCounts();
+    return `Status ${this.gapAuditStatusLabel(task)} · amend ${deltas.tasksToAmend} · new ${deltas.newTasksToCreate}`;
+  }
+
+  graphGapSearchSectionSummary(): string {
+    const selected = this.store.graphGapAuditSearchIds().length;
+    const total = this.store.graphGapAuditPartitions().length;
+    return `${selected} of ${total} graphs selected`;
+  }
+
+  graphGapAmendSectionSummary(): string {
+    const selected = this.store.graphGapAuditAmendIds().length;
+    const total = this.store.graphGapAuditPartitions().length;
+    return `${selected} of ${total} writable graphs`;
+  }
+
+  taskAnalyzeLedgerEntries(taskId: string): DecisionLedgerEntry[] {
+    return this.store.applicableLedgerEntriesForTask(taskId);
+  }
+
+  taskAnalyzeDecisionsSectionSummary(taskId: string): string {
+    const count = this.taskAnalyzeLedgerEntries(taskId).length;
+    return count === 0 ? 'No applicable entries' : `${count} decision${count === 1 ? '' : 's'}`;
+  }
+
+  ledgerEntryProvenanceLabel(entry: DecisionLedgerEntry): string {
+    return formatLedgerEntryProvenance(entry, this.store.taskTitleById());
   }
 
   battleplanPromptFieldName(id: BattleplanPromptId): string {

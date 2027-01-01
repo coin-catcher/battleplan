@@ -33,7 +33,7 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 | [x] | **P1-15** | **`THIRD_PARTY_NOTICES`** in desktop build | Generated on `build:electron` or `dist` | Artifact contains notices file | [MIT-0](auto-analyze-graph-orchestrate-GAPS-PLAN.md#repo-license-mit-0-approved) |
 | [x] | **P1-16** | **`test-develop.yml`** | Push `develop`: lint, heuristics, unit, Playwright + xvfb Electron | Workflow file | [D24-B CI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci--develop-gate-approved) |
 | [x] | **P1-17** | **`test-branch.yml`** | Push `cursor/ci-fix-*`: same suite as develop | Workflow file | [b2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-test-branch-gate-approved) |
-| [x] | **P1-18** | **CI auto-fix** + **a2** auto-merge + **c1** + loop guard | Missing `CURSOR_API_KEY` → skip dispatch, clear log; with secret → dispatch | Workflow + `docs/CI_DEVELOP.md` | [CI failure](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci-failure--auto-dispatch-approved) |
+| [x] | **P1-18** | **CI auto-fix** + **a2** auto-merge + **c1** + loop guard | **Engine:** workflow skip/dispatch when `CURSOR_API_KEY` missing. **Shipped UI:** `develop-ci-red-row` in Needs attention (pat from `project.secrets.json`, poll GitHub Actions) | Workflow + `develop-ci-github.ts` + Electron Playwright | [CI failure](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d24-b-ci-failure--auto-dispatch-approved) |
 
 ### Phase 1 gate
 
@@ -48,14 +48,14 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 
 | Done | ID | Item | Acceptance | Proves | Plan |
 |------|-----|------|------------|--------|------|
-| [x] | **P2-01** | **Gap 1** impact analysis / **1-A** gate | E-review sub-branch on heuristic fire | Gap 1 tests | [Gap 1](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm) |
-| [x] | **P2-02** | **Gap 2** DONE fallback + **22-A** | System-inferred scoring tiers | `decision-ledger-extract.test.ts` | [Gap 2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-2--done-fallback-scan-into-ledger) |
-| [x] | **P2-03** | **Gap 3** **23-B** + caps **50/50/10** | Drawer tabs + dispatch pause at conflict cap | UI + engine tests | [Gap 3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue) |
+| [x] | **P2-01** | **Gap 1** impact analysis / **1-A** gate | **Engine:** `evaluatePlanningImpactGate` + steer. **Shipped UI:** `impact-analysis-missing-row` in Approvals drawer | `planning-impact-analysis.test.ts` + Electron Playwright | [Gap 1](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-1--llm-blast-radius-tier-client-side-gate--on-demand-llm) |
+| [x] | **P2-02** | **Gap 2** DONE fallback + **22-A** | **Engine:** `decision-ledger-extract` tiers. **Shipped UI:** Pending tab rows for `BATTLEPLAN_DECISION_CONFIRM_REQUEST` | extract tests + Electron Playwright | [Gap 2](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-2--done-fallback-scan-into-ledger) |
+| [x] | **P2-03** | **Gap 3** **23-B** + caps **50/50/10** | **Engine:** caps + ingest. **Shipped UI:** Project **Decisions** tab + drawer tabs (virtualized ledger) | Electron Playwright + `workspace-change.test.ts` | [Gap 3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-3--ledger-ui-edit--revoke--supersede--decision_conflict-queue) |
 | [x] | **P2-04** | **Gap 4** orchestration gap-audit E2E | `local-engine.orchestration-gap-audit.test.ts` | Vitest | [Gap 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#gap-4--end-to-end-orchestration-gap-audit-test) |
 | [x] | **P2-05** | **`rules`/`applicable`** CLI + **9 F′** | Deterministic goldens | CLI tests | [Decision 9](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--temporal-ledger-rule-types-world-has-changed-semver-windows) |
 | [x] | **P2-06** | **`version_line.json`** (**D11 A′**) | Binding major.minor from develop | Document + test | [D11](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-11--binding-semver-for-applicable-rules) |
 | [x] | **P2-07** | **D3** plain tokens | `BATTLEPLAN_DECISION` / `_CONFIRM` / `_RULE_CONFLICT` parsers | `decision-plain-line-parse.test.ts` | [D3](auto-analyze-graph-orchestrate-GAPS-PLAN.md#d3--hard-cutover-plain-line-agent-handoffs-approved) |
-| [x] | **P2-08** | **9-RC** conflict flow | Review branch + queue | Engine tests | [9-RC](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--ruleconflict-surfacing-9-rc) |
+| [x] | **P2-08** | **9-RC** conflict flow | **Engine:** queue + merge APIs. **Shipped UI:** Conflicts drawer **Merge / Reject** + diff summary | Engine tests + Electron Playwright | [9-RC](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-9--ruleconflict-surfacing-9-rc) |
 | [x] | **P2-09** | **4-A′** Approvals rows | Collapsed high-tier holds | Playwright **24-B** | [Decision 4](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-4--high-blast-radius-structural-hold-ux) |
 | [x] | **P2-10** | **B3/R1/P1** + `pushPlanningFilesToBranch` | Taxonomy commits | Integration tests | [6 git](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-git-mechanics-approved) |
 | [x] | **P2-11** | **Extended sync** in `AGENTS.md` / `agent-branch.ts` | Policy lines match plan | Review | [8 extended sync](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-extended-sync-rule-approved) |
@@ -70,6 +70,18 @@ Work **top to bottom**. Tick `[x]` in the **same commit** as the implementing co
 |------|-----|------|------------|--------|------|
 | [x] | **P3-01** | **`score`** CLI + library | Same output as app scorer | Golden tests | [6-T](auto-analyze-graph-orchestrate-GAPS-PLAN.md#decision-6-t--planning-mixture-approved-in-principle) |
 | [x] | **P3-02** | **`battleplan/bin/battleplan-cli.mjs`** | Bundled in managed repo layout | Build artifact committed or scripted | [Managed CLI](auto-analyze-graph-orchestrate-GAPS-PLAN.md#managed-cli-distribution-approved) |
-| [x] | **P3-03** | **6-T Option E** sub-branches + tokens | E-auto / E-review / E-human | CLI + git tests | [6-T E](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-t-option-e-sub-details-approved) |
+| [x] | **P3-03** | **6-T Option E** sub-branches + tokens | **Engine/CLI:** tokens + `planning-review-merge`. **Shipped UI:** E-review rows in Approvals + merge/reject | CLI tests + Electron Playwright | [6-T E](auto-analyze-graph-orchestrate-GAPS-PLAN.md#6-t-option-e-sub-details-approved) |
 | [x] | **P3-04** | **Orchestration tab** `scoring_config` **form** | Save → P1 develop + steer | Component test / manual | [8 form UX](auto-analyze-graph-orchestrate-GAPS-PLAN.md#8-orchestration-tab--scoring_config-form-ux-approved) |
 | [x] | **P3-GATE** | **`npm run verify` green** + Phase 3 report | All P3 boxes | `npm run verify` |
+
+---
+
+## UI completion — live graph + shipped surfaces (`cursor/orchestrate-ui-completion`)
+
+| Done | ID | Item | Engine | Shipped UI | Proves |
+|------|-----|------|--------|------------|--------|
+| [x] | **UI-01** | Project **Decisions** tab (23-B L1) | Ledger persist APIs | Tab + virtual list + upcoming section | `ui-completion-electron.spec.ts` |
+| [x] | **UI-02** | E-review merge/reject (9-RC + 6-T) | `planning-review-merge` | Drawer Approvals/Conflicts | Electron specs |
+| [x] | **UI-03** | Needs attention discoverability | `needsAttentionCount` | Persistent badge + tab priority | Electron + browser 24-B |
+| [x] | **UI-04** | Live workspace refresh | `WorkspaceChangeBus` + IPC `battleplan:workspace-changed` | Debounced store ingest + mindmap pins/highlight | `orchestration-live-electron.spec.ts` |
+| [x] | **UI-GATE** | **`npm run verify` + Playwright (browser + Electron xvfb)** | | | `npm run verify` + `npm run test:perf-ui` |

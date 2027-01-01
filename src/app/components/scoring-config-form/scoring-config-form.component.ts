@@ -7,11 +7,12 @@ import {
   type ScoringConfigValidationError,
   type ScoringSignalRow,
 } from '../../core/scoring-config';
+import { CollapsibleSectionComponent } from '../collapsible-section/collapsible-section.component';
 
 @Component({
   selector: 'app-scoring-config-form',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, CollapsibleSectionComponent],
   templateUrl: './scoring-config-form.component.html',
   styleUrl: './scoring-config-form.component.scss',
 })

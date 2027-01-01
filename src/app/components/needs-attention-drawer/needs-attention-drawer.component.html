@@ -1,6 +1,6 @@
 @if (open()) {
   <div class="needs-attention-backdrop" data-testid="needs-attention-drawer" (click)="dismiss()">
-    <aside class="needs-attention-panel" role="dialog" aria-label="Needs attention" (click)="$event.stopPropagation()">
+    <aside class="needs-attention-panel" battleplanExternalLinks role="dialog" aria-label="Needs attention" (click)="$event.stopPropagation()">
       <header class="needs-attention-head">
         <h2>Needs attention</h2>
         <button type="button" class="ghost" data-testid="needs-attention-close" (click)="dismiss()">Close</button>
@@ -26,11 +26,53 @@
           [class.active]="activeTab() === 'pending'"
           data-testid="needs-attention-tab-pending"
           (click)="selectTab('pending')"
-        >Pending</button>
+        >Pending ({{ pendingCount() }})</button>
       </nav>
 
       @if (activeTab() === 'approvals') {
         <section data-testid="needs-attention-approvals">
+          @if (store.developCiNeedsAttention() && developCi(); as ci) {
+            <details class="approval-row" open data-testid="develop-ci-red-row">
+              <summary>Develop CI is red ({{ ci.workflow_name ?? 'Test develop' }})</summary>
+              <p class="eyebrow">Conclusion: {{ ci.conclusion ?? 'failure' }}</p>
+              @if (ci.workflow_run_url) {
+                <p><a [href]="ci.workflow_run_url" target="_blank" rel="noopener">Open workflow run</a></p>
+              }
+              <div class="row-actions">
+                <button type="button" class="ghost" (click)="refreshDevelopCi()">Refresh status</button>
+              </div>
+            </details>
+          }
+          @if (store.impactAnalysisNeedsAttention()) {
+            <details class="approval-row" open data-testid="impact-analysis-missing-row">
+              <summary>Impact analysis missing (Decision 7)</summary>
+              <p>{{ impactAttention()?.summary }}</p>
+              <div class="row-actions">
+                <button type="button" class="ghost" (click)="dismissImpactAttention()">Dismiss</button>
+              </div>
+            </details>
+          }
+          @for (review of reviews(); track review.review_id) {
+            @if (review.status === 'pending' || review.status === 'stale') {
+              <details class="approval-row" [attr.data-testid]="'review-row-' + review.review_id">
+                <summary>E-review: {{ review.review_branch }}</summary>
+                @if (review.status === 'stale') {
+                  <p class="warn">Stale — re-propose (M1)</p>
+                }
+                @if (review.summary) {
+                  <p>{{ review.summary }}</p>
+                }
+                <div class="row-actions">
+                  <button type="button" class="ghost" (click)="toggleReviewDiff(review.review_id, review.review_branch)">Diff vs working</button>
+                  <button type="button" class="ghost" data-testid="review-reject" (click)="rejectReview(review.review_id)">Delete branch / Reject</button>
+                  <button type="button" class="primary" data-testid="review-merge" (click)="mergeReview(review.review_id)">Merge</button>
+                </div>
+                @if (expandedReview() === review.review_id) {
+                  <pre class="diff-pre">{{ diffPreview() }}</pre>
+                }
+              </details>
+            }
+          }
           @if (structural(); as pending) {
             @if (pending.status === 'pending') {
               <details class="approval-row" open data-testid="approval-row-structural">
@@ -47,7 +89,25 @@
                 </div>
               </details>
             }
-          } @else {
+          }
+          @if (amendmentLog().length) {
+            <section class="amendment-log" data-testid="gap-amendment-history">
+              <h4>Gap-audit amendments</h4>
+              <ul>
+                @for (entry of amendmentLog(); track entry.audit_id + entry.at) {
+                  <li>
+                    <span>{{ entry.audit_id }} — {{ entry.patches.length }} patch(es) at {{ entry.at }}</span>
+                    @if (!entry.reverted_at) {
+                      <button type="button" class="ghost" data-testid="amendment-revert" (click)="revertAmendment(entry.audit_id)">Revert</button>
+                    } @else {
+                      <span class="eyebrow">reverted</span>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+          @if (approvalsCount() === 0 && amendmentLog().length === 0) {
             <p class="empty">No approvals waiting.</p>
           }
         </section>
@@ -65,9 +125,13 @@
                   }
                 </ul>
                 <div class="row-actions">
-                  <button type="button" class="ghost" (click)="resolveConflict(row.conflict_id, 'dismissed')">Dismiss</button>
-                  <button type="button" class="primary" data-testid="conflict-approve" (click)="resolveConflict(row.conflict_id, 'resolved')">Mark resolved</button>
+                  <button type="button" class="ghost" (click)="toggleReviewDiff(row.conflict_id, row.review_branch)">Diff vs working</button>
+                  <button type="button" class="ghost" data-testid="conflict-reject" (click)="rejectConflict(row.conflict_id)">Delete branch / Reject</button>
+                  <button type="button" class="primary" data-testid="conflict-merge" (click)="mergeConflict(row.conflict_id)">Merge</button>
                 </div>
+                @if (expandedReview() === row.conflict_id) {
+                  <pre class="diff-pre">{{ diffPreview() }}</pre>
+                }
               </details>
             }
           } @empty {
@@ -78,7 +142,21 @@
 
       @if (activeTab() === 'pending') {
         <section data-testid="needs-attention-pending">
-          <p class="empty">Pending human confirmations appear here when 22-A scoring requires review.</p>
+          @for (row of confirms(); track row.confirm_id) {
+            @if (row.status === 'pending') {
+              <details class="approval-row" [attr.data-testid]="'pending-confirm-' + row.confirm_id">
+                <summary>Confirm rule ({{ row.request.rule_type }})</summary>
+                <p>{{ row.request.rule }}</p>
+                <p class="eyebrow">Scope: {{ row.request.scope }}</p>
+                <div class="row-actions">
+                  <button type="button" class="ghost" data-testid="pending-reject" (click)="rejectDecisionConfirm(row.confirm_id)">Reject</button>
+                  <button type="button" class="primary" data-testid="pending-confirm" (click)="confirmDecision(row.confirm_id)">Confirm</button>
+                </div>
+              </details>
+            }
+          } @empty {
+            <p class="empty">No pending confirmations.</p>
+          }
         </section>
       }
     </aside>

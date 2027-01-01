@@ -1,0 +1,41 @@
+# UI completion report
+
+Branch: `cursor/orchestrate-ui-completion` (stacked from `develop`).  
+Agents do not open PRs per `AGENTS.md`; Battleplan/humans merge when green.
+
+## Live findings (Chris)
+
+| When (ET) | Finding | Status |
+|-----------|---------|--------|
+| v1.0.107 ~12:54 PM | **Unsaved changes** modal stayed open ~30s after Yes while pending GitHub refresh ran | **Fixed** — modal closes immediately; save + pending refresh async with inline Saving…/Refreshing…; non-modal error + Retry; H17 lint; Electron test with delayed recompute |
+| ~12:58 PM | **Grilling** showed only decision id + recommendation; need full decision context app-wide | **In progress** — `GRILLING_FORMAT_CONTRACT` injected via `wrapAgentRunPromptForProject`; extended parse model + contract tests; grilling cards UI + Playwright pending |
+| ~12:59 PM | **External links** opened a **blank Electron window** instead of the system browser | **Fixed** — `setWindowOpenHandler` + `will-navigate` on main `BrowserWindow`; URL allowlist (`http`/`https`/`mailto`); renderer `battleplanExternalLinks` on shell + drawer; link `title` tooltip + Copy link context menu; Playwright + unit tests |
+| ~1:05 PM | **Analyze tab** right panel did not scroll — **Project decisions** cut off at bottom | **Fixed** — `task-page-body--scroll` + `project-page` scroll; collapsible sections (`app-collapsible-section`) with persisted `panel_sections_collapsed` prefs; Analyze / Decisions / Orchestration tabs; Playwright at 720px + screenshot |
+| ~1:07 PM | **Graph decisions** looked task-local — Analyze showed full ledger with `(status, task_id)` on the task page | **Fixed** — root cause: UI listed all `decisionLedgerEntries` (ledger is project-wide; `source_task_id` is provenance only). Analyze + labels now use shared ledger only, filtered by `applicable-rules` per task graph; live refresh on `ledger` workspace events; promotion from chat at done/send; agent contract + prompt labels `Graph decision · from task X` |
+| ~1:09 PM | Analyze must not read task-local decision copies | **Fixed** — same as 1:07 (no task-file decision source; `ledgerEntriesForTaskAnalyze`; `loadDecisionLedger` on project open); Electron: `playwright/decision-ledger-analyze-electron.spec.ts` |
+
+## External links (NFR / security)
+
+- **Main process:** `electron/external-links.ts` denies all `window.open` and blocks off-origin navigation; allowed schemes open via `openExternalUrlIfAllowed` (`electron/open-external-url.ts`).
+- **Renderer:** `[battleplanExternalLinks]` intercepts anchor clicks in Electron and calls `shell:openExternal` IPC (same allowlist).
+- **Tests:** `src/app/core/external-url.test.ts`; `playwright/external-links-electron.spec.ts` (no second window; log stub via `BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG`).
+
+Screenshot: `/opt/cursor/artifacts/electron-chat-external-link-tooltip.png` (after e2e run).
+
+## Analyze panel scroll + collapsible sections
+
+- Component: `src/app/components/collapsible-section/` (chevron, `aria-expanded`, keyboard toggle, summary when collapsed).
+- Prefs: `panel_sections_collapsed` in app config / localStorage (`AppPreferences.savePanelSectionsCollapsed`).
+- Styles: `.task-page-body--scroll`, `.panel.project-page` overflow, removed `max-height` clip on `.project-settings-panel`.
+
+Screenshot: `/opt/cursor/artifacts/electron-analyze-panel-720px.png` (after `playwright/analyze-panel-scroll-electron.spec.ts`).
+
+## Evidence paths
+
+- Electron UI completion: `/opt/cursor/artifacts/electron-decisions-tab.png`, `electron-drawer-*.png` (when `playwright/ui-completion-electron.spec.ts` is run).
+- Unsaved modal: `playwright/unsaved-modal-electron.spec.ts`.
+- External links: `playwright/external-links-electron.spec.ts`.
+
+## Verify
+
+Run `npm run verify` before push; report pass/fail here after each batch.

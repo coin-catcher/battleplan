@@ -13,7 +13,7 @@
   </div>
 }
 
-<div class="shell" [style.--pane-width.px]="paneWidth()">
+<div class="shell" battleplanExternalLinks [style.--pane-width.px]="paneWidth()">
   <aside class="sidebar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
@@ -26,7 +26,20 @@
     @if (store.project()) {
       <section class="pending-changes">
         <header class="pending-changes-head">
-          <h2>Pending Changes</h2>
+          <div class="pending-changes-title-row">
+            <h2>Pending Changes</h2>
+            @if (store.pendingChangesPhase() === 'saving') {
+              <span class="pending-inline-status" data-testid="pending-changes-status">Saving…</span>
+            } @else if (store.pendingChangesPhase() === 'refreshing' || store.pendingChangesSyncing()) {
+              <span class="pending-inline-status" data-testid="pending-changes-status">Refreshing…</span>
+            }
+          </div>
+          @if (store.editorSaveError(); as saveErr) {
+            <p class="pending-save-error" data-testid="editor-save-error" role="alert">
+              {{ saveErr }}
+              <button type="button" class="ghost compact" (click)="retryEditorSave()">Retry</button>
+            </p>
+          }
           <div class="pending-changes-actions">
             <button
               type="button"
@@ -107,13 +120,14 @@
 
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
         <div class="orchestration-toolbar" aria-live="polite">
-          @if (store.needsAttentionCount() > 0) {
+          @if (store.project()) {
             <button
               type="button"
               class="ghost needs-attention-badge"
+              [class.has-items]="store.needsAttentionCount() > 0"
               data-testid="needs-attention-badge"
-              (click)="store.openNeedsAttentionDrawer('approvals')"
-            >Needs attention ({{ store.needsAttentionCount() }})</button>
+              (click)="store.openNeedsAttentionDrawer()"
+            >Needs attention@if (store.needsAttentionCount() > 0) { ({{ store.needsAttentionCount() }}) }</button>
           }
           @if (store.orchestrationGapAuditInFlight()) {
             <span class="orchestration-gap-audit-badge" role="status" data-testid="gap-audit-in-flight">Gap audit running…</span>
@@ -153,12 +167,6 @@
               >Why waiting…</button>
             </div>
           }
-          <button
-            type="button"
-            class="ghost orchestration-trace-btn"
-            title="View function-call trace for task graph orchestration"
-            (click)="openGraphOrchestrationTraceModal()"
-          >Orchestration trace…</button>
         </div>
         <div class="project-view-toggle" role="tablist" aria-label="Project view">
           <button
@@ -462,6 +470,7 @@
               [class.orchestration-in-run]="node.kind === 'task' && store.isTaskInOrchestrationScope(node.id)"
               [class.orchestration-paused]="node.kind === 'task' && store.isOrchestrationTaskPaused(node.id)"
               [class.connect-drop-target]="isConnectionDropTarget(node.id)"
+              [class.map-node-live-new]="node.kind === 'task' && store.isMindmapTaskHighlighted(node.id)"
               [attr.data-status]="node.status ?? null"
               [style.left.px]="node.x"
               [style.top.px]="node.y"
@@ -655,7 +664,7 @@
       }
       @case ('project') {
         @if (store.project(); as project) {
-          <section class="panel chat-layout project-page">
+          <section class="panel chat-layout project-page" [class.project-page--chat]="projectPageTab() === 'chat'">
             <header class="project-page-header">
               <nav class="task-page-tabs project-page-tabs" role="tablist" aria-label="Project sections">
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'chat'" (click)="setProjectPageTab('chat')">Chat</button>
@@ -664,6 +673,7 @@
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'skills'" (click)="setProjectPageTab('skills')">Skills</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'agents'" (click)="setProjectPageTab('agents')">Agents</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'graph'" (click)="setProjectPageTab('graph')">Graph</button>
+                <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'decisions'" (click)="setProjectPageTab('decisions')">Decisions</button>
                 <button type="button" role="tab" class="task-page-tab" [class.active]="projectPageTab() === 'orchestration'" (click)="setProjectPageTab('orchestration')">Orchestration</button>
               </nav>
               <div class="task-page-actions">
@@ -743,6 +753,9 @@
                 <h2 class="task-details-title">Skills library</h2>
                 <p class="task-meta-hint">This tab will list project skills after the Skills Library feature ships.</p>
               </section>
+            }
+            @if (projectPageTab() === 'decisions') {
+              <app-project-decisions-tab />
             }
             @if (projectPageTab() === 'orchestration') {
               <div class="project-settings-panel">
@@ -1001,32 +1014,49 @@
               </div>
             }
 
-            <div class="task-page-body">
+            <div class="task-page-body" [class.task-page-body--scroll]="taskPageTab() !== 'chat'">
             @if (taskPageTab() === 'analyze' && canShowGraphGapAudit(task)) {
-              <section class="task-graph-gap-audit task-analyze-panel" aria-labelledby="graph-gap-audit-heading">
-                <div class="task-analyze-indicators" role="status" aria-live="polite">
-                  <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
-                  <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
-                  <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
-                  @if (store.pendingReply()) {
-                    <span class="task-analyze-indicator pending">Agent working…</span>
+              <div class="task-analyze-stack" data-testid="task-analyze-panel">
+                <app-collapsible-section
+                  prefsKey="task-analyze:gap-workflow"
+                  title="Gap audit workflow"
+                  [summary]="gapAuditWorkflowSummary(task)"
+                >
+                  <div class="task-analyze-indicators" role="status" aria-live="polite">
+                    <span class="task-analyze-indicator"><strong>Status</strong> {{ gapAuditStatusLabel(task) }}</span>
+                    <span class="task-analyze-indicator"><strong>Tasks to amend</strong> {{ gapAuditDeltaCounts().tasksToAmend }}</span>
+                    <span class="task-analyze-indicator"><strong>New tasks to create</strong> {{ gapAuditDeltaCounts().newTasksToCreate }}</span>
+                    @if (store.pendingReply()) {
+                      <span class="task-analyze-indicator pending">Agent working…</span>
+                    }
+                  </div>
+                  <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
+                  <ol class="task-workflow-steps">
+                    <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
+                    <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
+                    <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
+                    <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
+                  </ol>
+                  @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
+                    <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
                   }
-                </div>
-                <h3 id="graph-gap-audit-heading" class="eyebrow">Task graph gap audit (GAP analysis)</h3>
-                <p class="task-meta-hint">Actions post to this task’s chat in the background; stay on Analyze to keep working.</p>
-                <ol class="task-workflow-steps">
-                  <li>Select graphs under <strong>Search for GAPs</strong> and <strong>Amend to fix GAPs</strong> (amend = writable by the agent).</li>
-                  <li>Click <strong>1. Sync &amp; push task graphs</strong> so the agent reads <code>task_graphs.json</code> on the project Source Branch.</li>
-                  <li>Click <strong>2. Run gap audit (Send)</strong> to post the scoped audit prompt to this task’s chat.</li>
-                  <li>After the agent replies, use <strong>3. Apply gap audit from last reply</strong> or <strong>Pull task graphs from Source Branch</strong>.</li>
-                </ol>
-                @if (!isDiscoveryRootTask(task) && task.node_kind !== 'brainstorm') {
-                  <p class="task-meta-hint banner warn">Set <strong>Kind</strong> to <em>brainstorm</em> and save (Ctrl+S) so this task is treated as the discovery root.</p>
-                }
-                  @if (store.graphGapAuditPartitions().length === 0) {
-                    <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
-                  } @else {
-                    <p class="eyebrow">Search for GAPs</p>
+                  <div class="discovery-start-actions">
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
+                    <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
+                    <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
+                  </div>
+                </app-collapsible-section>
+
+                @if (store.graphGapAuditPartitions().length === 0) {
+                  <p class="task-meta-hint">No partitions found. With no <code>graph_id</code> on child tasks, Battleplan uses each <strong>direct child</strong> of this brainstorm task as a separate task-graph root. Otherwise run <strong>Start Discovery</strong> for named partitions.</p>
+                } @else {
+                  <app-collapsible-section
+                    prefsKey="task-analyze:search-gaps"
+                    title="Search for GAPs"
+                    [summary]="graphGapSearchSectionSummary()"
+                  >
                     <ul class="graph-gap-audit-list">
                       @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-search') {
                         <li>
@@ -1047,7 +1077,12 @@
                         </li>
                       }
                     </ul>
-                    <p class="eyebrow">Amend to fix GAPs</p>
+                  </app-collapsible-section>
+                  <app-collapsible-section
+                    prefsKey="task-analyze:amend-gaps"
+                    title="Amend to fix GAPs"
+                    [summary]="graphGapAmendSectionSummary()"
+                  >
                     <ul class="graph-gap-audit-list">
                       @for (row of store.graphGapAuditPartitions(); track row.graph_id + '-amend') {
                         <li>
@@ -1065,31 +1100,29 @@
                         </li>
                       }
                     </ul>
-                  }
-                <div class="discovery-start-actions">
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.refreshGraphGapAuditSelection()">Reset lists (search all · amend open)</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.syncTaskGraphsToGit()">1. Sync &amp; push task graphs</button>
-                  <button type="button" class="accent" [disabled]="store.busy() || store.graphGapAuditSearchIds().length === 0 || store.graphGapAuditAmendIds().length === 0" (click)="store.runScopedGraphGapAudit()">2. Run gap audit (Send)</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.applyGapAuditFromLastAssistant()">3. Apply gap audit from last reply</button>
-                  <button type="button" class="ghost" [disabled]="store.busy()" (click)="store.pullTaskGraphsFromSourceBranch()">Pull task graphs from Source Branch</button>
-                </div>
-              </section>
-              <section class="decision-ledger-panel task-analyze-panel" aria-labelledby="decision-ledger-heading">
-                <h3 id="decision-ledger-heading" class="eyebrow">Project decisions (ledger)</h3>
-                @if (store.decisionLedgerEntries().length === 0) {
-                  <p class="eyebrow">No decisions recorded yet. Grilling answers are saved to the ledger when you Send.</p>
-                } @else {
-                  <ul class="decision-ledger-list">
-                    @for (entry of store.decisionLedgerEntries(); track entry.decision_id) {
-                      <li>
-                        <strong>{{ entry.decision_id }}</strong>
-                        — {{ entry.chosen_option }}
-                        <span class="muted">({{ entry.status }}, {{ entry.source_task_id }})</span>
-                      </li>
-                    }
-                  </ul>
+                  </app-collapsible-section>
                 }
-              </section>
+
+                <app-collapsible-section
+                  prefsKey="task-analyze:project-decisions"
+                  title="Decisions for this graph (shared ledger)"
+                  [summary]="taskAnalyzeDecisionsSectionSummary(task.task_id)"
+                >
+                  @if (taskAnalyzeLedgerEntries(task.task_id).length === 0) {
+                    <p class="eyebrow">No applicable ledger decisions yet. Agents record decisions with BATTLEPLAN_DECISION tokens; grilling answers are promoted into the shared ledger when you Send.</p>
+                  } @else {
+                    <ul class="decision-ledger-list" id="decision-ledger-heading" data-testid="analyze-decision-ledger-list">
+                      @for (entry of taskAnalyzeLedgerEntries(task.task_id); track entry.decision_id) {
+                        <li data-testid="analyze-decision-entry" [attr.data-decision-id]="entry.decision_id">
+                          <strong>{{ entry.decision_id }}</strong>
+                          — {{ entry.chosen_option }}
+                          <span class="muted">{{ ledgerEntryProvenanceLabel(entry) }}</span>
+                        </li>
+                      }
+                    </ul>
+                  }
+                </app-collapsible-section>
+              </div>
             }
             @if (taskPageTab() === 'chat') {
                 <div class="task-chat-chrome">
@@ -2165,7 +2198,7 @@
 </div>
 
 @if (unsavedPromptOpen()) {
-  <div class="modal-backdrop" role="presentation">
+  <div class="modal-backdrop" role="presentation" data-testid="unsaved-changes-modal">
     <section class="modal" role="dialog" aria-labelledby="unsaved-title" aria-describedby="unsaved-desc">
       <header class="panel-head">
         <h2 id="unsaved-title">Unsaved changes!</h2>
@@ -2489,32 +2522,6 @@
       <div class="modal-actions">
         <span class="grow"></span>
         <button type="button" class="ghost" (click)="closeGraphOrchestrationBlockersModal()">Close</button>
-      </div>
-    </section>
-  </div>
-}
-
-@if (orchestrationStructuralModalOpen()) {
-  <div class="modal-backdrop" role="presentation" (click)="closeOrchestrationStructuralModal()">
-    <section
-      class="modal orchestration-blockers-modal"
-      role="dialog"
-      aria-labelledby="orchestration-structural-title"
-      (click)="$event.stopPropagation()"
-    >
-      <h2 id="orchestration-structural-title">Orchestration graph changes — approval required</h2>
-      @if (store.orchestrationPendingStructural(); as pending) {
-        <p class="eyebrow">{{ pending.proposal.ops.length }} proposed op(s) from gap audit {{ pending.audit_id }}</p>
-        <ul class="orchestration-structural-op-list">
-          @for (op of pending.proposal.ops; track $index) {
-            <li><code>{{ op.op }}</code> @if (op.op === 'add_edge') { {{ op.from }} → {{ op.to }} } @else if (op.op === 'patch_node') { {{ op.task_id }} }</li>
-          }
-        </ul>
-      }
-      <div class="modal-actions">
-        <span class="grow"></span>
-        <button type="button" class="ghost" [disabled]="store.busy()" (click)="rejectOrchestrationStructural()">Reject all</button>
-        <button type="button" class="primary" [disabled]="store.busy()" (click)="approveOrchestrationStructural()">Approve selected</button>
       </div>
     </section>
   </div>

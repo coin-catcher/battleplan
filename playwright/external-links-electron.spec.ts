@@ -1,0 +1,67 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test, expect } from '@playwright/test';
+import { _electron as electron } from 'playwright';
+import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
+
+const EXTERNAL_URL = 'https://example.test/battleplan-e2e-external-link';
+
+test.describe('External links (Electron)', () => {
+  test('chat link does not open a new BrowserWindow and logs openExternal', async () => {
+    const mainPath = path.join(process.cwd(), 'dist-electron/electron/main.js');
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bp-links-e2e-'));
+    const userData = electronUserDataDir(tempRoot);
+    const projectsRoot = path.join(userData, 'projects');
+    const { project } = await seedElectronUserDataProjects(projectsRoot);
+    const logPath = path.join(tempRoot, 'open-external.log');
+    await fs.writeFile(logPath, '', 'utf8');
+
+    const repo = new (await import('../electron/file-repository')).FileRepository(projectsRoot);
+    await repo.saveMessage({
+      message_id: 'msg-e2e-link',
+      scope: 'project',
+      project_id: project.project_id,
+      role: 'assistant',
+      content: `See [workflow run](${EXTERNAL_URL}) for details.`,
+      created_at: '2026-01-01T18:00:00.000Z',
+    });
+
+    const app = await electron.launch({
+      args: [mainPath, `--user-data-dir=${userData}`],
+      env: {
+        ...process.env,
+        ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+        BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG: logPath,
+      },
+    });
+
+    try {
+      const window = await app.firstWindow();
+      await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
+      await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
+
+      await window.locator('[data-node-id="project"]').click();
+      await window.getByRole('tab', { name: 'Chat' }).click();
+      const link = window.locator('.chat-transcript-scroll a[href]').filter({ hasText: 'workflow run' });
+      await expect(link).toBeVisible({ timeout: 15_000 });
+      await expect(link).toHaveAttribute('title', EXTERNAL_URL);
+
+      const beforeWindows = app.windows().length;
+      await link.click({ noWaitAfter: true });
+      await window.waitForTimeout(500);
+      expect(app.windows().length).toBe(beforeWindows);
+
+      const log = await fs.readFile(logPath, 'utf8');
+      expect(log).toContain(EXTERNAL_URL);
+
+      await window.screenshot({
+        path: '/opt/cursor/artifacts/electron-chat-external-link-tooltip.png',
+        fullPage: true,
+      });
+    } finally {
+      await app.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+});

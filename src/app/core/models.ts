@@ -127,6 +127,14 @@ export interface Project {
   gap_audit_history_by_graph?: Record<string, import('./orchestration-gap-audit').GapAuditHistoryEntry[]>;
   /** Rule–rule and task–rule conflicts awaiting human review (9-RC). */
   decision_conflicts_pending?: import('./decision-conflict-queue').DecisionConflictQueueItem[];
+  /** E-review sub-branches (BATTLEPLAN_REVIEW_REQUIRED). */
+  planning_reviews_pending?: import('./planning-review-queue').PlanningReviewQueueItem[];
+  /** High blast-radius confirm requests (BATTLEPLAN_DECISION_CONFIRM_REQUEST). */
+  decision_confirms_pending?: import('./decision-confirm-queue').DecisionConfirmQueueItem[];
+  /** GitHub Actions develop gate snapshot for Needs attention. */
+  develop_ci_attention?: import('./develop-ci-status').DevelopCiAttentionState;
+  /** Decision 7 impact-analysis gate awaiting E-review. */
+  impact_analysis_attention?: import('./impact-analysis-attention').ImpactAnalysisAttentionState;
   created_at: string;
   updated_at: string;
 }

@@ -1,6 +1,11 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { upsertProjectTaskInList } from './task-store-list';
 import { BattleplanApi } from '../api/battleplan-api.service';
+import { mergeWorkspaceAreas, type WorkspaceChangeArea } from '../core/workspace-change';
+import type { DecisionLedgerEntry } from '../core/decision-ledger';
+import { ledgerEntriesForTaskAnalyze } from '../core/decision-ledger-ui';
+import { suggestMindmapPinForNewTask } from '../core/mindmap-pin-suggest';
+import { graphEdgesForRun } from '../core/task-ready';
 import { AppPreferences } from '../data/app-preferences.service';
 import { ProjectService } from './project.service';
 import { MindmapPlacementService } from './mindmap-placement.service';
@@ -152,8 +157,6 @@ import {
   logGraphTabTrace,
   summarizeTaskGraphEdges,
 } from '../core/task-graph-tab-debug';
-import { graphEdgesForRun } from '../core/task-ready';
-
 const POLL_INTERVAL_MS = 3000;
 const POLL_ATTEMPTS = 300;
 const GENERATE_TASKS_JSON_REPAIR_ATTEMPTS = 2;
@@ -225,7 +228,13 @@ export class BattleplanStore {
       reloadProjects: () => this.reloadProjects(),
       refreshOutput: (task) => this.refreshOutput(task),
     });
+    this.api.onWorkspaceChange((event) => this.scheduleWorkspaceIngest(event.project_id, event.areas));
   }
+
+  readonly mindmapHighlightedTaskIds = signal<string[]>([]);
+  private workspaceIngestTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingWorkspaceAreas: WorkspaceChangeArea[] = [];
+  private mindmapHighlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly projects = signal<Project[]>([]);
   readonly projectId = signal<string | null>(null);
@@ -251,6 +260,9 @@ export class BattleplanStore {
   private readonly pendingChangesByProject = signal<Record<string, PendingChange[]>>({});
   private readonly pendingSyncGeneration = new Map<string, number>();
   readonly pendingChangesSyncing = signal(false);
+  /** Inline pending-changes panel status (Saving… / Refreshing…). */
+  readonly pendingChangesPhase = signal<'idle' | 'saving' | 'refreshing'>('idle');
+  readonly editorSaveError = signal<string | null>(null);
   readonly pendingChanges = computed(() => {
     const projectId = this.projectId();
     if (!projectId) return [];
@@ -689,12 +701,33 @@ export class BattleplanStore {
   readonly decisionConflictsPending = computed(
     () => this.project()?.decision_conflicts_pending ?? [],
   );
+  readonly planningReviewsPending = computed(() => this.project()?.planning_reviews_pending ?? []);
+  readonly decisionConfirmsPending = computed(() => this.project()?.decision_confirms_pending ?? []);
+  readonly developCiAttention = computed(() => this.project()?.develop_ci_attention);
+  readonly impactAnalysisAttention = computed(() => this.project()?.impact_analysis_attention);
+
+  readonly developCiNeedsAttention = computed(() => {
+    const state = this.developCiAttention();
+    return state?.status === 'red';
+  });
+
+  readonly impactAnalysisNeedsAttention = computed(() => {
+    const state = this.impactAnalysisAttention();
+    return state?.status === 'pending';
+  });
+
   readonly needsAttentionCount = computed(() => {
     const structural = this.orchestrationPendingStructural();
-    const approvals = structural?.status === 'pending' ? 1 : 0;
-    const conflicts = (this.decisionConflictsPending() ?? []).filter((row) => row.status === 'pending').length;
-    return approvals + conflicts;
+    let count = structural?.status === 'pending' ? 1 : 0;
+    count += this.planningReviewsPending().filter((row) => row.status === 'pending' || row.status === 'stale').length;
+    count += this.decisionConflictsPending().filter((row) => row.status === 'pending').length;
+    count += this.decisionConfirmsPending().filter((row) => row.status === 'pending').length;
+    if (this.developCiNeedsAttention()) count += 1;
+    if (this.impactAnalysisNeedsAttention()) count += 1;
+    return count;
   });
+
+  readonly hasNeedsAttentionItems = computed(() => Boolean(this.project()) && this.needsAttentionCount() > 0);
   readonly needsAttentionDrawerOpen = signal(false);
   readonly needsAttentionActiveTab = signal<'approvals' | 'conflicts' | 'pending'>('approvals');
   readonly orchestrationGapAuditAmendmentLog = computed(
@@ -935,6 +968,7 @@ export class BattleplanStore {
         await this.recoverGraphOrchestrationForProject(projectId);
         await this.reloadTasks();
         await this.reloadAgents(projectId);
+        await this.loadDecisionLedger();
         this.applyConversation(await this.api.listProjectMessages(projectId));
         await this.refreshPendingChanges();
         this.syncDoingBackgroundWatches();
@@ -1089,6 +1123,11 @@ export class BattleplanStore {
     }
   }
 
+  schedulePendingChangesRefresh(): void {
+    this.pendingChangesPhase.set('refreshing');
+    void this.refreshPendingChanges();
+  }
+
   async refreshPendingChanges(): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
@@ -1108,6 +1147,9 @@ export class BattleplanStore {
     const tasksSnapshot = this.tasks();
     const codeOutputsSnapshot = { ...this.codeOutputs() };
     const researchOutputsSnapshot = { ...this.researchOutputs() };
+    if (this.pendingChangesPhase() === 'idle') {
+      this.pendingChangesPhase.set('refreshing');
+    }
     this.pendingChangesSyncing.set(true);
     try {
       const rows = await this.api.recomputePendingChanges(projectId, {
@@ -1121,7 +1163,10 @@ export class BattleplanStore {
       if (!isCurrentSync()) return;
       this.setPendingChangesForProject(projectId, await this.api.listPendingChanges(projectId));
     } finally {
-      if (isCurrentSync()) this.pendingChangesSyncing.set(false);
+      if (isCurrentSync()) {
+        this.pendingChangesSyncing.set(false);
+        if (this.pendingChangesPhase() === 'refreshing') this.pendingChangesPhase.set('idle');
+      }
     }
   }
 
@@ -1426,6 +1471,37 @@ export class BattleplanStore {
     });
   }
 
+  /** Fast editor save: persists without blocking on chat sync or pending-change GitHub compare. */
+  async saveProjectFromEditor(patch: Parameters<BattleplanStore['saveProject']>[0]): Promise<boolean> {
+    const project = this.project();
+    if (!project) return false;
+    this.editorSaveError.set(null);
+    this.pendingChangesPhase.set('saving');
+    try {
+      await this.run(async () => {
+        const updated = await this.api.updateProject(project.project_id, patch);
+        this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
+        void this.api.listProjectMessages(project.project_id, { syncAgent: false }).then((page) => {
+          if (this.projectId() === project.project_id && this.watchingProjectChat(project.project_id)) {
+            this.applyConversation(page);
+          }
+        });
+      });
+      if (this.error()) {
+        this.editorSaveError.set(this.error());
+        this.pendingChangesPhase.set('idle');
+        return false;
+      }
+      this.schedulePendingChangesRefresh();
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Save failed.';
+      this.editorSaveError.set(message);
+      this.pendingChangesPhase.set('idle');
+      return false;
+    }
+  }
+
   async saveProject(patch: {
     title: string;
     repo_url: string;
@@ -1453,6 +1529,49 @@ export class BattleplanStore {
     });
   }
 
+  async saveEditorProjectFromEditor(patch: {
+    title: string;
+    repo_url: string;
+    release_source_ref?: string;
+    /** @deprecated use release_source_ref */
+    starting_ref?: string;
+    github_pat: string;
+    dar: string;
+    initial_prompt?: string;
+  }): Promise<boolean> {
+    const editor = this.editorProject();
+    if (!editor) return false;
+    this.editorSaveError.set(null);
+    this.pendingChangesPhase.set('saving');
+    try {
+      await this.run(async () => {
+        const updated = await this.api.updateProject(editor.project_id, patch);
+        this.projects.update((projects) => projects.map((item) => item.project_id === updated.project_id ? updated : item));
+        const task = this.selectedTask();
+        if (task?.subproject_id === editor.project_id && patch.title.trim() !== task.title) {
+          this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, { title: patch.title.trim() }));
+        }
+        void this.api.listProjectMessages(editor.project_id, { syncAgent: false }).then((page) => {
+          if (this.projectId() === editor.project_id && this.watchingProjectChat(editor.project_id)) {
+            this.applyConversation(page);
+          }
+        });
+      });
+      if (this.error()) {
+        this.editorSaveError.set(this.error());
+        this.pendingChangesPhase.set('idle');
+        return false;
+      }
+      this.schedulePendingChangesRefresh();
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Save failed.';
+      this.editorSaveError.set(message);
+      this.pendingChangesPhase.set('idle');
+      return false;
+    }
+  }
+
   async saveEditorProject(patch: {
     title: string;
     repo_url: string;
@@ -1472,7 +1591,7 @@ export class BattleplanStore {
       if (task?.subproject_id === editor.project_id && patch.title.trim() !== task.title) {
         this.replaceTask(await this.api.updateTask(task.project_id, task.task_id, { title: patch.title.trim() }));
       }
-      this.applyConversation(await this.api.listProjectMessages(editor.project_id));
+      this.applyConversation(await this.api.listProjectMessages(editor.project_id, { syncAgent: false }));
       this.notice.set('Subproject saved.');
     });
   }
@@ -2437,6 +2556,42 @@ export class BattleplanStore {
     });
   }
 
+  async saveTaskFromEditor(patch: Parameters<BattleplanStore['saveTask']>[0]): Promise<boolean> {
+    const task = this.selectedTask();
+    if (!task) return false;
+    this.editorSaveError.set(null);
+    this.pendingChangesPhase.set('saving');
+    try {
+      await this.run(async () => {
+        const updated = await this.api.updateTask(task.project_id, task.task_id, patch);
+        this.replaceTask(updated);
+        await this.reloadTasks({ skipPendingRefresh: true });
+        if (this.canShowGraphGapAudit(updated)) {
+          this.refreshGraphGapAuditSelection();
+        }
+        void this.api.listTaskMessages(task.task_id, { syncAgent: false }).then((page) => {
+          if (this.watchingTaskChat(task.task_id, this.selection())) {
+            this.applyTaskConversation(page);
+          }
+        }).catch(() => {
+          // Conversation refresh is best-effort after editor save.
+        });
+      });
+      if (this.error()) {
+        this.editorSaveError.set(this.error());
+        this.pendingChangesPhase.set('idle');
+        return false;
+      }
+      this.schedulePendingChangesRefresh();
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Save failed.';
+      this.editorSaveError.set(message);
+      this.pendingChangesPhase.set('idle');
+      return false;
+    }
+  }
+
   async saveTask(patch: {
     title: string;
     dar?: string;
@@ -2611,6 +2766,19 @@ export class BattleplanStore {
     this.decisionLedgerEntries.set(entries);
   }
 
+  /** Shared ledger rows applicable to a task (Analyze tab) — never task-local copies. */
+  applicableLedgerEntriesForTask(taskId: string): DecisionLedgerEntry[] {
+    const project = this.project();
+    if (!project) return [];
+    const task = this.tasks().find((row) => row.task_id === taskId);
+    if (!task) return [];
+    return ledgerEntriesForTaskAnalyze(this.decisionLedgerEntries(), task, project);
+  }
+
+  taskTitleById(): Map<string, string> {
+    return new Map(this.tasks().map((task) => [task.task_id, task.title]));
+  }
+
   async approveOrchestrationStructuralProposal(selectedOpIndexes?: number[]): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
@@ -2632,8 +2800,15 @@ export class BattleplanStore {
     });
   }
 
-  openNeedsAttentionDrawer(tab: 'approvals' | 'conflicts' | 'pending' = 'approvals'): void {
-    this.needsAttentionActiveTab.set(tab);
+  preferredNeedsAttentionTab(): 'approvals' | 'conflicts' | 'pending' {
+    if (this.decisionConflictsPending().some((row) => row.status === 'pending')) return 'conflicts';
+    if (this.decisionConfirmsPending().some((row) => row.status === 'pending')) return 'pending';
+    return 'approvals';
+  }
+
+  openNeedsAttentionDrawer(tab?: 'approvals' | 'conflicts' | 'pending'): void {
+    const resolved = tab ?? this.preferredNeedsAttentionTab();
+    this.needsAttentionActiveTab.set(resolved);
     this.needsAttentionDrawerOpen.set(true);
   }
 
@@ -2648,6 +2823,161 @@ export class BattleplanStore {
       await this.api.resolveDecisionConflict(projectId, conflictId, status);
       await this.reloadProjects();
     });
+  }
+
+  async mergeDecisionConflictReview(conflictId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const steer = await this.api.mergeDecisionConflictReview(projectId, conflictId);
+      await this.reloadProjects();
+      this.notice.set(steer ?? 'Review branch merged into working branch.');
+    });
+  }
+
+  async rejectDecisionConflictReview(conflictId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.rejectDecisionConflictReview(projectId, conflictId);
+      await this.reloadProjects();
+    });
+  }
+
+  async mergePlanningReview(reviewId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      const steer = await this.api.mergePlanningReview(projectId, reviewId);
+      await this.reloadProjects();
+      this.notice.set(steer ?? 'E-review branch merged.');
+    });
+  }
+
+  async rejectPlanningReview(reviewId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.rejectPlanningReview(projectId, reviewId);
+      await this.reloadProjects();
+    });
+  }
+
+  async refreshDevelopCiAttention(force = false): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId || !this.project()?.repo_url?.trim()) return;
+    if (!force && this.busy()) return;
+    try {
+      const state = await this.api.refreshDevelopCiAttention(projectId);
+      await this.reloadProjects();
+      if (state.status === 'green') {
+        this.notice.set('Develop CI is green.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.notice.set(message);
+    }
+  }
+
+  async clearImpactAnalysisAttention(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.clearImpactAnalysisAttention(projectId);
+      await this.reloadProjects();
+    });
+  }
+
+  async updateDecisionLedgerEntry(
+    decisionId: string,
+    patch: Partial<Pick<import('../core/decision-ledger').DecisionLedgerEntry, 'chosen_option' | 'rationale' | 'question' | 'tags'>>,
+  ): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.updateDecisionLedgerEntry(projectId, decisionId, patch);
+      await this.loadDecisionLedger();
+    });
+  }
+
+  async revokeDecisionLedgerEntry(decisionId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.revokeDecisionLedgerEntry(projectId, decisionId);
+      await this.loadDecisionLedger();
+    });
+  }
+
+  async supersedeDecisionLedgerEntry(
+    targetDecisionId: string,
+    replacement: DecisionLedgerEntry,
+  ): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.supersedeDecisionLedgerEntry(projectId, targetDecisionId, replacement);
+      await this.loadDecisionLedger();
+    });
+  }
+
+  async confirmPendingDecision(confirmId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.confirmPendingDecision(projectId, confirmId);
+      await this.reloadProjects();
+      await this.loadDecisionLedger();
+    });
+  }
+
+  async rejectPendingDecision(confirmId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.rejectPendingDecision(projectId, confirmId);
+      await this.reloadProjects();
+    });
+  }
+
+  async comparePlanningReviewDiff(reviewBranch: string) {
+    const projectId = this.projectId();
+    if (!projectId) {
+      return { ahead_by: 0, behind_by: 0, commits: [] as Array<{ sha: string; message: string }> };
+    }
+    return this.api.comparePlanningReviewDiff(projectId, reviewBranch);
+  }
+
+  async revertGapAuditAmendment(auditId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.revertOrchestrationGapAuditAmendment(projectId, auditId);
+      await this.reloadTasks();
+      await this.refreshOrchestrationUiState();
+    });
+  }
+
+  private developCiPollTimer: ReturnType<typeof setTimeout> | undefined;
+  private developCiPollBackoffMs = 60_000;
+
+  scheduleDevelopCiPolling(): void {
+    if (this.developCiPollTimer) clearTimeout(this.developCiPollTimer);
+    const project = this.project();
+    if (!project?.repo_url?.trim() || !project.github_pat?.trim()) return;
+    const delay = this.developCiPollBackoffMs;
+    this.developCiPollTimer = setTimeout(() => {
+      void this.refreshDevelopCiAttention(false).finally(() => {
+        this.developCiPollBackoffMs = Math.min(300_000, Math.floor(this.developCiPollBackoffMs * 1.25));
+        this.scheduleDevelopCiPolling();
+      });
+    }, delay);
+  }
+
+  stopDevelopCiPolling(): void {
+    if (this.developCiPollTimer) clearTimeout(this.developCiPollTimer);
+    this.developCiPollTimer = undefined;
+    this.developCiPollBackoffMs = 60_000;
   }
 
   async readProjectScoringConfig(projectId: string) {
@@ -3395,6 +3725,7 @@ export class BattleplanStore {
     this.syncProjectContext(project);
     if (this.projectId() === project.project_id) {
       void this.loadDecisionLedger();
+      this.scheduleDevelopCiPolling();
     }
   }
 
@@ -3413,7 +3744,7 @@ export class BattleplanStore {
     }
   }
 
-  private async reloadTasks(): Promise<void> {
+  private async reloadTasks(options?: { skipPendingRefresh?: boolean }): Promise<void> {
     const projectId = this.projectId();
     if (!projectId) return;
     const tasks = await this.api.listTasks(projectId);
@@ -3426,7 +3757,9 @@ export class BattleplanStore {
     }));
     this.codeOutputs.set(code);
     this.researchOutputs.set(research);
-    await this.refreshPendingChanges();
+    if (!options?.skipPendingRefresh) {
+      await this.refreshPendingChanges();
+    }
     const fresh = (await this.api.listProjects()).find((item) => item.project_id === projectId);
     if (fresh) {
       this.applyProject(fresh);
@@ -3494,6 +3827,60 @@ export class BattleplanStore {
   /** @deprecated Use upsertTask — kept as alias for existing call sites. */
   private replaceTask(task: ProjectTask): void {
     this.upsertTask(task);
+  }
+
+  isMindmapTaskHighlighted(taskId: string): boolean {
+    return this.mindmapHighlightedTaskIds().includes(taskId);
+  }
+
+  private scheduleWorkspaceIngest(projectId: string, areas: WorkspaceChangeArea[]): void {
+    if (projectId !== this.projectId()) return;
+    this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
+    if (this.workspaceIngestTimer) clearTimeout(this.workspaceIngestTimer);
+    this.workspaceIngestTimer = setTimeout(() => {
+      void this.ingestWorkspaceChanges();
+    }, 80);
+  }
+
+  private async ingestWorkspaceChanges(): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    const project = this.project();
+    if (!project) return;
+    const areas = [...this.pendingWorkspaceAreas];
+    this.pendingWorkspaceAreas = [];
+    if (areas.includes('ledger')) {
+      await this.loadDecisionLedger();
+    }
+  const prevTasks = this.tasks();
+  const prevIds = new Set(prevTasks.map((task) => task.task_id));
+    await this.refreshOrchestrationUiState();
+    const nextTasks = this.tasks();
+    const newTasks = nextTasks.filter((task) => !prevIds.has(task.task_id));
+    if (newTasks.length) {
+      const edges = graphEdgesForRun(project, nextTasks);
+      const placed: string[] = [];
+      for (const task of newTasks) {
+        const pin = suggestMindmapPinForNewTask({ project, task, tasks: nextTasks, edges });
+        if (!pin) continue;
+        const updated = await this.api.updateTask(projectId, task.task_id, { map_x: pin.x, map_y: pin.y });
+        this.upsertTask(updated);
+        placed.push(task.task_id);
+      }
+      if (placed.length) {
+        this.flashMindmapTasks(placed);
+      }
+    }
+  }
+
+  private flashMindmapTasks(taskIds: string[]): void {
+    const merged = [...new Set([...this.mindmapHighlightedTaskIds(), ...taskIds])];
+    this.mindmapHighlightedTaskIds.set(merged);
+    if (this.mindmapHighlightTimer) clearTimeout(this.mindmapHighlightTimer);
+    this.mindmapHighlightTimer = setTimeout(() => {
+      const remaining = this.mindmapHighlightedTaskIds().filter((id) => !taskIds.includes(id));
+      this.mindmapHighlightedTaskIds.set(remaining);
+    }, 2400);
   }
 
   /** Replace the full task list after engine load (reload, reorder, tab restore). */

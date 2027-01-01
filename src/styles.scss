@@ -715,13 +715,61 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .pending-changes-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
+.pending-changes-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .pending-changes-head h2 {
   margin: 0;
   font-size: 0.95rem;
+}
+.pending-inline-status {
+  font-size: 0.72rem;
+  color: var(--text-muted, #9aa0a6);
+}
+.pending-save-error {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  color: #c44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bp-link-context-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 8rem;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border-muted, #444);
+  background: var(--panel-bg, #1e1e1e);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+}
+.bp-link-context-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.bp-link-context-menu button:hover {
+  background: rgb(255 255 255 / 8%);
 }
 .pending-changes-actions {
   display: flex;
@@ -1182,6 +1230,20 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   padding-top: 0;
   flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
+}
+
+.panel.project-page {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  gap: 12px;
+}
+
+.panel.project-page.project-page--chat {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .panel.task-page > .task-page-header,
@@ -1195,6 +1257,19 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.task-page-body--scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 12px;
+}
+
+.task-analyze-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: min-content;
 }
 
 .task-page-body > .task-details-panel,
@@ -1269,8 +1344,19 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   display: grid;
   gap: 12px;
   padding: 12px 0 0;
-  max-height: min(45vh, 420px);
-  overflow: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.project-decisions,
+.scoring-config-form {
+  flex: none;
+  min-height: 0;
+}
+
+.panel.project-page.project-page--chat > .chat-transcript-scroll {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .project-prompts-panel .field {
@@ -1307,10 +1393,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 
 .task-analyze-panel {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 0 12px;
+  flex: none;
+  overflow: visible;
+  padding: 0;
 }
 
 .task-page-header {
@@ -1876,10 +1961,29 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   padding: 6px 8px 0;
   position: relative;
   z-index: 2;
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.orchestration-toolbar .needs-attention-badge.has-items {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.map-node.map-node-live-new {
+  animation: mindmap-node-flash 2.4s ease-out 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes mindmap-node-flash {
+  0% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+  100% { box-shadow: none; }
 }
 
 .orchestration-toolbar .needs-attention-badge,

@@ -16,4 +16,8 @@ describe('external link routing', () => {
     expect(shouldOpenInSystemBrowser('javascript:alert(1)')).toBe(false);
     expect(shouldOpenInSystemBrowser('file:///etc/passwd')).toBe(false);
   });
+
+  it('opens mailto externally', () => {
+    expect(shouldOpenInSystemBrowser('mailto:team@example.com')).toBe(true);
+  });
 });

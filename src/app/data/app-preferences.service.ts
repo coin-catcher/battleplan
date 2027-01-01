@@ -20,6 +20,8 @@ export interface AppPreferencesDocument {
   open_project_ids: string[];
   window_maximized: boolean;
   window_bounds: AppWindowBounds | null;
+  /** Collapsed right-panel section ids → true when collapsed. */
+  panel_sections_collapsed?: Record<string, boolean>;
 }
 
 const CURSOR_KEY = 'battleplan-cursor-api-key';
@@ -29,6 +31,7 @@ const PANE_KEY = 'battleplan-pane-width';
 const CURRENT_PROJECT_KEY = 'battleplan-current-project';
 const AUTO_SAVE_KEY = 'battleplan-auto-save';
 const OPEN_PROJECTS_KEY = 'battleplan-open-project-ids';
+const PANEL_SECTIONS_KEY = 'battleplan-panel-sections-collapsed';
 
 @Injectable({ providedIn: 'root' })
 export class AppPreferences {
@@ -43,6 +46,7 @@ export class AppPreferences {
     open_project_ids: [],
     window_maximized: false,
     window_bounds: null,
+    panel_sections_collapsed: {},
   };
 
   async restore(): Promise<void> {
@@ -58,6 +62,7 @@ export class AppPreferences {
         open_project_ids: normalizeOpenProjectIds(config.open_project_ids),
         window_maximized: Boolean(config.window_maximized),
         window_bounds: normalizeWindowBounds(config.window_bounds),
+        panel_sections_collapsed: normalizePanelSectionsCollapsed(config.panel_sections_collapsed),
       };
     } else {
       this.cached = {
@@ -70,9 +75,19 @@ export class AppPreferences {
         open_project_ids: normalizeOpenProjectIds(readJsonArray(localStorage.getItem(OPEN_PROJECTS_KEY))),
         window_maximized: false,
         window_bounds: null,
+        panel_sections_collapsed: normalizePanelSectionsCollapsed(readJsonRecord(localStorage.getItem(PANEL_SECTIONS_KEY))),
       };
     }
     this.ready.set(this.cached.cursor_api_key.trim().length > 0);
+  }
+
+  panelSectionsCollapsed(): Record<string, boolean> {
+    return { ...(this.cached.panel_sections_collapsed ?? {}) };
+  }
+
+  async savePanelSectionsCollapsed(map: Record<string, boolean>): Promise<void> {
+    this.cached.panel_sections_collapsed = { ...map };
+    await this.persist({ panel_sections_collapsed: this.cached.panel_sections_collapsed });
   }
 
   currentProjectId(): string | null {
@@ -182,7 +197,30 @@ export class AppPreferences {
     if (patch.open_project_ids !== undefined) {
       localStorage.setItem(OPEN_PROJECTS_KEY, JSON.stringify(patch.open_project_ids));
     }
+    if (patch.panel_sections_collapsed !== undefined) {
+      localStorage.setItem(PANEL_SECTIONS_KEY, JSON.stringify(patch.panel_sections_collapsed));
+    }
   }
+}
+
+function readJsonRecord(raw: string | null): unknown {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function normalizePanelSectionsCollapsed(value: unknown): Record<string, boolean> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [key, collapsed] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof key === 'string' && key.trim() && typeof collapsed === 'boolean') {
+      out[key.trim()] = collapsed;
+    }
+  }
+  return out;
 }
 
 function readJsonArray(raw: string | null): unknown {

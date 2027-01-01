@@ -179,11 +179,41 @@ import {
   queueItemsFromRuleConflictReport,
   withheldDecisionIdsFromConflicts,
 } from '../core/decision-conflict-queue';
-import { extractDecisionsFromTranscript } from '../core/decision-ledger-extract';
 import {
+  collectPromotableDecisionsFromMessages,
+  filterNewLedgerEntries,
+} from '../core/decision-ledger-promote';
+import {
+  tryParseBattleplanDecisionConfirmRequestFromAssistant,
   tryParseBattleplanDecisionFromAssistant,
   tryParseBattleplanRuleConflictFromAssistant,
 } from '../core/decision-plain-line-parse';
+import { queueItemFromConfirmRequest } from '../core/decision-confirm-queue';
+import { fetchDevelopCiAttention } from '../core/develop-ci-github';
+import type { DevelopCiAttentionState } from '../core/develop-ci-status';
+import {
+  inferReviewBranchKind,
+  prunePlanningReviewsForNewItem,
+  type PlanningReviewQueueItem,
+} from '../core/planning-review-queue';
+import {
+  deletePlanningReviewBranch,
+  compareReviewBranchDiffSummary,
+  mergePlanningReviewBranch,
+  workingBranchAtQueueTime,
+} from '../core/planning-review-merge';
+import { parsePlanningLifecycleTokens } from '../core/planning-option-e';
+import { fetchBranchHeadSha } from '../core/github-client';
+import {
+  type WorkspaceChangeArea,
+  type WorkspaceChangeBus,
+} from '../core/workspace-change';
+import { persistDecisionLedgerEntries } from './decision-ledger-engine';
+import {
+  revokeDecision,
+  supersedeDecisionWithEntry,
+  type DecisionLedgerEntry,
+} from '../core/decision-ledger';
 import { appendGapAuditHistoryForGraph, DEFAULT_GAP_AUDIT_MAX_NEW_TASKS_PER_AUDIT } from '../core/orchestration-gap-caps';
 import { evaluatePlanningImpactGate } from '../core/planning-impact-analysis';
 import { DECISION_LEDGER_AGENT_CONTRACT, formatDecisionsAlreadyMadeBlock } from '../core/decision-propagate';
@@ -411,6 +441,14 @@ type QueuedCursorRun = {
   delivery?: 'steer';
 };
 
+/** Test-only delay (Electron env); safe in browser builds (returns 0). */
+function battleplanTestRecomputePendingDelayMs(): number {
+  const host = globalThis as typeof globalThis & {
+    process?: { env?: Record<string, string | undefined> };
+  };
+  return Number(host.process?.env?.['BATTLEPLAN_TEST_RECOMPUTE_PENDING_DELAY_MS'] ?? 0);
+}
+
 export class LocalEngine {
   private readonly queuedCursorRuns = new Map<string, QueuedCursorRun[]>();
   private readonly cursorPendingDialog = new Map<string, GrillingQuestion[]>();
@@ -454,6 +492,8 @@ export class LocalEngine {
     this.orchTrace(projectId, { kind: 'enter', fn: toFn, ...partial });
   }
 
+  private workspaceBus: WorkspaceChangeBus | null = null;
+
   constructor(
     private readonly repo: BattleplanRepository,
     private readonly cursor: CursorClient,
@@ -461,6 +501,34 @@ export class LocalEngine {
     private readonly newId: () => string = () => crypto.randomUUID(),
     private readonly cursorApiKey: () => string = () => '',
   ) {}
+
+  attachWorkspaceChangeBus(bus: WorkspaceChangeBus): void {
+    this.workspaceBus = bus;
+  }
+
+  private touchWorkspace(projectId: string, areas: WorkspaceChangeArea[]): void {
+    this.workspaceBus?.publish(projectId, areas, this.now());
+  }
+
+  private async appendProjectDecisionEntries(
+    project: Project,
+    incoming: DecisionLedgerEntry[],
+  ): Promise<void> {
+    if (!incoming.length) return;
+    await appendDecisionEntries(this.repo, project, incoming, () => this.now());
+    this.touchWorkspace(project.project_id, ['ledger']);
+  }
+
+  private async promoteTaskLocalDecisionsToLedger(projectId: string, taskId: string): Promise<void> {
+    const task = await this.repo.getTask(taskId);
+    if (!task) return;
+    const project = await this.requireProject(projectId);
+    const messages = await this.repo.listTaskMessages(taskId);
+    const existing = await readDecisionLedgerEntries(this.repo, projectId);
+    const candidates = collectPromotableDecisionsFromMessages(messages, task, { at: this.now() });
+    const incoming = filterNewLedgerEntries(candidates, existing);
+    await this.appendProjectDecisionEntries(project, incoming);
+  }
 
   agentHasQueuedCursorRuns(agentId: string): boolean {
     return (this.queuedCursorRuns.get(agentId)?.length ?? 0) > 0;
@@ -1215,6 +1283,7 @@ export class LocalEngine {
       projectId,
       buildTaskGraphsDocument(result.project, result.tasks, { existingGit: existingGraph?.git }),
     );
+    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
     return result.tasks;
   }
 
@@ -1878,6 +1947,10 @@ export class LocalEngine {
     codeOutputs: Record<string, TaskCodeOutput | null>;
     researchOutputs: Record<string, TaskResearchOutput | null>;
   }): Promise<PendingChange[]> {
+    const testDelayMs = battleplanTestRecomputePendingDelayMs();
+    if (testDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, testDelayMs));
+    }
     const project = await this.requireProject(projectId);
     const doc = await this.repo.readTaskGraphsDocument(projectId);
     const docGit = doc?.git ?? null;
@@ -2780,7 +2853,7 @@ export class LocalEngine {
     entries: import('../core/decision-ledger').DecisionLedgerEntry[],
   ): Promise<void> {
     const project = await this.requireProject(projectId);
-    await appendDecisionEntries(this.repo, project, entries, () => this.now());
+    await this.appendProjectDecisionEntries(project, entries);
   }
 
   async completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
@@ -2826,6 +2899,271 @@ export class LocalEngine {
     project.decision_conflicts_pending = pending.map((item) =>
       item.conflict_id === conflictId ? { ...item, status } : item,
     );
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  async mergeDecisionConflictReviewBranch(projectId: string, conflictId: string): Promise<string | undefined> {
+    const project = await this.requireProject(projectId);
+    const row = project.decision_conflicts_pending?.find((item) => item.conflict_id === conflictId);
+    if (!row || row.status !== 'pending') throw new Error('Conflict row not found.');
+    const synthetic: PlanningReviewQueueItem = {
+      review_id: row.conflict_id,
+      review_branch: row.review_branch,
+      kind: inferReviewBranchKind(row.review_branch),
+      source_task_id: row.source_task_id,
+      source_message_id: row.source_message_id,
+      working_branch: workingBranchAtQueueTime(project),
+      created_at: row.created_at,
+      status: 'pending',
+    };
+    const result = await mergePlanningReviewBranch(project, synthetic);
+    if (result.stale) {
+      project.decision_conflicts_pending = (project.decision_conflicts_pending ?? []).map((item) => (
+        item.conflict_id === conflictId ? { ...item, status: 'dismissed' as const } : item
+      ));
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+      throw new Error('Review branch is stale — ask the agent to re-propose on a fresh sub-branch.');
+    }
+    if (result.conflict) {
+      throw new Error('Merge conflict while approving review branch. Resolve on GitHub or reject and re-propose.');
+    }
+    project.decision_conflicts_pending = (project.decision_conflicts_pending ?? []).map((item) => (
+      item.conflict_id === conflictId ? { ...item, status: 'resolved' as const } : item
+    ));
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    return result.steer_message;
+  }
+
+  async rejectDecisionConflictReviewBranch(projectId: string, conflictId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const row = project.decision_conflicts_pending?.find((item) => item.conflict_id === conflictId);
+    if (!row) return;
+    if (row.review_branch.trim()) {
+      try {
+        await deletePlanningReviewBranch(project, row.review_branch);
+      } catch {
+        // Branch may already be gone.
+      }
+    }
+    project.decision_conflicts_pending = (project.decision_conflicts_pending ?? []).map((item) => (
+      item.conflict_id === conflictId ? { ...item, status: 'dismissed' as const } : item
+    ));
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  private async recordAssistantIngestSideEffects(
+    projectId: string,
+    taskId: string,
+    content: string,
+    messageId?: string,
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+  const working = workingBranchAtQueueTime(project);
+    let token: string | undefined;
+    try {
+      token = requireProjectGithubPat(project);
+    } catch {
+      token = undefined;
+    }
+    const slug = token ? repoSlugFromProject(project) : null;
+    const lifecycle = parsePlanningLifecycleTokens(content);
+    if (lifecycle.review_required && lifecycle.review_branches.length) {
+      const existing = project.planning_reviews_pending ?? [];
+      const at = this.now();
+      let next = existing;
+      for (const branch of lifecycle.review_branches) {
+        let base_sha: string | undefined;
+        if (token && slug) {
+          base_sha = (await fetchBranchHeadSha(slug.owner, slug.repo, working, token)) ?? undefined;
+        }
+        const item: PlanningReviewQueueItem = {
+          review_id: this.newId(),
+          review_branch: branch,
+          kind: inferReviewBranchKind(branch),
+          summary: content.split(/\r?\n/).find((line) => line.startsWith('SUMMARY:'))?.slice('SUMMARY:'.length).trim(),
+          source_task_id: taskId,
+          source_message_id: messageId,
+          working_branch: working,
+          base_sha_at_propose: base_sha,
+          created_at: at,
+          status: 'pending',
+        };
+        next = prunePlanningReviewsForNewItem(next, item);
+      }
+      project.planning_reviews_pending = next;
+      project.impact_analysis_attention = {
+        status: 'cleared',
+        summary: 'E-review branch proposed',
+        at,
+        source_task_id: taskId,
+      };
+    }
+    const confirm = tryParseBattleplanDecisionConfirmRequestFromAssistant(content);
+    if (confirm) {
+      const item = queueItemFromConfirmRequest(confirm, {
+        confirm_id: this.newId(),
+        source_task_id: taskId,
+        source_message_id: messageId,
+        at: this.now(),
+      });
+      project.decision_confirms_pending = [...(project.decision_confirms_pending ?? []), item].slice(-50);
+    }
+    const report = tryParseBattleplanRuleConflictFromAssistant(content);
+    if (report) {
+      const item = queueItemsFromRuleConflictReport(report, {
+        conflict_id: this.newId(),
+        source_task_id: taskId,
+        source_message_id: messageId,
+        at: this.now(),
+      });
+      project.decision_conflicts_pending = [...(project.decision_conflicts_pending ?? []), item].slice(-50);
+    }
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    this.touchWorkspace(projectId, ['project', 'needs_attention', 'ledger']);
+  }
+
+  async mergePlanningReview(projectId: string, reviewId: string): Promise<string | undefined> {
+    const project = await this.requireProject(projectId);
+    const row = project.planning_reviews_pending?.find((item) => item.review_id === reviewId);
+    if (!row || row.status !== 'pending') throw new Error('Review row not found.');
+    const result = await mergePlanningReviewBranch(project, row);
+    if (result.stale) {
+      project.planning_reviews_pending = (project.planning_reviews_pending ?? []).map((item) => (
+        item.review_id === reviewId ? { ...item, status: 'stale' as const } : item
+      ));
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+      throw new Error('Review branch is stale — re-propose on a fresh sub-branch.');
+    }
+    if (result.conflict) {
+      throw new Error('Merge conflict (U1). Reject and ask the agent to re-propose.');
+    }
+    project.planning_reviews_pending = (project.planning_reviews_pending ?? []).map((item) => (
+      item.review_id === reviewId ? { ...item, status: 'merged' as const } : item
+    ));
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    return result.steer_message;
+  }
+
+  async comparePlanningReviewDiff(projectId: string, reviewBranch: string) {
+    const project = await this.requireProject(projectId);
+    return compareReviewBranchDiffSummary(project, reviewBranch);
+  }
+
+  async rejectPlanningReview(projectId: string, reviewId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const row = project.planning_reviews_pending?.find((item) => item.review_id === reviewId);
+    if (!row) return;
+    if (row.review_branch.trim()) {
+      try {
+        await deletePlanningReviewBranch(project, row.review_branch);
+      } catch {
+        // ignore missing branch
+      }
+    }
+    project.planning_reviews_pending = (project.planning_reviews_pending ?? []).map((item) => (
+      item.review_id === reviewId ? { ...item, status: 'rejected' as const } : item
+    ));
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  async refreshDevelopCiAttention(projectId: string): Promise<DevelopCiAttentionState> {
+    const project = await this.requireProject(projectId);
+    const token = requireProjectGithubPat(project);
+    const state = await fetchDevelopCiAttention(project, token);
+    project.develop_ci_attention = state;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+    return state;
+  }
+
+  async clearImpactAnalysisAttention(projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    project.impact_analysis_attention = {
+      status: 'cleared',
+      summary: 'Dismissed from Needs attention',
+      at: this.now(),
+    };
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  async updateDecisionLedgerEntry(
+    projectId: string,
+    decisionId: string,
+    patch: Partial<Pick<DecisionLedgerEntry, 'chosen_option' | 'rationale' | 'question' | 'tags'>>,
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    await persistDecisionLedgerEntries(this.repo, project, (entries) => entries.map((entry) => (
+      entry.decision_id === decisionId ? { ...entry, ...patch, decided_at: this.now() } : entry
+    )), () => this.now());
+    this.touchWorkspace(projectId, ['ledger']);
+  }
+
+  async revokeDecisionLedgerEntry(projectId: string, decisionId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    await persistDecisionLedgerEntries(this.repo, project, (entries) => revokeDecision(entries, decisionId, this.now()), () => this.now());
+    this.touchWorkspace(projectId, ['ledger']);
+  }
+
+  async supersedeDecisionLedgerEntry(
+    projectId: string,
+    targetDecisionId: string,
+    replacement: DecisionLedgerEntry,
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    await persistDecisionLedgerEntries(
+      this.repo,
+      project,
+      (entries) => supersedeDecisionWithEntry(entries, targetDecisionId, replacement),
+      () => this.now(),
+    );
+    this.touchWorkspace(projectId, ['ledger']);
+  }
+
+  async confirmPendingDecision(projectId: string, confirmId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const row = project.decision_confirms_pending?.find((item) => item.confirm_id === confirmId);
+    if (!row || row.status !== 'pending') throw new Error('Confirm request not found.');
+    const task = await this.repo.getTask(row.source_task_id);
+    if (!task) throw new Error('Source task missing.');
+    const req = row.request;
+    const entry: DecisionLedgerEntry = {
+      decision_id: `dec-${this.newId()}`,
+      question: req.rule,
+      chosen_option: req.rule,
+      decided_by: 'human',
+      decided_at: this.now(),
+      source_task_id: task.task_id,
+      source_message_id: row.source_message_id,
+      scope: { kind: 'project' },
+      status: 'active',
+      tags: [
+        `rule_type:${req.rule_type}`,
+        ...(req.effective_from ? [`effective_from:${req.effective_from}`] : []),
+        ...(req.effective_until ? [`effective_until:${req.effective_until}`] : []),
+      ],
+    };
+    await this.appendProjectDecisionEntries(project, [entry]);
+    project.decision_confirms_pending = (project.decision_confirms_pending ?? []).map((item) => (
+      item.confirm_id === confirmId ? { ...item, status: 'confirmed' as const } : item
+    ));
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  async rejectPendingDecision(projectId: string, confirmId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    project.decision_confirms_pending = (project.decision_confirms_pending ?? []).map((item) => (
+      item.confirm_id === confirmId ? { ...item, status: 'rejected' as const } : item
+    ));
     project.updated_at = this.now();
     await this.repo.saveProject(project);
   }
@@ -2894,12 +3232,7 @@ export class LocalEngine {
   private async afterTaskReachedDone(projectId: string, taskId: string): Promise<void> {
     const task = await this.repo.getTask(taskId);
     if (!task || task.decision_fallback_scanned_at) return;
-    const messages = await this.repo.listTaskMessages(taskId);
-    const extracted = extractDecisionsFromTranscript(messages, task, { at: this.now() });
-    if (extracted.length) {
-      const project = await this.requireProject(projectId);
-      await appendDecisionEntries(this.repo, project, extracted, () => this.now());
-    }
+    await this.promoteTaskLocalDecisionsToLedger(projectId, taskId);
     task.decision_fallback_scanned_at = this.now();
     task.updated_at = this.now();
     await this.repo.saveTask(task);
@@ -2948,7 +3281,8 @@ export class LocalEngine {
       decided_at: this.now(),
       source_message_id: sourceMessageId,
     });
-    await appendDecisionEntries(this.repo, project, incoming, () => this.now());
+    await this.appendProjectDecisionEntries(project, incoming);
+    void this.promoteTaskLocalDecisionsToLedger(task.project_id, task.task_id);
   }
 
   async sendTaskMessage(
@@ -3722,7 +4056,7 @@ export class LocalEngine {
           const taskRow = await this.repo.getTask(target.taskId);
           if (taskRow) {
             await this.captureAssistantDecisionBlocks(taskRow, content);
-            await this.recordDecisionConflictsFromAssistant(
+            await this.recordAssistantIngestSideEffects(
               taskRow.project_id,
               taskRow.task_id,
               content,
@@ -5179,6 +5513,7 @@ export class LocalEngine {
     nextRun = { ...nextRun, gap_audit: gap, updated_at: this.now() };
     project.graph_orchestration = nextRun;
     await this.repo.saveProject(project);
+    this.touchWorkspace(projectId, ['project', 'orchestration', 'needs_attention']);
     const appendix = this.buildOrchestrationGapAuditAppendix(project, tasks, run, triggerTaskIds);
     const ledger = await readDecisionLedgerEntries(this.repo, projectId);
     const ledgerBlock = ledger.filter((e) => e.status === 'active').slice(0, 50).map(
@@ -5335,6 +5670,7 @@ export class LocalEngine {
     project.updated_at = this.now();
     await this.repo.saveProject(project);
     await this.flushTaskGraphsDocument(projectId);
+    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
     if (deferred) {
       gap.completions_since_last_audit = Math.max(1, gap.auto_gap_audit_cadence_completions);
       nextRun = { ...nextRun, gap_audit: gap };
@@ -5420,6 +5756,16 @@ export class LocalEngine {
     const summary = impact.needs_impact_analysis
       ? `${summaryMarkdown.slice(0, 7500)}\n\n(Impact analysis gate: E-review may be required.)`
       : summaryMarkdown.slice(0, 8000);
+    if (impact.needs_impact_analysis) {
+      project.impact_analysis_attention = {
+        status: 'pending',
+        summary: 'Gap-audit structural proposal triggered Decision 7 impact analysis gate. Create an E-review sub-branch before merging planning files.',
+        at: this.now(),
+        source_task_id: project.graph_orchestration?.gap_audit?.in_flight?.trigger_task_ids?.[0],
+      };
+      project.updated_at = this.now();
+      await this.repo.saveProject(project);
+    }
     gap.pending_structural = {
       proposal_id: proposal.proposal_id,
       audit_id: auditId,
@@ -5507,7 +5853,10 @@ export class LocalEngine {
       decided_by: 'agent',
       at: this.now(),
     });
-    if (entries.length) await appendDecisionEntries(this.repo, project, entries, () => this.now());
+    if (entries.length) {
+      await this.appendProjectDecisionEntries(project, entries);
+    }
+    void this.promoteTaskLocalDecisionsToLedger(task.project_id, task.task_id);
   }
 
   private async record(message: Omit<ChatMessage, 'message_id' | 'created_at'>): Promise<ChatMessage> {
@@ -5579,6 +5928,7 @@ export class LocalEngine {
   }
 
   private async autoDispatchReadyTasks(projectId: string): Promise<void> {
+    try {
     const project = await this.requireProject(projectId);
     const orchStatus = project.graph_orchestration?.status;
     if (orchStatus !== 'running' && orchStatus !== 'paused') return;
@@ -5614,6 +5964,9 @@ export class LocalEngine {
       fn: 'autoDispatchReadyTasks',
       orchestration_run_id: fresh.graph_orchestration!.run_id,
     });
+    } finally {
+      this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
+    }
   }
 
   private async recordOrchestrationCompletions(projectId: string): Promise<string[]> {

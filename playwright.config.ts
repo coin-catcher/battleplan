@@ -6,19 +6,30 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   workers: 1,
-  timeout: 120_000,
+  timeout: 180_000,
   reporter: [['list']],
-  use: {
-    baseURL: 'http://127.0.0.1:4200',
-    trace: 'on-first-retry',
-    navigationTimeout: 60_000,
-    actionTimeout: 30_000,
-    ...devices['Desktop Chrome'],
-  },
-  webServer: {
-    command: 'npm run start',
-    url: 'http://127.0.0.1:4200',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  projects: [
+    {
+      name: 'browser',
+      testIgnore: ['**/*electron*.spec.ts'],
+      use: {
+        baseURL: 'http://127.0.0.1:4200',
+        trace: 'on-first-retry',
+        navigationTimeout: 60_000,
+        actionTimeout: 30_000,
+        ...devices['Desktop Chrome'],
+      },
+      webServer: {
+        command: 'npm run start',
+        url: 'http://127.0.0.1:4200',
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
+    },
+    {
+      name: 'electron',
+      testMatch: ['**/*electron*.spec.ts'],
+      timeout: 240_000,
+    },
+  ],
 });

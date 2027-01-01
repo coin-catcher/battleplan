@@ -1,0 +1,105 @@
+<section class="project-decisions" data-testid="project-decisions-tab">
+  <app-collapsible-section
+    prefsKey="project-decisions:intro"
+    title="Project decisions"
+    summary="Ledger history and filters"
+    headingLevel="h3"
+  >
+    <p class="eyebrow">Ledger history — upcoming rules are UI-only and never sent to agents.</p>
+  </app-collapsible-section>
+
+  @if (upcomingRules().length) {
+    <app-collapsible-section
+      prefsKey="project-decisions:upcoming"
+      title="Upcoming rules"
+      [summary]="upcomingRulesSummary()"
+      headingLevel="h4"
+    >
+      <ul data-testid="decisions-upcoming-section">
+        @for (rule of upcomingRules(); track rule.decision_id) {
+          <li>
+            <strong>{{ rule.decision_id }}</strong> — {{ rule.chosen_option }}
+            @for (badge of badges(rule); track badge) {
+              <span class="badge">{{ badge }}</span>
+            }
+          </li>
+        }
+      </ul>
+    </app-collapsible-section>
+  }
+
+  <app-collapsible-section
+    prefsKey="project-decisions:ledger"
+    title="Ledger entries"
+    [summary]="ledgerEntriesSummary()"
+    headingLevel="h4"
+  >
+    <div class="filters" aria-label="Ledger filters">
+      <label>
+        Status
+        <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+          <option value="all">All</option>
+          <option value="active">Active</option>
+          <option value="superseded">Superseded</option>
+          <option value="revoked">Revoked</option>
+        </select>
+      </label>
+      <label>
+        Scope
+        <select [ngModel]="scopeFilter()" (ngModelChange)="scopeFilter.set($event)">
+          <option value="">Any</option>
+          <option value="project">Project</option>
+          <option value="graph">Graph</option>
+          <option value="epoch">Epoch</option>
+        </select>
+      </label>
+      <label>
+        Tag contains
+        <input type="search" [ngModel]="tagFilter()" (ngModelChange)="tagFilter.set($event)" placeholder="pending_confirm" />
+      </label>
+    </div>
+
+    @if (filteredEntries().length === 0) {
+      <p class="empty">No ledger entries match these filters.</p>
+    } @else {
+      <app-virtual-list [items]="filteredEntries()" [rowHeight]="88" [trackKey]="trackEntry.bind(this)">
+        <ng-template #row let-entry>
+          <article class="ledger-row" [attr.data-testid]="'ledger-row-' + entry.decision_id">
+            <div class="ledger-row-head">
+              <strong>{{ entry.decision_id }}</strong>
+              @for (badge of badges(entry); track badge) {
+                <span class="badge" [attr.data-badge]="badge">{{ badge }}</span>
+              }
+            </div>
+            <p class="ledger-provenance muted">{{ provenanceLabel(entry) }}</p>
+            <p class="ledger-question">{{ entry.question }}</p>
+            @if (editingId() === entry.decision_id) {
+              <label>
+                Chosen option
+                <textarea rows="2" [ngModel]="editChosen()" (ngModelChange)="editChosen.set($event)"></textarea>
+              </label>
+              <label>
+                Rationale
+                <textarea rows="2" [ngModel]="editRationale()" (ngModelChange)="editRationale.set($event)"></textarea>
+              </label>
+              <div class="row-actions">
+                <button type="button" class="ghost" (click)="cancelEdit()">Cancel</button>
+                <button type="button" class="primary" data-testid="ledger-save-edit" (click)="saveEdit(entry)">Save</button>
+              </div>
+            } @else {
+              <p class="ledger-chosen">{{ entry.chosen_option }}</p>
+              @if (entry.rationale) {
+                <p class="ledger-rationale">{{ entry.rationale }}</p>
+              }
+              <div class="row-actions">
+                <button type="button" class="ghost" data-testid="ledger-edit" (click)="startEdit(entry)">Edit</button>
+                <button type="button" class="ghost" data-testid="ledger-revoke" (click)="revoke(entry)">Revoke</button>
+                <button type="button" class="ghost" data-testid="ledger-supersede" (click)="supersede(entry)">Supersede</button>
+              </div>
+            }
+          </article>
+        </ng-template>
+      </app-virtual-list>
+    }
+  </app-collapsible-section>
+</section>
