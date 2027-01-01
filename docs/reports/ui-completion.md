@@ -40,4 +40,5 @@ Screenshots: `/opt/cursor/artifacts/electron-project-analysis-tab.png` (`playwri
 
 ## Verify
 
-Run `npm run verify` before push; report pass/fail here after each batch.
+`npm run verify` **PASS** (733 unit tests, coverage >80%) at `2db6fff` on `cursor/orchestrate-ui-completion`.  
+Electron: `playwright/project-analysis-electron.spec.ts` **PASS** → `/opt/cursor/artifacts/electron-project-analysis-tab.png`.
