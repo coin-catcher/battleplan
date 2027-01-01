@@ -3,7 +3,7 @@ import type { DecisionLedgerEntry } from './decision-ledger';
 export const DECISION_LEDGER_AGENT_CONTRACT = [
   'Before asking the human any grilling question, read the **Decisions already made** section below and the task brief context.',
   'If a decision already answers your question, apply it and cite its decision_id — do not re-ask the human.',
-  'To challenge an existing decision, emit a fenced `decision_conflict` JSON block with decision_id, proposed_option, and reason — do not duplicate the question in prose.',
+  'To record a decision emit `BATTLEPLAN_DECISION` plain-line tokens (D3). To surface a policy clash emit `BATTLEPLAN_RULE_CONFLICT` with REVIEW_BRANCH and CONFLICT lines.',
 ].join(' ');
 
 export function formatDecisionsAlreadyMadeBlock(entries: DecisionLedgerEntry[]): string {
@@ -12,7 +12,7 @@ export function formatDecisionsAlreadyMadeBlock(entries: DecisionLedgerEntry[]):
     '## Decisions already made — do not re-ask',
     '',
     'The following decisions are binding for this task. Before asking the human, check this list.',
-    'If you need a different answer, emit a `decision_conflict` block — do not repeat the question.',
+    'If you need a different answer, emit `BATTLEPLAN_RULE_CONFLICT` — do not repeat the question.',
     '',
   ];
   for (const entry of entries) {

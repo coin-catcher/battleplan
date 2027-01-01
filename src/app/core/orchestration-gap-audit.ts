@@ -1,3 +1,4 @@
+import { decisionConflictsBlockDispatch } from './decision-conflict-queue';
 import type { GraphDeltaProposal } from './graph-delta';
 import type { TaskBrief } from './task-brief';
 import type { BlastRadiusTier } from './brief-blast-radius';
@@ -13,6 +14,7 @@ export interface OrchestrationGapAuditSettings {
   auto_gap_audit_cadence_completions: number;
   auto_gap_audit_max_amendments_per_run: number;
   auto_gap_audit_max_runs_per_orchestration: number;
+  auto_gap_audit_max_new_tasks_per_audit: number;
   auto_gap_audit_notify: 'notice' | 'silent';
 }
 
@@ -21,6 +23,7 @@ export const DEFAULT_ORCHESTRATION_GAP_AUDIT_SETTINGS: OrchestrationGapAuditSett
   auto_gap_audit_cadence_completions: 1,
   auto_gap_audit_max_amendments_per_run: 25,
   auto_gap_audit_max_runs_per_orchestration: 200,
+  auto_gap_audit_max_new_tasks_per_audit: 10,
   auto_gap_audit_notify: 'notice',
 };
 
@@ -93,7 +96,9 @@ export function defaultOrchestrationGapAuditState(): OrchestrationGapAuditState 
 
 export function orchestrationGapAuditBlocksDispatch(
   run: import('./graph-orchestration').GraphOrchestrationRunState | undefined,
+  project?: import('./models').Project,
 ): boolean {
+  if (project && decisionConflictsBlockDispatch(project.decision_conflicts_pending)) return true;
   const gap = run?.gap_audit;
   if (!gap) return false;
   if (gap.in_flight) return true;
