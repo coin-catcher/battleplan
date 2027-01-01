@@ -41,4 +41,4 @@ Agents do not open PRs per `AGENTS.md`; Battleplan/humans merge when green.
 
 ---
 
-**UI COMPLETION READY TO MERGE** — `3dd0d32f040b68adf2be8cba06551e2831e89236` on `cursor/orchestrate-ui-completion`.
+**UI COMPLETION READY TO MERGE** — `6825868cf31467dd8aa9e0d97ceed7834533c0ae` on `cursor/orchestrate-ui-completion`.
