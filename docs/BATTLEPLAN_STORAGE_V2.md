@@ -9,7 +9,7 @@
   app_config.json
   projects/                          # mindmap metadata (JSON)
     {PROJECT_ID}/
-      project_config.json          # local only (title, keys, chat, agents, PAT)
+      project_config.json          # local only today (see GAPS-PLAN: project.json + project.secrets.json split ~10:18 PM ET)
       task_graphs.json             # local copy; also mirrored to git (edges, coords, briefs)
       tasks/
         {TASK_ID}/
@@ -28,7 +28,7 @@
         subprojects/{SUBPROJECT_ID}/tasks/
 ```
 
-Git uses the same relative paths starting at `battleplan/projects/…` in the linked repository.
+Git uses the same relative paths starting at `battleplan/projects/…` in the linked repository. The managed repo **`battleplan/`** tree is also the home for **committed tooling** (e.g. `battleplan/bin/battleplan-cli.mjs` — see `auto-analyze-graph-orchestrate-GAPS-PLAN.md` **~10:16 PM ET**).
 
 ## Task graphs split (cloud-safe)
 

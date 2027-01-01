@@ -30,6 +30,7 @@ Chris asked to close **four** known gaps vs the approved spec before opening a P
 | **5** | **A** — public **`completeOrchestrationGapAuditReply(projectId, replyText)`** on `LocalEngine` (thin wrapper) for Vitest / engine integration tests | **Dec 31, 2026, ~5:06 PM ET** (Chris) | Locks **[Gap 4](#gap-4--end-to-end-orchestration-gap-audit-test)** in-memory seam for **this PR**; **not** a substitute for UI harness (**24** still separate). |
 | **6** | **A′′** + **git mechanics (APPROVED ~10:12 PM ET)** — taxonomy; **[B3](#6-git-mechanics-approved)** / **[R1](#6-git-mechanics-approved)** / **[P1](#6-git-mechanics-approved)** / **`pushPlanningFilesToBranch`** | **~5:16 PM ET** (taxonomy); **~10:12 PM ET** (git) | **[6-T Option E](#decision-6-t--planning-mixture-approved-in-principle)**. |
 | **6-T** | **Option E + sub-details (APPROVED)** — scorer CLI; **E-auto** / **E-review** / **E-human**; [mechanics](#6-t-option-e-sub-details-approved) (~10:11 PM ET) | **~5:34 PM ET** (flow); **sub-details ~10:11 PM ET** | Tokens, review branches, merge, trailers, **M1**/**U1**/**A1**, pending caps. |
+| **Repo layout** | **`/battleplan/`** = config + **committed CLI**; [project storage split](#managed-repo-battleplan-layout--project-storage) (~10:16–10:18 PM ET) | Chris model + field inventory | CLI **Phase 3**; split **follow-up PR** (recommended). |
 | **Build** | **Phased checklist-driven build** — **three** implementation phases (**6:25 PM ET**); verify between items | **~5:36 PM ET** (Chris); **amended ~6:25 PM ET** | [Build process](#build-process-approved). No local-model phase in this PR. |
 | **4** | **A′** — High blast-radius / structural holds reviewed in **Needs attention** drawer **Approvals** tab (**23-B** amended); one collapsed row per change, whole-change **Approve / Reject** only (**no** per-field partial approval) | **Dec 31, 2026, ~4:56 PM ET** (Chris) | Replaces separate structural approval modal; **Reject** may include note to agent/gap-audit. |
 | **23** | **B** (amended **~4:56 PM ET**) — three layers: project **Decisions** tab; task Analyze filtered view; **one** **Needs attention** badge + **tabbed** right drawer (**Approvals** \| **Conflicts** \| **Pending decisions**) | **Dec 31, 2026, ~4:52 PM ET** (Chris); drawer tabs **~4:56 PM ET** | **Approvals** = gap-audit (**4-A′**); **Conflicts** = **`BATTLEPLAN_RULE_CONFLICT`** (**9-RC** / **D13**) + legacy supersede proposals; **Pending** = **`pending_confirm`**, notice-tier revert — **no** invalidation-judge queue this PR. |
@@ -211,7 +212,7 @@ Chris **Dec 31, 2026, ~10:10 PM ET** — **S1 APPROVED**. Reasoning: perf work *
 | **NFR-1** | **APPROVED Option A + S1** (~10:09–10:10 PM ET) — **H1–H16** + **Phase 1** perf/CI before gap closure |
 | **8** | **APPROVED A′′′ + [extended sync](#8-extended-sync-rule-approved)** (~5:53 PM ET; **~10:14 PM ET** sync) — **rejects** scoring-config **drift** drawer |
 | **7** | **APPROVED** (Option **A** + optional **C**, Chris **Dec 31, 2026 ~5:41 PM ET**) — missing impact analysis → drawer, no auto-apply; single retry for analysis only |
-| **6** | **APPROVED A′′** (~5:16 PM ET) + **git mechanics** (**B3**, **R1**, **P1**, **`pushPlanningFilesToBranch`**, ~10:12 PM ET) — [table](#6-git-mechanics-approved) |
+| **6** | **APPROVED A′′** (~5:16 PM ET) + **git mechanics** (~10:12 PM ET) + **[managed `/battleplan/`](#managed-repo-battleplan-layout--project-storage)** (~10:16–10:18 PM ET) |
 | **6-T** | **APPROVED Option E + sub-details** (~5:34 PM ET flow; **~10:11 PM ET** mechanics) — [sub-details](#6-t-option-e-sub-details-approved). **6-H** rejected |
 | **1** | **APPROVED** (Option **A** amended, Chris **~5:40–5:41 PM ET**) — heuristic gate → **impact analysis** / **6-T E-review** (supersedes `blast-radius-llm-ratings`) |
 | **5** | **APPROVED** (Option **A**, Chris **Dec 31, 2026 ~5:06 PM ET**) — `completeOrchestrationGapAuditReply` test seam |
@@ -447,7 +448,7 @@ When the trigger ratio is exceeded **or** a mandatory flag fires, Battleplan doe
 | `src/app/core/decision-ledger-document.ts` | `format_version` **2**: epoch + optional `binding_version_line`; version fields on entries / invalidation events |
 | `src/app/core/decision-invalidation-*.ts`, `tools/decision-judge/` | **Out of scope** this PR — [deferred local agents](#deferred--follow-up-pr-local-agents) |
 | `src/app/core/decision-propagate.ts` | Calls **`rules`/`applicable`**; inject **`binding_rules`** only into agent prompts (**D10** / **D12 A**); passes **`upcoming_rules[]`** to UI only |
-| `packages/battleplan-cli/` (name **proposed**) | **`score`**, **`rules`/`applicable`**; **PR-2** + major-minor gate goldens (**D11** in-scope); **`versions check`** deferred |
+| App repo `packages/battleplan-cli/` (source) → managed repo [`battleplan/bin/`](#managed-cli-distribution-approved) | **`score`**, **`rules`/`applicable`**; goldens stay in app repo package; **`versions check`** deferred |
 | `src/app/core/decision-rule-conflict-parse.ts` | **New** — **`tryParseBattleplanRuleConflictFromAssistant`** (token + `REVIEW_BRANCH` + `CONFLICT:` lines); shares ingest path with legacy fence parser |
 | `src/app/core/models.ts` | `DecisionConflictQueueItem` (`kind`, `review_branch`, `conflict_pairs`), invalidation audit, project fields |
 | `src/app/data/local-engine.ts` | CRUD + bulk invalidation + conflict + invalidation capture on assistant ingest |
@@ -690,7 +691,7 @@ While any **`rule_conflict`** row is **pending**, **neither** (nor all) **`decis
 
 | | |
 |--|--|
-| **Package** | Same **shared Node/TS CLI** as the scorer (**6-T** §0), **pinned version** (e.g. vendored `packages/battleplan-cli` or `@coin-catcher/battleplan-cli`) |
+| **Package** | **Shared Node/TS CLI** — built in Battleplan app repo, **committed** into managed repos at **`battleplan/bin/battleplan-cli.mjs`** ([distribution](#managed-cli-distribution-approved)) |
 | **Command** | **`rules`** or **`applicable`** (exact subcommand name **proposed**; one canonical name in implementation) |
 | **Logic** | Reuses **`isBindingDecision()`** (and upcoming filter per **D12**) — **no second binding implementation** in app or agent prompts |
 | **Inputs** | `decision_ledger.json` + **context JSON:** `project_id`, `graph_id`, `task_id`, `ledger_epoch`, **`binding_major_minor`** per **D11 A′** (`version_line.json` at **develop** tip only) |
@@ -740,7 +741,7 @@ CONFLICT: dec_no_google_sso vs task — planned work adds Google sign-in
 
 **Battleplan:** **Conflicts** drawer tab (**23-B**), **4-A′**-style collapsed row; **Approve** = merge review → working + **`BATTLEPLAN_BRANCH_REFRESH_REQUIRED`**; **Reject** = delete sub-branch. For **pending** rule–rule rows, **withhold** listed ids from dispatch (**9-RC** ~6:05). Task–rule: rule stays **binding** until merge approves the proposed ledger change. **Superseded:** fenced **`decision-invalidations`**, **`decision_conflict`** for new agent work (legacy parsers optional).
 
-**Tests (F′ extractor):** **golden-file** tests — fixture ledgers under e.g. `packages/battleplan-cli/fixtures/applicable-rules/` (many epochs, scopes, semver windows, supersede chains); snapshot **full JSON output** + optional markdown block; Vitest in package; Battleplan imports package for integration smoke.
+**Tests (F′ extractor):** **golden-file** tests — fixtures under app-repo **`packages/battleplan-cli/fixtures/applicable-rules/`**; snapshot CLI JSON; Vitest in package; integration smoke via same source the bundled **`battleplan/bin`** artifact is built from.
 
 #### Alternatives / superseded (not approved)
 
@@ -2033,7 +2034,7 @@ Applies to **(a)** commits Cursor coding agents make in the **user’s linked co
 | **2** | **Battleplan config commit** | Task / graph / project **Battleplan** surface only — **`task_graphs.json`** (edges, coords, node briefs), gap-audit / analyze-graph **brief amendments** on any task, other git-synced paths under `battleplan/projects/…` that are **planning metadata** (not application source) | **≤ 1** if needed |
 | **3…n** | **Code commits** | Everything else (`src/`, `faas/`, etc.) — **as many as the agent judges**, lumpy OK, any order | Unbounded |
 
-**Not in git (local Electron/IDB only):** `project_config.json`, `task_config.json` per [`BATTLEPLAN_STORAGE_V2.md`](../../BATTLEPLAN_STORAGE_V2.md) — orchestration UI, chat, PAT, Cursor ids. Category **2** targets **git-synced** planning files, not those local JSON files (graph edges/briefs live in **`task_graphs.json`** for git).
+**Local vs git today:** `project_config.json` / `task_config.json` are **local-only** ([`BATTLEPLAN_STORAGE_V2.md`](../../BATTLEPLAN_STORAGE_V2.md)); graph/ledger/briefs sync via **`task_graphs.json`** / **`decision_ledger.json`**. **Direction (~10:16–10:18 PM ET):** split project metadata vs secrets — [project storage](#managed-repo-battleplan-layout--project-storage). Category **2** commits **git-synced** `battleplan/**` planning files only.
 
 #### Repo investigation — where files live & sync today (Dec 2026)
 
@@ -2160,17 +2161,18 @@ Chris **Dec 31, 2026, ~10:11 PM ET** — adopts prior recommendations as **bindi
 
 **Retained guardrails:** **S1**, **V1**, **C1**, **F1** under Option E; **S2**/**S3**/**F2** superseded.
 
-##### 0 — Shared deterministic CLI package (required for E + **9 F′**)
+##### 0 — Shared deterministic CLI (required for E + **9 F′**)
 
-**One** Node/TS package (pinned / vendored), e.g. **`packages/battleplan-cli`** or **`npx @coin-catcher/battleplan-cli`** (name **proposed**) with subcommands:
+**Source:** TypeScript package in the **Battleplan app repo** (e.g. **`packages/battleplan-cli/`** — path when implemented). **Distribution:** single **self-contained** bundle committed into each **managed code repo** under **`/battleplan/`** ([managed CLI](#managed-cli-distribution-approved), ~10:16 PM ET). Agents invoke with plain **`node battleplan/bin/battleplan-cli.mjs <subcommand>`** — **no** `npm install` on the agent VM. Upgrades = Battleplan **battleplan(** **)** commit to **`develop`** + **[extended sync](#8-extended-sync-rule-approved)**.
 
 | Subcommand | **Decision** | **Inputs** | **Output** |
 |------------|--------------|------------|------------|
 | **`score`** (required for **E**) | **1-A**, **D22**, **8-A′′′** | Change set JSON; `task_graphs.json` + `decision_ledger.json`; `scoring_config.json` | Per-change: `score`, `tier`, `fired_signals[]`, `needs_impact_analysis`, `scorer_version` |
 | **`rules`** / **`applicable`** (**9 F′**) | **D9–D12** | `decision_ledger.json` + context (`binding_major_minor`, …) | `binding_rules[]`, `upcoming_rules[]` (UI), `excluded_counts`; `--prompt-block` = binding only (**D12 A**) |
-Shared library exports: **`isBindingDecision`**, **MAJOR.MINOR** helpers (read **`version_line.json`**), **PR-2** precedence (**F′** approved). **`versions check`** subcommand **deferred** ([software factory](#deferred--battleplan-project-onboarding--software-factory)). Package defaults for scoring if config absent.
 
-Keeps **Decision 1-A** intact. Agent **standing order:** after **`develop`** sync → **`rules`/`applicable`** → semantic conflict gate (**9-RC**). **`score`** before **E-auto** vs **E-review**.
+Shared library exports (app repo tests): **`isBindingDecision`**, **MAJOR.MINOR** helpers, **PR-2** precedence. **`versions check`** **deferred**. Built-in defaults when **`scoring_config.json`** absent.
+
+Keeps **Decision 1-A** intact. Agent **standing order:** **[extended sync](#8-extended-sync-rule-approved)** → **`rules`/`applicable`** → **9-RC** → **`score`** before **E-auto** vs **E-review**.
 
 ##### E-auto — under threshold
 
@@ -2442,6 +2444,109 @@ Chris **Dec 31, 2026, ~5:36 PM ET**.
 | **`decision-invalidations`** + **13-A..E** pipeline | Design reference | Not for policy clashes (**9-RC**); purpose TBD at pickup |
 | **D21** | **Not approved** (Chris architecture req ~4:27 PM ET) | Docker **container-per-model** fleet (former **Build Phase 4**) |
 | **`agent_invalidation_thresholds`** in **`scoring_config.json`** | Documented under **8-A′′′** | Optional in user repos until local PR ships |
+
+---
+
+## Managed repo `/battleplan/` layout & project storage {#managed-repo-battleplan-layout--project-storage}
+
+Chris **Dec 31, 2026, ~10:16–10:18 PM ET**. Inventory from code: [`electron/document-types.ts`](../../electron/document-types.ts), [`models.ts`](../../src/app/core/models.ts), [`file-repository.ts`](../../electron/file-repository.ts), [`task-graphs-document.ts`](../../src/app/core/task-graphs-document.ts) (Jan 2027).
+
+**Chris model:** Task graph JSON (**nodes, edges, coords, briefs**) and collateral under **`battleplan/projects/…`** live in the **code repo** (and local mirrors). **`project_config.json`** is today the only **whole-project** file with **no** repo copy because it mixes **secrets** with metadata. **Direction:** split by sensitivity — **no** two committed versions of the same logical file.
+
+### Managed CLI distribution (APPROVED) {#managed-cli-distribution-approved}
+
+| Piece | Rule |
+|-------|------|
+| **Build** | App repo package (e.g. **`packages/battleplan-cli/`**) → **one** bundled **`battleplan-cli.mjs`** (esbuild / similar), self-contained for Node ≥ Battleplan’s engine |
+| **Commit path (proposed)** | **`battleplan/bin/battleplan-cli.mjs`** + **`battleplan/bin/battleplan-cli.version.json`** `{ "cli_version", "battleplan_app_sha", "built_at" }` |
+| **Invoke** | `node battleplan/bin/battleplan-cli.mjs score …` / `rules` / `applicable` from repo root |
+| **Upgrade** | Battleplan desktop commits new bundle to **`develop`** (**P1** / **battleplan** taxonomy) → **[extended sync](#8-extended-sync-rule-approved)** + steer for in-flight agents |
+| **Reject** | Per-repo **`npm install @coin-catcher/battleplan-cli`** or vendoring full package tree in user repos |
+
+### (a) Field inventory — `project_config.json` (`ProjectDocument`)
+
+**Path:** `{BATTLEPLAN_ROOT}/projects/{project_id}/project_config.json` ([`file-repository.ts`](../../electron/file-repository.ts) `PROJECT_FILE`). **Not** pushed to git today.
+
+**Classification:** **S** = sensitive (secret/token); **R** = non-sensitive (candidate repo metadata); **L** = machine-local (chat, UI, runtime); **G** = canonical in git elsewhere (**duplicate** in `project` today).
+
+| Field / block | Type | Class | Notes |
+|---------------|------|-------|-------|
+| **`project`** | `Project` | mixed | Stripped subgraph on save ([`stripGraphFieldsFromProject`](../../src/app/core/task-graphs-document.ts)); see table below |
+| **`messages`** | `ChatMessage[]` | **L** | Project chat; never git |
+| **`artifacts`** | `StoredArtifact[]` | **L** | Chat attachments + `local_file` paths |
+| **`pending_changes`** | `PendingChange[]` | **L** | Merge/PR tracking UI |
+| **`agents`** | `ProjectAgent[]` | **S** + **L** | Library configs; **`api_key`**, **`admin_api_key`** = **S**; rest **R**/refs |
+| **`agent_usage_ledger`** | map | **L** | Usage counters |
+| **`ui`** | `ProjectUiState` | **L** | Pane width, mindmap zoom/origin |
+
+#### `project` object (`Project` interface) — fields still in `project_config` after graph split
+
+| Field | Class | Notes |
+|-------|-------|-------|
+| `project_id` | **R** | Stable id |
+| `title`, `initial_prompt`, `dar` | **R** | Project metadata / standing context |
+| `github_pat` | **S** | Project GitHub PAT |
+| `cursor_chat_link` | **S** | Often embeds session/access material |
+| `cursor_agent_id`, `latest_run_id` | **L** | Active Cursor session |
+| `cursor_use_plan_mode` | **R** | Preference |
+| `repo_url`, `release_post_merge_prompt` | **R** | Also in **`task_graphs.json` `git`** when upgraded (**G** duplicate) |
+| `starting_ref`, `release_source_ref`, `release_target_ref`, `release_version_branch` | **G** | Legacy mirror; canonical **`task_graphs.json` `git.*`** |
+| `map_*`, `mindmap_theme`, `mindmap_placement_*` | **G** / **L** | Canvas in **`task_graphs.json` `mindmap`** (**G**); `mindmap_placement_pending_revert` = **L** |
+| `status`, `pending_action` | **L** | Runtime / merge UI |
+| `parent_project_id`, `parent_task_id`, `subproject_ids` | **R** | Hierarchy |
+| `default_research_agent_id`, `default_code_agent_id`, `default_hermes_connector_id` | **R** | Pointers into **`agents[]`** |
+| `prompts` | **G** | Canonical **`task_graphs.json` `prompts`** |
+| `task_graph_edges`, `graph_discovery_index`, `task_graph_excluded_task_ids` | **G** | Canonical **`task_graphs.json`** (stripped on save when format ≥ 1) |
+| `graph_recovery_session`, `graph_recovery_completed_at`, `task_graph_validation_issue`, `task_graph_allow_accidental_cycles` | **L** | Recovery UI state |
+| `mnemosyne_base_path` | **L** | Absolute/local memory store path |
+| `task_templates`, `workflows`, `template_instance_run` | **R** / **G** | Templates also under git mirror `battleplan/projects/…/task_templates/` when synced |
+| `graph_orchestration`, `gap_audit_history`, `discovery_session` | **L** | Orchestration / audit runtime |
+| `agent_library_version`, `graph_of_agents_version`, `task_graphs_format_version`, `battleplan_storage_version` | **L** | Migration markers |
+| `created_at`, `updated_at` | **R** | Metadata |
+
+### (a) Field inventory — `task_config.json` (`TaskDocument`)
+
+**Path:** `{BATTLEPLAN_ROOT}/projects/{id}/tasks/{task_id}/task_config.json`. **Not** git-synced.
+
+| Field / block | Class | Notes |
+|---------------|------|-------|
+| **`task`** | `ProjectTask` | **Not** the brief source of truth — merged with **`task_graphs.json`** in [`listTasks`](../../electron/file-repository.ts) via **`applyTaskGraphsDocument`** |
+| **`messages`**, **`artifacts`** | **L** | Per-task chat |
+| **`code_output`**, **`research_output`** | **L** | Branch, PR link, paths — runtime after Execute/Review |
+| **`task.*` graph fields** (`title`, `brief`, `map_x`, `dependencies`, `brief`, …) | **G** duplicate | Canonical graph row: **`task_graphs.json` `nodes[]`** (+ git **`task-brief.json`**) |
+| **`task.cursor_*`, `handoff`, `last_dispatch_decision_ids`, `backend_*`** | **L** | Dispatch / connector runtime |
+| **`task.execute_config`**, **`add_workflow_config`** | **L** | n8n wiring (no secrets in schema today) |
+
+**Summary:** **`task_config.json`** = **local task workspace** (chat + outputs + hydrated **`ProjectTask`**). Planning briefs and graph shape belong in **`task_graphs.json`** / repo **`battleplan/`** tree, not a second committed **`task_config`**.
+
+### (b) Split options — repo metadata vs local secrets
+
+| Option | Repo | Local secrets | Scenario | Pros | Cons |
+|--------|------|---------------|----------|------|------|
+| **b1 (recommended)** | `battleplan/projects/{id}/project.json` — **R** fields only (title, ids, defaults, non-secret prefs) | `{userData}/projects/{id}/project.secrets.json` — **S** (`github_pat`, `agents[].api_key`, …) | Clone repo on new machine → graph/ledger/scoring work; agents fail until Chris re-enters PAT in UI | Clear split; CI can lint **repo** file | Plaintext secrets file unless OS encryption added later |
+| **b2** | Same **`project.json`** | Electron **`safeStorage`** / OS keychain per secret key | Laptop restart; secrets never on disk plaintext | Stronger **S** handling | Harder clone/backup; agent VM cannot read keychain |
+| **b3** | Keep monolithic **`project_config.json`** local | — | Status quo | No migration | Contradicts Chris split goal |
+
+**Recommendation:** **b1** for gap-closure **direction**; optionally wrap **`project.secrets.json`** writes with **`safeStorage`** in a follow-up hardening pass (**b2** hybrid).
+
+**Proposed repo paths (non-sensitive):** `battleplan/projects/{id}/project.json`; existing **`task_graphs.json`**, **`decision_ledger.json`**, **`scoring_config.json`**, **`version_line.json`**, **`bin/`** CLI.
+
+### (c) Guardrails
+
+| Guardrail | Rule |
+|-----------|------|
+| **Secret-key denylist** | Block keys matching `*_pat`, `*_api_key`, `api_key`, `admin_api_key`, `token`, `password`, `secret` in committed **`battleplan/**` JSON (ESLint/json-schema + **`test-develop`** grep) |
+| **CI** | Fail if repo **`project.json`** (or any `battleplan/**/*.json`) matches secret-like values or denylisted keys |
+| **`.gitignore`** | Never commit `{userData}/**/project.secrets.json`; document in template **`AGENTS.md`** |
+| **Migration** | One-time desktop upgrade: read legacy **`project_config.json`** → write **`project.json`** mirror to git + **`project.secrets.json`** locally; strip **S** from local aggregate |
+
+### (d) Phase placement
+
+| Work | Recommendation |
+|------|----------------|
+| **`battleplan/bin/battleplan-cli.mjs`** commit + version stamp | **Build Phase 3** (with **6-T** scorer CLI build) |
+| **Project / secrets split + migration** | **Follow-up PR** after gap-closure — touches `FileRepository`, Electron prefs, agent prompts, and migration UX; not required to close Gaps **1–4** on current files |
+| **Secret lint on `battleplan/**`** | Start in **Phase 3** CI when CLI lands; tighten when **`project.json`** ships |
 
 ---
 
