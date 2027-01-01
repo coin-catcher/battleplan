@@ -174,7 +174,18 @@ import { applyGraphDeltaToProject } from '../core/graph-delta-apply';
 import type { GraphDeltaProposal } from '../core/graph-delta';
 import { decisionsFromGrillingAnswers } from '../core/decision-grilling-capture';
 import { decisionsForTask } from '../core/decision-ledger';
-import { tryParseBattleplanDecisionFromAssistant } from '../core/decision-plain-line-parse';
+import { applicableRulesFromLedger } from '../core/applicable-rules';
+import {
+  queueItemsFromRuleConflictReport,
+  withheldDecisionIdsFromConflicts,
+} from '../core/decision-conflict-queue';
+import { extractDecisionsFromTranscript } from '../core/decision-ledger-extract';
+import {
+  tryParseBattleplanDecisionFromAssistant,
+  tryParseBattleplanRuleConflictFromAssistant,
+} from '../core/decision-plain-line-parse';
+import { appendGapAuditHistoryForGraph, DEFAULT_GAP_AUDIT_MAX_NEW_TASKS_PER_AUDIT } from '../core/orchestration-gap-caps';
+import { evaluatePlanningImpactGate } from '../core/planning-impact-analysis';
 import { DECISION_LEDGER_AGENT_CONTRACT, formatDecisionsAlreadyMadeBlock } from '../core/decision-propagate';
 import { parseGrillingQuestions } from '../core/agent-interaction-prompt';
 import { appendDecisionEntries, readDecisionLedgerEntries } from './decision-ledger-engine';
@@ -1624,6 +1635,7 @@ export class LocalEngine {
         await this.cascadeAbandonChildren(projectId, task);
       }
       if (patch.status === 'DONE') {
+        void this.afterTaskReachedDone(projectId, task.task_id);
         void this.autoDispatchReadyTasks(projectId);
       }
     }
@@ -2771,6 +2783,67 @@ export class LocalEngine {
     await appendDecisionEntries(this.repo, project, entries, () => this.now());
   }
 
+  async completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const inFlight = project.graph_orchestration?.gap_audit?.in_flight;
+    if (!inFlight) throw new Error('No orchestration gap audit is in flight.');
+    await this.onOrchestrationGapAuditReply(
+      projectId,
+      inFlight.audit_id,
+      replyText,
+      inFlight.trigger_task_ids,
+    );
+  }
+
+  async recordDecisionConflictsFromAssistant(
+    projectId: string,
+    taskId: string,
+    content: string,
+    sourceMessageId?: string,
+  ): Promise<void> {
+    const report = tryParseBattleplanRuleConflictFromAssistant(content);
+    if (!report) return;
+    const project = await this.requireProject(projectId);
+    const item = queueItemsFromRuleConflictReport(report, {
+      conflict_id: this.newId(),
+      source_task_id: taskId,
+      source_message_id: sourceMessageId,
+      at: this.now(),
+    });
+    const pending = [...(project.decision_conflicts_pending ?? []), item].slice(-50);
+    project.decision_conflicts_pending = pending;
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  async resolveDecisionConflict(
+    projectId: string,
+    conflictId: string,
+    status: 'resolved' | 'dismissed',
+  ): Promise<void> {
+    const project = await this.requireProject(projectId);
+    const pending = project.decision_conflicts_pending ?? [];
+    project.decision_conflicts_pending = pending.map((item) =>
+      item.conflict_id === conflictId ? { ...item, status } : item,
+    );
+    project.updated_at = this.now();
+    await this.repo.saveProject(project);
+  }
+
+  private async afterTaskReachedDone(projectId: string, taskId: string): Promise<void> {
+    const task = await this.repo.getTask(taskId);
+    if (!task || task.decision_fallback_scanned_at) return;
+    const messages = await this.repo.listTaskMessages(taskId);
+    const extracted = extractDecisionsFromTranscript(messages, task, { at: this.now() });
+    if (extracted.length) {
+      const project = await this.requireProject(projectId);
+      await appendDecisionEntries(this.repo, project, extracted, () => this.now());
+    }
+    task.decision_fallback_scanned_at = this.now();
+    task.updated_at = this.now();
+    await this.repo.saveTask(task);
+  }
+
   private async decisionPromptExtras(
     task: ProjectTask,
     project: Project,
@@ -2778,7 +2851,20 @@ export class LocalEngine {
     const tasks = await this.listTasks(project.project_id);
     const edges = graphEdgesForRun(project, tasks);
     const entries = await readDecisionLedgerEntries(this.repo, project.project_id);
-    const relevant = decisionsForTask(task, tasks, edges, entries);
+    const withheld = withheldDecisionIdsFromConflicts(project.decision_conflicts_pending);
+    const applicable = applicableRulesFromLedger({
+      entries,
+      task,
+      context: {
+        project_id: project.project_id,
+        graph_id: task.graph_id,
+        task_id: task.task_id,
+        withheld_decision_ids: withheld,
+      },
+    });
+    const relevant = applicable.binding_rules.length
+      ? applicable.binding_rules
+      : decisionsForTask(task, tasks, edges, entries);
     return {
       block: formatDecisionsAlreadyMadeBlock(relevant),
       ids: relevant.map((entry) => entry.decision_id),
@@ -3573,7 +3659,15 @@ export class LocalEngine {
         existing.push(saved);
         if (target.scope === 'task') {
           const taskRow = await this.repo.getTask(target.taskId);
-          if (taskRow) await this.captureAssistantDecisionBlocks(taskRow, content);
+          if (taskRow) {
+            await this.captureAssistantDecisionBlocks(taskRow, content);
+            await this.recordDecisionConflictsFromAssistant(
+              taskRow.project_id,
+              taskRow.task_id,
+              content,
+              saved.message_id,
+            );
+          }
         }
       } else if (assistant.content !== content && shouldReplaceAssistantText(assistant.content, content)) {
         const saved = { ...assistant, content };
@@ -4923,6 +5017,7 @@ export class LocalEngine {
       auto_gap_audit_cadence_completions: 1,
       auto_gap_audit_max_amendments_per_run: 25,
       auto_gap_audit_max_runs_per_orchestration: 200,
+      auto_gap_audit_max_new_tasks_per_audit: DEFAULT_GAP_AUDIT_MAX_NEW_TASKS_PER_AUDIT,
       auto_gap_audit_notify: 'notice',
       completions_since_last_audit: 0,
       audits_started: 0,
@@ -5166,13 +5261,16 @@ export class LocalEngine {
     });
     nextRun = { ...nextRun, gap_audit: gap, updated_at: this.now() };
     project.graph_orchestration = nextRun;
+    const graphKey = tasks.find((t) => triggerTaskIds.includes(t.task_id))?.graph_id
+      ?? run.root_task_id
+      ?? 'project';
     this.appendGapAuditHistory(project, {
       audit_id: auditId,
       at: this.now(),
       trigger_task_ids: triggerTaskIds,
       auto_patch_count: autoCount,
       structural_op_count: structuralCount,
-    });
+    }, graphKey);
     project.updated_at = this.now();
     await this.repo.saveProject(project);
     await this.flushTaskGraphsDocument(projectId);
@@ -5186,10 +5284,15 @@ export class LocalEngine {
     void this.autoDispatchReadyTasks(projectId);
   }
 
-  private appendGapAuditHistory(project: Project, entry: GapAuditHistoryEntry): void {
+  private appendGapAuditHistory(project: Project, entry: GapAuditHistoryEntry, graphKey = 'project'): void {
     const cap = 500;
     const history = [...(project.gap_audit_history ?? []), entry];
     project.gap_audit_history = history.length > cap ? history.slice(-cap) : history;
+    project.gap_audit_history_by_graph = appendGapAuditHistoryForGraph(
+      project.gap_audit_history_by_graph,
+      graphKey,
+      entry,
+    );
   }
 
   private async applyOrchestrationAutoAmendments(
@@ -5201,7 +5304,10 @@ export class LocalEngine {
     auditId: string,
     triggerTaskIds: string[],
   ): Promise<number> {
-    const max = gap.auto_gap_audit_max_amendments_per_run;
+    const max = Math.min(
+      gap.auto_gap_audit_max_amendments_per_run,
+      gap.auto_gap_audit_max_new_tasks_per_audit ?? DEFAULT_GAP_AUDIT_MAX_NEW_TASKS_PER_AUDIT,
+    );
     const allowed = patches.slice(0, max);
     const logPatches: GapAuditAmendmentLogEntry['patches'] = [];
     for (const item of allowed) {
@@ -5246,11 +5352,18 @@ export class LocalEngine {
     summaryMarkdown: string,
   ): Promise<void> {
     if (!proposal.ops.length) return;
+    const impact = evaluatePlanningImpactGate({
+      before: summaryMarkdown.slice(0, 200),
+      after: summaryMarkdown,
+    });
+    const summary = impact.needs_impact_analysis
+      ? `${summaryMarkdown.slice(0, 7500)}\n\n(Impact analysis gate: E-review may be required.)`
+      : summaryMarkdown.slice(0, 8000);
     gap.pending_structural = {
       proposal_id: proposal.proposal_id,
       audit_id: auditId,
       created_at: this.now(),
-      summary_markdown: summaryMarkdown.slice(0, 8000),
+      summary_markdown: summary,
       proposal,
       status: 'pending',
     };
@@ -5421,7 +5534,7 @@ export class LocalEngine {
       await this.scheduleOrchestrationGapAuditAfterCompletions(projectId, completed);
     }
     const fresh = await this.requireProject(projectId);
-    if (orchestrationGapAuditBlocksDispatch(fresh.graph_orchestration)) {
+    if (orchestrationGapAuditBlocksDispatch(fresh.graph_orchestration, fresh)) {
       this.orchTrace(projectId, {
         kind: 'event',
         fn: 'autoDispatchReadyTasks',
@@ -5486,7 +5599,7 @@ export class LocalEngine {
     const project = await this.requireProject(projectId);
     let run = project.graph_orchestration;
     if (!run || run.status !== 'running') return;
-    if (orchestrationGapAuditBlocksDispatch(run)) return;
+    if (orchestrationGapAuditBlocksDispatch(run, project)) return;
     this.orchTrace(projectId, {
       kind: 'enter',
       fn: 'advanceGraphOrchestration',

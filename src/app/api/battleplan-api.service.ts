@@ -494,6 +494,18 @@ export class BattleplanApi {
   revertOrchestrationGapAuditAmendment(projectId: string, auditId: string): Promise<void> {
     return this.engine.revertOrchestrationGapAuditAmendment(projectId, auditId);
   }
+
+  completeOrchestrationGapAuditReply(projectId: string, replyText: string): Promise<void> {
+    return this.engine.completeOrchestrationGapAuditReply(projectId, replyText);
+  }
+
+  resolveDecisionConflict(
+    projectId: string,
+    conflictId: string,
+    status: 'resolved' | 'dismissed',
+  ): Promise<void> {
+    return this.engine.resolveDecisionConflict(projectId, conflictId, status);
+  }
 }
 
 export type AgentEditorSaveInput = {

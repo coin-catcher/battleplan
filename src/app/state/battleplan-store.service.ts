@@ -686,6 +686,17 @@ export class BattleplanStore {
   readonly orchestrationPendingStructural = computed(
     () => this.graphOrchestrationRun()?.gap_audit?.pending_structural ?? null,
   );
+  readonly decisionConflictsPending = computed(
+    () => this.project()?.decision_conflicts_pending ?? [],
+  );
+  readonly needsAttentionCount = computed(() => {
+    const structural = this.orchestrationPendingStructural();
+    const approvals = structural?.status === 'pending' ? 1 : 0;
+    const conflicts = (this.decisionConflictsPending() ?? []).filter((row) => row.status === 'pending').length;
+    return approvals + conflicts;
+  });
+  readonly needsAttentionDrawerOpen = signal(false);
+  readonly needsAttentionActiveTab = signal<'approvals' | 'conflicts' | 'pending'>('approvals');
   readonly orchestrationGapAuditAmendmentLog = computed(
     () => this.graphOrchestrationRun()?.gap_audit?.amendment_log ?? [],
   );
@@ -2618,6 +2629,24 @@ export class BattleplanStore {
       await this.api.rejectOrchestrationStructuralProposal(projectId);
       await this.refreshOrchestrationUiState();
       this.notice.set('Orchestration structural proposal rejected.');
+    });
+  }
+
+  openNeedsAttentionDrawer(tab: 'approvals' | 'conflicts' | 'pending' = 'approvals'): void {
+    this.needsAttentionActiveTab.set(tab);
+    this.needsAttentionDrawerOpen.set(true);
+  }
+
+  closeNeedsAttentionDrawer(): void {
+    this.needsAttentionDrawerOpen.set(false);
+  }
+
+  async resolveDecisionConflict(conflictId: string, status: 'resolved' | 'dismissed'): Promise<void> {
+    const projectId = this.projectId();
+    if (!projectId) return;
+    await this.run(async () => {
+      await this.api.resolveDecisionConflict(projectId, conflictId, status);
+      await this.reloadProjects();
     });
   }
 

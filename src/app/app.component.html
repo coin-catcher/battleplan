@@ -107,8 +107,16 @@
 
       <div class="map-frame" [attr.data-mindmap-theme]="activeMindmapTheme()">
         <div class="orchestration-toolbar" aria-live="polite">
+          @if (store.needsAttentionCount() > 0) {
+            <button
+              type="button"
+              class="ghost needs-attention-badge"
+              data-testid="needs-attention-badge"
+              (click)="store.openNeedsAttentionDrawer('approvals')"
+            >Needs attention ({{ store.needsAttentionCount() }})</button>
+          }
           @if (store.orchestrationGapAuditInFlight()) {
-            <span class="orchestration-gap-audit-badge" role="status">Gap audit running…</span>
+            <span class="orchestration-gap-audit-badge" role="status" data-testid="gap-audit-in-flight">Gap audit running…</span>
           }
           @if (store.orchestrationPendingStructural(); as pending) {
             @if (pending.status === 'pending') {
@@ -2553,3 +2561,10 @@
     </section>
   </div>
 }
+
+<app-needs-attention-drawer
+  [open]="store.needsAttentionDrawerOpen()"
+  [activeTab]="store.needsAttentionActiveTab()"
+  (tabChange)="store.needsAttentionActiveTab.set($event)"
+  (closeDrawer)="store.closeNeedsAttentionDrawer()"
+/>

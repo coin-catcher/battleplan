@@ -3,7 +3,7 @@ import { edgeKey } from '../core/task-graph';
 import { defaultGraphScopeForTask } from '../core/decision-ledger';
 import type { CursorClient } from './cursor-browser';
 import { LocalEngine } from './local-engine';
-import { MemoryRepository } from './local-engine.test';
+import { MemoryRepository } from './memory-repository';
 
 function cursor(): CursorClient & { prompts: string[] } {
   const prompts: string[] = [];
