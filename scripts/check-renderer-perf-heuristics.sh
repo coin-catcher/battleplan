@@ -2,8 +2,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/lib/search-tool.sh
+source "$ROOT/scripts/lib/search-tool.sh"
+search_ensure_tool || exit 2
 
-if rg -n 'JSON\.parse\(' src/app/app.component.ts 2>/dev/null; then
+if search_single_file 'JSON\.parse\(' src/app/app.component.ts; then
   echo "H11: JSON.parse on app shell hot path forbidden" >&2
   exit 1
 fi
