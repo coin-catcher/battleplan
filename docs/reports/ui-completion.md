@@ -36,4 +36,4 @@ Branch: `cursor/merge-lock-followup` (from `develop` @ eb344cb).
 
 ---
 
-**DEVELOP FIX READY** — see git `HEAD` on `cursor/merge-lock-followup` after push.
+**DEVELOP FIX READY** — `794e4fcaaa15e0fe7e8672181181f382beccb861` on `cursor/merge-lock-followup` (includes `chore: bump version to 1.0.108`).
