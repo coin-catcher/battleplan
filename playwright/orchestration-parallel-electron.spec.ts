@@ -5,6 +5,9 @@ import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode, zoomOutMindmapStage } from './helpers/mindmap-click';
+import { stabilizeMindmapProjectForE2E } from '../src/app/core/e2e-mindmap-project-stable';
+import { computeMindmapPlacementPatch } from '../src/app/core/mindmap-drag-pipeline';
+import { MINDMAP_PLACEMENT_VERSION } from '../src/app/core/mindmap';
 
 test.describe('Parallel orchestration (Electron)', () => {
   test('mindmap shows multiple DOING nodes at once', async () => {
@@ -23,11 +26,24 @@ test.describe('Parallel orchestration (Electron)', () => {
       row.cursor_agent_id = `agent-${taskId}`;
       await repo.saveTask(row);
     }
-    await repo.saveProject({
+    const allTasks = await repo.listTasks(project.project_id);
+    let stableProject = stabilizeMindmapProjectForE2E({
       ...project,
-      mindmap_placement_version: 4,
-      graph_recovery_completed_at: '2026-01-01T00:00:00.000Z',
+      mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
     });
+    const placementPatch = computeMindmapPlacementPatch(stableProject, allTasks);
+    if (placementPatch) {
+      for (const row of placementPatch.tasks) {
+        const task = allTasks.find((item) => item.task_id === row.task_id);
+        if (task) await repo.saveTask({ ...task, map_x: row.map_x, map_y: row.map_y });
+      }
+      stableProject = {
+        ...stableProject,
+        ...placementPatch.project,
+        mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
+      };
+    }
+    await repo.saveProject(stableProject);
 
     const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
@@ -41,7 +57,7 @@ test.describe('Parallel orchestration (Electron)', () => {
       await expect(doingNodes).toHaveCount(parallelIds.length, { timeout: 30_000 });
       await zoomOutMindmapStage(window, 8);
       await window.waitForTimeout(300);
-      await window.locator('.map-frame').screenshot({
+      await window.locator('.map-stage').screenshot({
         path: 'docs/reports/screenshots/electron-orchestration-parallel-doing.png',
       });
     } finally {

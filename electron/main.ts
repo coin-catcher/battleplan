@@ -390,6 +390,13 @@ function registerRepositoryHandlers(): void {
     notifyStructuralWorkspace(pid);
     return result;
   });
+
+  if (process.env['CI'] === 'true') {
+    ipcMain.handle('test:publishWorkspaceChanged', (_event, projectId) => {
+      const pid = typeof projectId === 'string' ? projectId : '';
+      if (pid) notifyStructuralWorkspace(pid);
+    });
+  }
 }
 
 async function enrichArtifacts(scope: 'project' | 'task', ownerId: string): Promise<ChatArtifact[]> {

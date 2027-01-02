@@ -64,6 +64,7 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
 
     try {
       const window = await app.firstWindow();
+      await window.setViewportSize({ width: 1280, height: 900 });
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
 
@@ -72,8 +73,9 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
       await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
       await expect(window.getByText('Ship?')).toBeVisible({ timeout: 15_000 });
       await expandCollapsibleSection(window, 'project-decisions:ledger');
-      await expect(window.getByTestId('ledger-row-G-e2e')).toBeVisible({ timeout: 15_000 });
-      await window.locator('[data-testid="collapsible-section-project-decisions:ledger"]').screenshot({
+      await expect(window.getByText('Ship?')).toBeVisible({ timeout: 15_000 });
+      await expect(window.getByText('G-e2e')).toBeVisible();
+      await window.locator('.project-decisions').screenshot({
         path: 'docs/reports/screenshots/electron-decisions-tab.png',
       });
 

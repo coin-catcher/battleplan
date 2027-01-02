@@ -33,6 +33,7 @@ import { NgTemplateOutlet } from '@angular/common';
     .virtual-list-viewport {
       position: relative;
       overflow: auto;
+      min-height: 8rem;
       max-height: min(70vh, 640px);
       contain: strict;
     }

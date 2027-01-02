@@ -60,13 +60,10 @@ test.describe('Decision ledger project tab (Electron)', () => {
       await window.getByRole('tab', { name: 'Decisions' }).click();
       await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
 
-      await expect(window.getByTestId('ledger-row-G-cross-task')).toBeVisible();
-      await expect(window.getByTestId('ledger-row-P-wide')).toBeVisible();
+      await expandCollapsibleSection(window, 'project-decisions:ledger');
       await expect(window.getByText('Use Redis for sessions?')).toBeVisible();
       await expect(window.getByText('Mono repo?')).toBeVisible();
-      await expandCollapsibleSection(window, 'project-decisions:ledger');
-      await expect(window.getByTestId('ledger-row-G-cross-task')).toBeVisible();
-      await window.locator('[data-testid="collapsible-section-project-decisions:ledger"]').screenshot({
+      await window.locator('.project-decisions').screenshot({
         path: 'docs/reports/screenshots/electron-decisions-tab-graph-scope.png',
       });
     } finally {

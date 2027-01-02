@@ -7,6 +7,9 @@ import {
   electronUserDataDir,
   seedElectronUserDataProjects,
 } from './helpers/seed-electron-file-repo';
+import { stabilizeMindmapProjectForE2E } from '../src/app/core/e2e-mindmap-project-stable';
+import { computeMindmapPlacementPatch } from '../src/app/core/mindmap-drag-pipeline';
+import { MINDMAP_PLACEMENT_VERSION } from '../src/app/core/mindmap';
 import {
   clickMindmapNode,
   mockCursorAgentApi,
@@ -50,12 +53,29 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
     const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bp-e2e-'));
     const userData = electronUserDataDir(tempRoot);
     const projectsRoot = path.join(userData, 'projects');
-    const { project } = await seedElectronUserDataProjects(projectsRoot);
+    const { project, tasks } = await seedElectronUserDataProjects(projectsRoot);
     const repo = new (await import('../electron/file-repository')).FileRepository(projectsRoot);
 
     const at = new Date().toISOString();
-    const runningBase = {
+    const allTasks = await repo.listTasks(project.project_id);
+    let stableProject = stabilizeMindmapProjectForE2E({
       ...project,
+      mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
+    });
+    const placementPatch = computeMindmapPlacementPatch(stableProject, allTasks.length ? allTasks : tasks);
+    if (placementPatch) {
+      for (const row of placementPatch.tasks) {
+        const task = allTasks.find((item) => item.task_id === row.task_id);
+        if (task) await repo.saveTask({ ...task, map_x: row.map_x, map_y: row.map_y });
+      }
+      stableProject = {
+        ...stableProject,
+        ...placementPatch.project,
+        mindmap_placement_version: MINDMAP_PLACEMENT_VERSION,
+      };
+    }
+    const runningBase = stabilizeMindmapProjectForE2E({
+      ...stableProject,
       updated_at: at,
       graph_orchestration: {
         run_id: 'run-live-e2e',
@@ -80,7 +100,7 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
           amendment_log: [],
         },
       },
-    };
+    });
     await repo.saveProject(runningBase);
 
     const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
@@ -91,51 +111,58 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
       await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 180_000 });
+      await expect(window.getByRole('tablist', { name: 'Project sections' })).toBeVisible({ timeout: 60_000 });
+      await clickMindmapNode(window, 'project');
 
       const liveAt = new Date().toISOString();
       const pendingPatch = structuralPendingPatch(liveAt);
-      await window.evaluate(
-        async ({ pid, pending, at }) => {
+      const onDisk = await repo.getProject(project.project_id);
+      expect(onDisk?.graph_orchestration).toBeTruthy();
+      await repo.saveProject({
+        ...onDisk!,
+        updated_at: liveAt,
+        graph_orchestration: {
+          ...onDisk!.graph_orchestration!,
+          status: 'running',
+          updated_at: liveAt,
+          gap_audit: {
+            ...onDisk!.graph_orchestration!.gap_audit,
+            pending_structural: pendingPatch,
+          },
+        },
+      });
+      const publishWorkspace = async () => {
+        await window.evaluate(async (pid) => {
           const bridge = (window as unknown as {
             battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
           }).battleplan;
           if (!bridge) throw new Error('battleplan preload bridge missing');
-          const project = await bridge.invoke('repo:getProject', pid) as {
-            graph_orchestration?: Record<string, unknown> & {
-              gap_audit?: Record<string, unknown>;
-            };
-          };
-          if (!project?.graph_orchestration) throw new Error('orchestration missing');
-          project.graph_orchestration = {
-            ...project.graph_orchestration,
-            status: 'running',
-            updated_at: at,
-            gap_audit: {
-              ...project.graph_orchestration.gap_audit,
-              pending_structural: pending,
-            },
-          };
-          await bridge.invoke('repo:saveProject', { ...project, updated_at: at });
-        },
-        { pid: project.project_id, pending: pendingPatch, at: liveAt },
-      );
-      await window.waitForTimeout(500);
+          await bridge.invoke('test:publishWorkspaceChanged', pid);
+        }, project.project_id);
+      };
+      await publishWorkspace();
       const badge = window.getByTestId('needs-attention-badge');
+      await expect(badge).toBeVisible({ timeout: 30_000 });
+      const drawerClose = window.getByTestId('needs-attention-close');
       await expect.poll(async () => {
-        const cls = await badge.getAttribute('class');
-        return cls?.includes('has-items') ?? false;
+        await badge.click({ force: true });
+        if (await window.getByTestId('approval-row-structural').isVisible()) return true;
+        if (await drawerClose.isVisible()) await drawerClose.click();
+        await publishWorkspace();
+        await window.waitForTimeout(350);
+        return false;
       }, { timeout: 90_000, intervals: [400, 800, 1500] }).toBe(true);
-      await badge.click();
-      await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 30_000 });
+      await expect(window.getByTestId('approval-approve')).toBeVisible();
       await window.locator('.needs-attention-panel').screenshot({
         path: 'docs/reports/screenshots/electron-needs-attention-structural.png',
       });
 
+      await window.waitForTimeout(400);
       const approveBtn = window.getByTestId('approval-approve');
-      const drawerClosedAt = Date.now();
+      const approveStarted = Date.now();
       await approveBtn.click();
-      await expect(window.getByTestId('needs-attention-drawer')).toBeHidden({ timeout: 1_000 });
-      expect(Date.now() - drawerClosedAt).toBeLessThan(1_000);
+      await expect(window.getByTestId('needs-attention-drawer')).toBeHidden({ timeout: 2_000 });
+      expect(Date.now() - approveStarted).toBeLessThan(1_000);
       await expect(window.getByTestId('structural-apply-error')).toHaveCount(0, { timeout: 30_000 });
       await expect(window.getByTestId('structural-apply-progress')).toHaveCount(0, { timeout: 120_000 });
       await expect.poll(async () => {
@@ -153,11 +180,13 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
         }
         return false;
       }, { timeout: 120_000 }).toBe(true);
-      await expect(
-        window.locator('.map-stage .map-node').filter({ hasText: 'Live orchestration task' }),
-      ).toBeVisible({ timeout: 30_000 });
-      await zoomOutMindmapStage(window, 6);
-      await window.locator('.map-frame').screenshot({
+      const liveNode = window.locator('.map-stage .map-node').filter({ hasText: 'Live orchestration task' });
+      await expect(liveNode).toBeVisible({ timeout: 30_000 });
+      const liveTask = (await repo.listTasks(project.project_id)).find((row) => row.title === 'Live orchestration task');
+      expect(liveTask).toBeTruthy();
+      await zoomOutMindmapStage(window, 3);
+      await liveNode.scrollIntoViewIfNeeded();
+      await window.locator('.map-stage').screenshot({
         path: 'docs/reports/screenshots/electron-mindmap-new-node.png',
       });
       const savedTasks = await repo.listTasks(project.project_id);

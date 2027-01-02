@@ -794,6 +794,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   border-radius: 6px;
   border: 1px solid var(--border-muted, #444);
   background: var(--panel-bg, #1e1e1e);
+  color: var(--text-on-panel, #f2f2f2);
   box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
 }
 .bp-link-context-menu button {

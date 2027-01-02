@@ -273,6 +273,7 @@ export class BattleplanStore {
   readonly mindmapHighlightedTaskIds = signal<string[]>([]);
   private workspaceIngestTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingWorkspaceAreas: WorkspaceChangeArea[] = [];
+  private workspaceIngestProjectId: string | null = null;
   private mindmapHighlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly projects = signal<Project[]>([]);
@@ -809,6 +810,7 @@ export class BattleplanStore {
       this.resumeWatchForSelection();
       this.syncDoingBackgroundWatches();
       await this.persistOpenSession();
+      this.flushDeferredWorkspaceIngest();
       return { paneWidth: cached.paneWidth, mindmapView: cached.mindmapView };
     }
     const persisted = await this.api.getProjectUiState(projectId);
@@ -817,6 +819,7 @@ export class BattleplanStore {
     await this.selectProject(projectId, { mindmapView });
     this.tabSnapshots.set(projectId, this.snapshotWorkspace({ paneWidth, mindmapView }));
     await this.persistOpenSession();
+    this.flushDeferredWorkspaceIngest();
     return { paneWidth, mindmapView };
   }
 
@@ -3906,7 +3909,14 @@ export class BattleplanStore {
   }
 
   private scheduleWorkspaceIngest(projectId: string, areas: WorkspaceChangeArea[]): void {
-    if (projectId !== this.projectId()) return;
+    const activeId = this.projectId();
+    if (activeId && projectId !== activeId) return;
+    if (!activeId && !this.projects().some((item) => item.project_id === projectId)) return;
+    if (!activeId) {
+      this.workspaceIngestProjectId = projectId;
+      this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
+      return;
+    }
     if (this.orchestrationStructuralApplyPhase() === 'applying') {
       this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
       return;
@@ -3931,6 +3941,7 @@ export class BattleplanStore {
     if (!project) return;
     const areas = [...this.pendingWorkspaceAreas];
     this.pendingWorkspaceAreas = [];
+    this.workspaceIngestProjectId = null;
     if (areas.includes('ledger')) {
       await this.loadDecisionLedger();
     }

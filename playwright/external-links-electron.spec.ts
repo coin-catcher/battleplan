@@ -59,7 +59,17 @@ test.describe('External links (Electron)', () => {
       const copyMenu = window.locator('.bp-link-context-menu');
       await expect(copyMenu).toBeVisible({ timeout: 5_000 });
       await expect(copyMenu.getByRole('button', { name: 'Copy link' })).toBeVisible();
-      await copyMenu.screenshot({ path: 'docs/reports/screenshots/electron-chat-external-link-tooltip.png' });
+      const menuBox = await copyMenu.boundingBox();
+      expect(menuBox).toBeTruthy();
+      await window.screenshot({
+        path: 'docs/reports/screenshots/electron-chat-external-link-tooltip.png',
+        clip: {
+          x: Math.max(0, menuBox!.x - 12),
+          y: Math.max(0, menuBox!.y - 12),
+          width: menuBox!.width + 24,
+          height: menuBox!.height + 24,
+        },
+      });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });
