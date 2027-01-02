@@ -57,14 +57,14 @@ export class NeedsAttentionDrawerComponent {
     this.closeDrawer.emit();
   }
 
-  async approveStructural(): Promise<void> {
-    await this.store.approveOrchestrationStructuralProposal();
+  approveStructural(): void {
     this.closeDrawer.emit();
+    this.store.approveOrchestrationStructuralProposalInBackground();
   }
 
-  async rejectStructural(): Promise<void> {
-    await this.store.rejectOrchestrationStructuralProposal();
+  rejectStructural(): void {
     this.closeDrawer.emit();
+    this.store.rejectOrchestrationStructuralProposalInBackground();
   }
 
   async mergeReview(reviewId: string): Promise<void> {

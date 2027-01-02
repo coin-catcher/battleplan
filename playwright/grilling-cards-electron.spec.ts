@@ -69,6 +69,8 @@ test.describe('Grilling cards (Electron)', () => {
       await expect(window.getByTestId('grilling-description')).toBeVisible();
       await expect(window.getByTestId('grilling-answered-from-ledger')).toBeVisible();
       await expect(window.getByTestId('answered-from-ledger-badge')).toBeVisible();
+      await expect(window.getByTestId('grilling-answered-from-ledger')).toContainText('q1');
+      await expect(window.getByTestId('grilling-answered-from-ledger')).toContainText('OAuth');
       await window.screenshot({ path: 'docs/reports/screenshots/electron-grilling-cards.png', fullPage: true });
     } finally {
       await app.close();

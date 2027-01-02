@@ -33,7 +33,7 @@ function githubContentsUrl(owner: string, repo: string, filePath: string, ref: s
   return `https://api.github.com/repos/${owner}/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`;
 }
 
-function githubAuthHeaders(token: string): HeadersInit {
+function githubAuthHeaders(token: string): Record<string, string> {
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token.trim()}`,

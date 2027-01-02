@@ -6691,8 +6691,11 @@ export class LocalEngine {
       };
       project.updated_at = this.now();
       await this.repo.saveProject(project);
+      this.touchWorkspace(projectId, ['project', 'orchestration', 'needs_attention']);
       await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
-      void this.autoDispatchReadyTasks(projectId);
+      if (project.graph_orchestration?.status === 'running') {
+        void this.autoDispatchReadyTasks(projectId);
+      }
       return;
     }
     const filtered: GraphDeltaProposal = { ...pending.proposal, ops };
@@ -6708,9 +6711,12 @@ export class LocalEngine {
     patchGapAuditHistoryOutcome(refreshed, pending.audit_id, 'auto_done');
     refreshed.updated_at = this.now();
     await this.repo.saveProject(refreshed);
+    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
     await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
     await this.flushDeferredTaskAnalyzeGapAudits(projectId);
-    void this.autoDispatchReadyTasks(projectId);
+    if (refreshed.graph_orchestration?.status === 'running') {
+      void this.autoDispatchReadyTasks(projectId);
+    }
   }
 
   async rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
@@ -6723,9 +6729,12 @@ export class LocalEngine {
     project.graph_orchestration = { ...project.graph_orchestration!, gap_audit: gap, updated_at: this.now() };
     project.updated_at = this.now();
     await this.repo.saveProject(project);
+    this.touchWorkspace(projectId, ['project', 'orchestration', 'needs_attention']);
     await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
     await this.flushDeferredTaskAnalyzeGapAudits(projectId);
-    void this.autoDispatchReadyTasks(projectId);
+    if (project.graph_orchestration?.status === 'running') {
+      void this.autoDispatchReadyTasks(projectId);
+    }
   }
 
   async runOnDemandGraphAnalysis(projectId: string, graphId: string): Promise<void> {

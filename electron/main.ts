@@ -43,6 +43,7 @@ import { attachExternalLinkHandlers } from './external-links';
 import { openExternalUrlIfAllowed } from './open-external-url';
 import { scheduleDeferredStartupWork } from './startup-schedule';
 import { AgentStatusMonitor } from './agent-status-monitor';
+import { mainLocalEngine } from './main-local-engine';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
@@ -367,6 +368,28 @@ function registerRepositoryHandlers(): void {
       return result;
     });
   }
+
+  function notifyStructuralWorkspace(projectId: string): void {
+    if (!mainWindow) return;
+    mainWindow.webContents.send('battleplan:workspace-changed', {
+      projectId,
+      areas: ['project', 'tasks', 'orchestration', 'needs_attention'],
+    });
+  }
+
+  ipcMain.handle('engine:approveOrchestrationStructuralProposal', async (_event, projectId, selectedOpIndexes) => {
+    const pid = projectId as string;
+    await mainLocalEngine(repo()).approveOrchestrationStructuralProposal(pid, selectedOpIndexes as number[] | undefined);
+    notifyStructuralWorkspace(pid);
+    return { ok: true };
+  });
+
+  ipcMain.handle('engine:rejectOrchestrationStructuralProposal', async (_event, projectId) => {
+    const pid = projectId as string;
+    await mainLocalEngine(repo()).rejectOrchestrationStructuralProposal(pid);
+    notifyStructuralWorkspace(pid);
+    return { ok: true };
+  });
 }
 
 async function enrichArtifacts(scope: 'project' | 'task', ownerId: string): Promise<ChatArtifact[]> {

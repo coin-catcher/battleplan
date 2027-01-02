@@ -1,4 +1,5 @@
 import { _electron as electron, type ElectronApplication } from 'playwright';
+import '../electron-suite-hooks';
 
 /** CI containers need Chromium sandbox disabled; Playwright tests also rely on `--user-data-dir`. */
 export function battleplanElectronLaunchArgs(mainPath: string, userDataDir: string): string[] {

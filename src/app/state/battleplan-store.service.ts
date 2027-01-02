@@ -626,6 +626,8 @@ export class BattleplanStore {
 
   readonly hasNeedsAttentionItems = computed(() => Boolean(this.project()) && this.needsAttentionCount() > 0);
   readonly needsAttentionDrawerOpen = signal(false);
+  readonly orchestrationStructuralApplyPhase = signal<'idle' | 'applying' | 'failed'>('idle');
+  readonly orchestrationStructuralApplyError = signal<string | null>(null);
   readonly needsAttentionActiveTab = signal<'approvals' | 'conflicts' | 'pending'>('approvals');
   readonly orchestrationGapAuditAmendmentLog = computed(
     () => this.graphOrchestrationRun()?.gap_audit?.amendment_log ?? [],
@@ -2693,28 +2695,91 @@ export class BattleplanStore {
     return new Map(this.tasks().map((task) => [task.task_id, task.title]));
   }
 
-  async approveOrchestrationStructuralProposal(selectedOpIndexes?: number[]): Promise<void> {
+  approveOrchestrationStructuralProposalInBackground(selectedOpIndexes?: number[]): void {
     const projectId = this.projectId() ?? this.project()?.project_id ?? null;
     if (!projectId) {
-      this.error.set('No active project for structural approval.');
+      this.orchestrationStructuralApplyPhase.set('failed');
+      this.orchestrationStructuralApplyError.set('No active project for structural approval.');
       return;
     }
-    await this.run(async () => {
-      await this.api.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
-      await this.reloadTasks();
-      await this.refreshOrchestrationUiState();
-      this.notice.set('Orchestration structural graph changes applied.');
-    });
+    if (this.orchestrationStructuralApplyPhase() === 'applying') return;
+    const prevTaskIds = new Set(this.tasks().map((task) => task.task_id));
+    this.orchestrationStructuralApplyPhase.set('applying');
+    this.orchestrationStructuralApplyError.set(null);
+    void (async () => {
+      try {
+        await this.api.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
+        const tasks = await this.api.listTasks(projectId);
+        this.applyTasksList(tasks);
+        await this.placeMindmapPinsForNewTasks(prevTaskIds);
+        const fresh = (await this.api.listProjects()).find((item) => item.project_id === projectId);
+        if (fresh) {
+          this.applyProject(fresh);
+        }
+        this.orchestrationStructuralApplyPhase.set('idle');
+        this.notice.set('Orchestration structural graph changes applied.');
+        this.flushDeferredWorkspaceIngest();
+      } catch (error) {
+        this.orchestrationStructuralApplyPhase.set('failed');
+        this.orchestrationStructuralApplyError.set(
+          error instanceof Error ? error.message : 'Structural approval failed.',
+        );
+        this.flushDeferredWorkspaceIngest();
+      }
+    })();
   }
 
-  async rejectOrchestrationStructuralProposal(): Promise<void> {
-    const projectId = this.projectId();
+  rejectOrchestrationStructuralProposalInBackground(): void {
+    const projectId = this.projectId() ?? this.project()?.project_id ?? null;
     if (!projectId) return;
-    await this.run(async () => {
-      await this.api.rejectOrchestrationStructuralProposal(projectId);
-      await this.refreshOrchestrationUiState();
-      this.notice.set('Orchestration structural proposal rejected.');
-    });
+    if (this.orchestrationStructuralApplyPhase() === 'applying') return;
+    this.orchestrationStructuralApplyPhase.set('applying');
+    this.orchestrationStructuralApplyError.set(null);
+    void (async () => {
+      try {
+        await this.api.rejectOrchestrationStructuralProposal(projectId);
+        const fresh = (await this.api.listProjects()).find((item) => item.project_id === projectId);
+        if (fresh) {
+          this.applyProject(fresh);
+        }
+        this.orchestrationStructuralApplyPhase.set('idle');
+        this.notice.set('Orchestration structural proposal rejected.');
+        this.flushDeferredWorkspaceIngest();
+      } catch (error) {
+        this.orchestrationStructuralApplyPhase.set('failed');
+        this.orchestrationStructuralApplyError.set(
+          error instanceof Error ? error.message : 'Structural rejection failed.',
+        );
+        this.flushDeferredWorkspaceIngest();
+      }
+    })();
+  }
+
+  private flushDeferredWorkspaceIngest(): void {
+    if (!this.pendingWorkspaceAreas.length) return;
+    void this.ingestWorkspaceChanges();
+  }
+
+  /** @deprecated Use approveOrchestrationStructuralProposalInBackground for UI actions. */
+  async approveOrchestrationStructuralProposal(selectedOpIndexes?: number[]): Promise<void> {
+    this.approveOrchestrationStructuralProposalInBackground(selectedOpIndexes);
+    while (this.orchestrationStructuralApplyPhase() === 'applying') {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (this.orchestrationStructuralApplyPhase() === 'failed') {
+      throw new Error(this.orchestrationStructuralApplyError() ?? 'Structural approval failed.');
+    }
+  }
+
+  /** @deprecated Use rejectOrchestrationStructuralProposalInBackground for UI actions. */
+  async rejectOrchestrationStructuralProposal(): Promise<void> {
+    this.rejectOrchestrationStructuralProposalInBackground();
+    while (this.orchestrationStructuralApplyPhase() === 'applying') {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (this.orchestrationStructuralApplyPhase() === 'failed') {
+      throw new Error(this.orchestrationStructuralApplyError() ?? 'Structural rejection failed.');
+    }
   }
 
   async runGraphAnalysisNow(graphId: string): Promise<void> {
@@ -3842,6 +3907,10 @@ export class BattleplanStore {
 
   private scheduleWorkspaceIngest(projectId: string, areas: WorkspaceChangeArea[]): void {
     if (projectId !== this.projectId()) return;
+    if (this.orchestrationStructuralApplyPhase() === 'applying') {
+      this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
+      return;
+    }
     this.pendingWorkspaceAreas = mergeWorkspaceAreas(this.pendingWorkspaceAreas, areas);
     const urgent = areas.some((area) => area === 'needs_attention' || area === 'orchestration');
     if (this.workspaceIngestTimer) clearTimeout(this.workspaceIngestTimer);
@@ -3868,24 +3937,30 @@ export class BattleplanStore {
     if (areas.includes('needs_attention') || areas.includes('project')) {
       await this.reloadProjects();
     }
-  const prevTasks = this.tasks();
-  const prevIds = new Set(prevTasks.map((task) => task.task_id));
+    const prevIds = new Set(this.tasks().map((task) => task.task_id));
     await this.refreshOrchestrationUiState();
+    await this.placeMindmapPinsForNewTasks(prevIds);
+  }
+
+  private async placeMindmapPinsForNewTasks(previousTaskIds: Set<string>): Promise<void> {
+    const projectId = this.projectId();
+    const project = this.project();
+    if (!projectId || !project) return;
     const nextTasks = this.tasks();
-    const newTasks = nextTasks.filter((task) => !prevIds.has(task.task_id));
-    if (newTasks.length) {
-      const edges = graphEdgesForRun(project, nextTasks);
-      const placed: string[] = [];
-      for (const task of newTasks) {
-        const pin = suggestMindmapPinForNewTask({ project, task, tasks: nextTasks, edges });
-        if (!pin) continue;
-        const updated = await this.api.updateTask(projectId, task.task_id, { map_x: pin.x, map_y: pin.y });
-        this.upsertTask(updated);
-        placed.push(task.task_id);
-      }
-      if (placed.length) {
-        this.flashMindmapTasks(placed);
-      }
+    const newTasks = nextTasks.filter((task) => !previousTaskIds.has(task.task_id));
+    if (!newTasks.length) return;
+    const edges = graphEdgesForRun(project, nextTasks);
+    const placed: string[] = [];
+    for (const task of newTasks) {
+      if (task.map_x !== undefined && task.map_y !== undefined) continue;
+      const pin = suggestMindmapPinForNewTask({ project, task, tasks: nextTasks, edges });
+      if (!pin) continue;
+      const updated = await this.api.updateTask(projectId, task.task_id, { map_x: pin.x, map_y: pin.y });
+      this.upsertTask(updated);
+      placed.push(task.task_id);
+    }
+    if (placed.length) {
+      this.flashMindmapTasks(placed);
     }
   }
 

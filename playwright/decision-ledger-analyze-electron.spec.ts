@@ -62,6 +62,11 @@ test.describe('Decision ledger project tab (Electron)', () => {
 
       await expect(window.getByTestId('ledger-row-G-cross-task')).toBeVisible();
       await expect(window.getByTestId('ledger-row-P-wide')).toBeVisible();
+      await expect(window.getByText('Use Redis for sessions?')).toBeVisible();
+      await expect(window.getByText('Mono repo?')).toBeVisible();
+      await window.locator('[data-testid="project-decisions-tab"]').screenshot({
+        path: 'docs/reports/screenshots/electron-decisions-tab-graph-scope.png',
+      });
     } finally {
       await app.close();
     }

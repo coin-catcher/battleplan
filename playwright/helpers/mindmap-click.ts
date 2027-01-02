@@ -30,8 +30,7 @@ export async function dismissUnsavedModalIfOpen(
 }
 
 async function waitForEditorReady(page: Page): Promise<void> {
-  const timeout = process.env.CI ? 120_000 : 90_000;
-  await expect(page.locator('.editor-loading')).toHaveCount(0, { timeout });
+  await expect(page.locator('.editor-loading')).toHaveCount(0, { timeout: 90_000 });
 }
 
 export async function waitForTaskPanelStatus(page: Page, status: string): Promise<void> {

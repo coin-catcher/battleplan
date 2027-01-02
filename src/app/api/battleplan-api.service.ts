@@ -544,10 +544,18 @@ export class BattleplanApi {
   }
 
   approveOrchestrationStructuralProposal(projectId: string, selectedOpIndexes?: number[]): Promise<void> {
+    const bridge = electronBridge();
+    if (bridge) {
+      return bridge.invoke('engine:approveOrchestrationStructuralProposal', projectId, selectedOpIndexes);
+    }
     return this.engine.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
   }
 
   rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
+    const bridge = electronBridge();
+    if (bridge) {
+      return bridge.invoke('engine:rejectOrchestrationStructuralProposal', projectId);
+    }
     return this.engine.rejectOrchestrationStructuralProposal(projectId);
   }
 

@@ -1210,7 +1210,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   gap: 14px;
   background: rgb(8 18 24 / 0.55);
   color: var(--panel);
-  pointer-events: all;
+  pointer-events: none;
 }
 
 .editor-loading p {
@@ -2040,9 +2040,20 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .orchestration-toolbar .needs-attention-badge,
 .orchestration-toolbar .orchestration-structural-approval,
-.orchestration-toolbar .orchestration-gap-audit-badge {
+.orchestration-toolbar .orchestration-gap-audit-badge,
+.orchestration-toolbar .orchestration-structural-inline-error {
   position: relative;
   z-index: 3;
+}
+
+.orchestration-toolbar .orchestration-structural-inline-error {
+  max-width: min(420px, 90vw);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  background: rgba(180, 40, 40, 0.15);
+  color: #ffd4d4;
+  border: 1px solid rgba(255, 120, 120, 0.45);
 }
 
 .orchestration-toolbar .orchestration-controls {

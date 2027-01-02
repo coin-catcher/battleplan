@@ -164,6 +164,16 @@
               (click)="openNeedsAttentionBadge()"
             >Needs attention@if (store.needsAttentionCount() > 0) { ({{ store.needsAttentionCount() }}) }</button>
           }
+          @if (store.orchestrationStructuralApplyPhase() === 'applying') {
+            <span class="orchestration-gap-audit-badge" role="status" data-testid="structural-apply-progress">
+              Applying structural graph changes…
+            </span>
+          }
+          @if (store.orchestrationStructuralApplyError(); as structuralErr) {
+            <span class="orchestration-structural-inline-error" role="alert" data-testid="structural-apply-error">
+              {{ structuralErr }}
+            </span>
+          }
           @if (store.orchestrationGapAuditInFlight()) {
             <span class="orchestration-gap-audit-badge" role="status" data-testid="gap-audit-in-flight">Gap audit running…</span>
           }
@@ -172,7 +182,7 @@
               <button
                 type="button"
                 class="ghost orchestration-structural-approval"
-                [disabled]="store.busy()"
+                [disabled]="store.orchestrationStructuralApplyPhase() === 'applying'"
                 (click)="openOrchestrationStructuralApprovals()"
               >Graph changes need approval ({{ pending.proposal.ops.length }})</button>
             }
