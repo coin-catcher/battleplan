@@ -142,7 +142,7 @@
         <section data-testid="needs-attention-conflicts">
           @for (row of conflicts(); track row.conflict_id) {
             @if (row.status === 'pending') {
-              <details class="approval-row" data-testid="conflict-row">
+              <details class="approval-row" open data-testid="conflict-row">
                 <summary>{{ row.review_branch }}</summary>
                 <ul>
                   @for (pair of row.conflict_pairs; track pair.id_a + pair.id_b) {
@@ -169,7 +169,7 @@
         <section data-testid="needs-attention-pending">
           @for (row of confirms(); track row.confirm_id) {
             @if (row.status === 'pending') {
-              <details class="approval-row" [attr.data-testid]="'pending-confirm-' + row.confirm_id">
+              <details class="approval-row" open [attr.data-testid]="'pending-confirm-' + row.confirm_id">
                 <summary>Confirm rule ({{ row.request.rule_type }})</summary>
                 <p>{{ row.request.rule }}</p>
                 <p class="eyebrow">Scope: {{ row.request.scope }}</p>

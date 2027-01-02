@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
-import { clickMindmapNode } from './helpers/mindmap-click';
+import { clickMindmapNode, waitForTaskPanelStatus } from './helpers/mindmap-click';
 
 const ANALYZE_FILL = 'rgb(214, 69, 69)';
 const DONE_FILL = 'rgb(47, 143, 91)';
@@ -70,7 +70,8 @@ test.describe('ANALYZE task status (Electron)', () => {
       await expect(window.getByTestId('graph-recovery-banner')).toHaveCount(0);
       const node = await focusTaskNode(window, 'code-a');
       await expectTaskNodeVisual(node, { status: 'ANALYZE', backgroundColor: ANALYZE_FILL, borderStyle: 'solid' });
-      await window.screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-red.png', fullPage: true });
+      await waitForTaskPanelStatus(window, 'ANALYZE');
+      await window.locator('.task-page').screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-red.png' });
     } finally {
       await app.close();
     }
@@ -94,7 +95,8 @@ test.describe('ANALYZE task status (Electron)', () => {
     try {
       const node = await focusTaskNode(window, 'code-a');
       await expectTaskNodeVisual(node, { status: 'DONE', backgroundColor: DONE_FILL, borderStyle: 'solid' });
-      await window.screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-done.png', fullPage: true });
+      await waitForTaskPanelStatus(window, 'DONE');
+      await window.locator('.task-page').screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-done.png' });
     } finally {
       await app.close();
     }

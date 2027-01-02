@@ -1072,7 +1072,11 @@
                   </label>
                     <label class="field task-meta-field">
                       <span>Status</span>
-                      <select [value]="task.status" (change)="onStatusChange(task.task_id, $event)">
+                      <select
+                        [ngModel]="task.status"
+                        (ngModelChange)="onStatusModelChange(task.task_id, $event)"
+                        [name]="'taskStatus-' + task.task_id"
+                      >
                         @for (status of statuses; track status) {
                           <option [value]="status">{{ status }}</option>
                         }

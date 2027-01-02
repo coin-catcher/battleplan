@@ -55,10 +55,9 @@ test.describe('External links (Electron)', () => {
       const log = await fs.readFile(logPath, 'utf8');
       expect(log).toContain(EXTERNAL_URL);
 
-      await window.screenshot({
-        path: 'docs/reports/screenshots/electron-chat-external-link-tooltip.png',
-        fullPage: true,
-      });
+      await link.hover();
+      await expect(link).toHaveAttribute('title', EXTERNAL_URL);
+      await link.screenshot({ path: 'docs/reports/screenshots/electron-chat-external-link-tooltip.png' });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

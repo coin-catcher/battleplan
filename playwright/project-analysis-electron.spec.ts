@@ -4,7 +4,6 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
-import { clickMindmapNode } from './helpers/mindmap-click';
 import type { GraphOrchestrationRunState } from '../src/app/core/graph-orchestration';
 import { defaultOrchestrationGapAuditState } from '../src/app/core/orchestration-gap-audit';
 import { emptyTaskBrief } from '../src/app/core/task-brief';
@@ -44,7 +43,7 @@ test.describe('Project Analysis tab (Electron)', () => {
     const run: GraphOrchestrationRunState = {
       run_id: 'run-analysis-e2e',
       root_task_id: host!.task_id,
-      status: 'running',
+      status: 'paused',
       started_at: at,
       updated_at: at,
       paused_task_ids: [],
@@ -84,8 +83,8 @@ test.describe('Project Analysis tab (Electron)', () => {
       await window.setViewportSize({ width: 1280, height: 900 });
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
-
-      await clickMindmapNode(window, 'project');
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 120_000 });
+      await expect(window.getByRole('tablist', { name: 'Project sections' })).toBeVisible({ timeout: 30_000 });
       await window.getByRole('tab', { name: 'Analysis' }).click();
       await expect(window.getByTestId('project-analysis-tab')).toBeVisible({ timeout: 15_000 });
 
