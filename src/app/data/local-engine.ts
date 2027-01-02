@@ -298,6 +298,7 @@ import {
   type TaskMergeRecoveryIntent,
 } from '../core/task-merge-recovery';
 import { AsyncMutexMap } from './async-mutex';
+import type { MergeSourceBranchLockHandle } from './merge-source-branch-lock';
 import { buildAnalyzePhaseOrchestrationGapAuditMarkdown, buildOrchestrationScopedGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
 import {
   buildAnalyzePhaseGapAuditScope,
@@ -521,6 +522,7 @@ export class LocalEngine {
   private readonly cursorPendingDialog = new Map<string, GrillingQuestion[]>();
   private readonly orchestrationProjectMutex = new AsyncMutexMap();
   private readonly mergeBySourceBranchMutex = new AsyncMutexMap();
+  private readonly mergeBySourceBranchLockTokens = new Map<string, symbol>();
   private readonly pendingRunCompletionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   private cursorDialogKey(scope: 'project' | 'task', ownerId: string): string {
@@ -3748,14 +3750,55 @@ export class LocalEngine {
     return { task: await this.requireTaskById(taskId), message };
   }
 
-  async executeApproveMerge(taskId: string): Promise<ProjectTask> {
-    const task = await this.requireTaskById(taskId);
-    const project = await this.requireProject(task.project_id);
-    const branchKey = `${task.project_id}:${sourceBranch(project)}`;
-    return this.mergeBySourceBranchMutex.run(branchKey, () => this.executeApproveMergeSerial(taskId));
+  private mergeSourceBranchKey(projectId: string, project: Project): string {
+    return `${projectId}:${sourceBranch(project)}`;
   }
 
-  private async executeApproveMergeSerial(taskId: string): Promise<ProjectTask> {
+  private async withMergeBySourceBranchLock<T>(
+    projectId: string,
+    fn: (held: MergeSourceBranchLockHandle) => Promise<T>,
+    held?: MergeSourceBranchLockHandle,
+  ): Promise<T> {
+    const project = await this.requireProject(projectId);
+    const branchKey = this.mergeSourceBranchKey(projectId, project);
+    if (
+      held
+      && held.branchKey === branchKey
+      && this.mergeBySourceBranchLockTokens.get(branchKey) === held.token
+    ) {
+      return fn(held);
+    }
+    return this.mergeBySourceBranchMutex.run(branchKey, async () => {
+      const token = Symbol('merge-source-branch');
+      const handle: MergeSourceBranchLockHandle = { branchKey, token };
+      this.mergeBySourceBranchLockTokens.set(branchKey, token);
+      try {
+        return await fn(handle);
+      } finally {
+        if (this.mergeBySourceBranchLockTokens.get(branchKey) === token) {
+          this.mergeBySourceBranchLockTokens.delete(branchKey);
+        }
+      }
+    });
+  }
+
+  private async withTaskMergeBySourceBranchLock<T>(
+    taskId: string,
+    fn: (held: MergeSourceBranchLockHandle) => Promise<T>,
+    held?: MergeSourceBranchLockHandle,
+  ): Promise<T> {
+    const task = await this.requireTaskById(taskId);
+    return this.withMergeBySourceBranchLock(task.project_id, fn, held);
+  }
+
+  async executeApproveMerge(taskId: string): Promise<ProjectTask> {
+    return this.withTaskMergeBySourceBranchLock(taskId, (held) => this.executeApproveMergeSerial(taskId, held));
+  }
+
+  private async executeApproveMergeSerial(
+    taskId: string,
+    mergeLockHeld: MergeSourceBranchLockHandle,
+  ): Promise<ProjectTask> {
     let task = await this.requireTaskById(taskId);
     if (task.status === 'REVIEW') {
       await this.prepareApprove(taskId);
@@ -3765,7 +3808,7 @@ export class LocalEngine {
       throw new Error('Task is not waiting to merge.');
     }
     try {
-      return await this.executeApproveMergeWhilePending(taskId);
+      return await this.executeApproveMergeWhilePending(taskId, mergeLockHeld);
     } catch (error) {
       if (!this.isDeferrableMergeRecoveryError(error)) {
         await this.restoreTaskReviewAfterMergeFailure(taskId);
@@ -3926,7 +3969,11 @@ export class LocalEngine {
     });
   }
 
-  private async continueTaskMergeRecovery(taskId: string, runId?: string): Promise<void> {
+  private async continueTaskMergeRecovery(
+    taskId: string,
+    runId?: string,
+    mergeLockHeld?: MergeSourceBranchLockHandle,
+  ): Promise<void> {
     let task = await this.repo.getTask(taskId);
     if (!task?.merge_recovery) return;
     const recovery = task.merge_recovery;
@@ -4002,7 +4049,11 @@ export class LocalEngine {
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 
     try {
-      const merged = await this.executeApproveMergeWhilePending(taskId);
+      const merged = await this.withTaskMergeBySourceBranchLock(
+        taskId,
+        (held) => this.executeApproveMergeWhilePending(taskId, held),
+        mergeLockHeld,
+      );
       const done = await this.repo.getTask(merged.task_id);
       if (done) {
         done.merge_recovery = undefined;
@@ -4018,7 +4069,10 @@ export class LocalEngine {
     }
   }
 
-  private async executeApproveMergeWhilePending(taskId: string): Promise<ProjectTask> {
+  private async executeApproveMergeWhilePending(
+    taskId: string,
+    _mergeLockHeld?: MergeSourceBranchLockHandle,
+  ): Promise<ProjectTask> {
     let task = await this.requireTaskById(taskId);
     let output = task.output_type === 'code'
       ? await this.repo.getCodeOutput(taskId)
@@ -6643,16 +6697,17 @@ export class LocalEngine {
     }
     const filtered: GraphDeltaProposal = { ...pending.proposal, ops };
     await this.applyGraphDeltaProposal(projectId, filtered);
-    const gap = { ...project.graph_orchestration!.gap_audit! };
+    const refreshed = await this.requireProject(projectId);
+    const gap = { ...refreshed.graph_orchestration!.gap_audit! };
     gap.pending_structural = undefined;
-    project.graph_orchestration = appendOrchestrationTransition(
-      { ...project.graph_orchestration!, gap_audit: gap },
+    refreshed.graph_orchestration = appendOrchestrationTransition(
+      { ...refreshed.graph_orchestration!, gap_audit: gap },
       'gap_audit_apply_structural',
       { detail: pending.proposal_id },
     );
-    patchGapAuditHistoryOutcome(project, pending.audit_id, 'auto_done');
-    project.updated_at = this.now();
-    await this.repo.saveProject(project);
+    patchGapAuditHistoryOutcome(refreshed, pending.audit_id, 'auto_done');
+    refreshed.updated_at = this.now();
+    await this.repo.saveProject(refreshed);
     await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
     await this.flushDeferredTaskAnalyzeGapAudits(projectId);
     void this.autoDispatchReadyTasks(projectId);

@@ -24,4 +24,9 @@ export class GrillingQuestionsComponent {
   trackQuestion(question: GrillingQuestion): string {
     return question.id;
   }
+
+  /** Legacy grilling headers often embed markdown emphasis; render as plain text in cards. */
+  plainGrillingText(value: string | undefined): string {
+    return (value ?? '').replace(/\*\*/g, '').trim();
+  }
 }

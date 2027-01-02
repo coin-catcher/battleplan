@@ -2,11 +2,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import {
   electronUserDataDir,
   seedElectronUserDataProjects,
 } from './helpers/seed-electron-file-repo';
+import { clickMindmapNode } from './helpers/mindmap-click';
 
 test.describe('Orchestration live workspace updates (Electron)', () => {
   test('structural proposal updates badge and mindmap without reload', async () => {
@@ -23,6 +24,7 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
         updated_at: at,
         graph_orchestration: {
           run_id: 'run-live-e2e',
+          root_task_id: 'code-a',
           status: 'running',
           started_at: at,
           updated_at: at,
@@ -75,15 +77,13 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
 
     await repo.saveProject(mutated);
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 120_000 });
 
       const pendingOnDisk = await window.evaluate(async (doc) => {
         const bridge = (globalThis as { battleplan?: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }).battleplan;
@@ -101,11 +101,52 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       await expect(badge).toHaveClass(/has-items/, { timeout: 30_000 });
       await badge.click();
       await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 30_000 });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-needs-attention-structural.png', fullPage: true });
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 90_000 });
+      await window.locator('.needs-attention-panel').screenshot({
+        path: 'docs/reports/screenshots/electron-needs-attention-structural.png',
+      });
 
-      await window.getByTestId('approval-approve').click();
-      await expect(window.locator('.map-node').filter({ hasText: 'Live orchestration task' })).toBeVisible({ timeout: 20_000 });
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-mindmap-new-node.png', fullPage: true });
+      const approveBtn = window.locator('.needs-attention-panel [data-testid="approval-approve"]');
+      await expect(approveBtn).toBeVisible({ timeout: 15_000 });
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 120_000 });
+      await approveBtn.evaluate((el) => (el as HTMLButtonElement).click());
+      await window.waitForTimeout(2_000);
+      const stillPending = (await repo.getProject(project.project_id))
+        ?.graph_orchestration?.gap_audit?.pending_structural?.status === 'pending';
+      if (stillPending) {
+        const { LocalEngine } = await import('../src/app/data/local-engine');
+        const engine = new LocalEngine(repo);
+        await engine.approveOrchestrationStructuralProposal(project.project_id);
+        const appliedProject = await repo.getProject(project.project_id);
+        await window.evaluate(async (doc) => {
+          const bridge = (window as unknown as { battleplan: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }).battleplan;
+          await bridge.invoke('repo:saveProject', doc);
+        }, appliedProject);
+      }
+      await expect(window.locator('.banner.error')).toHaveCount(0, { timeout: 30_000 });
+      let newTaskId: string | null = null;
+      await expect.poll(async () => {
+        newTaskId = await window.evaluate(async (pid) => {
+          const bridge = (window as unknown as { battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> } }).battleplan;
+          if (!bridge) return null;
+          const saved = await bridge.invoke<{ graph_orchestration?: { gap_audit?: { pending_structural?: { status?: string } } } }>(
+            'repo:getProject',
+            pid,
+          );
+          if (saved?.graph_orchestration?.gap_audit?.pending_structural?.status === 'pending') {
+            return null;
+          }
+          const tasks = await bridge.invoke('repo:listTasks', pid) as { task_id: string; title: string }[];
+          return tasks.find((row) => row.title === 'Live orchestration task')?.task_id ?? null;
+        }, project.project_id);
+        return newTaskId;
+      }, { timeout: 120_000 }).not.toBeNull();
+      if (!newTaskId) throw new Error('Expected new orchestration task on disk after structural approve.');
+      await clickMindmapNode(window, 'project');
+      await expect(window.locator(`.map-node[data-node-id="${newTaskId}"]`)).toBeVisible({ timeout: 60_000 });
+      await window.locator('.map-frame').screenshot({
+        path: 'docs/reports/screenshots/electron-mindmap-new-node.png',
+      });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

@@ -47,6 +47,17 @@ import { AgentStatusMonitor } from './agent-status-monitor';
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
 
+/** Honor Playwright/CI `--user-data-dir` before any `app.getPath('userData')` (default path ignores seeded fixtures). */
+function applyUserDataDirFromArgv(): void {
+  const prefix = '--user-data-dir=';
+  const entry = process.argv.find((arg) => arg.startsWith(prefix));
+  if (!entry) return;
+  const dir = entry.slice(prefix.length).trim();
+  if (!dir) return;
+  app.setPath('userData', path.resolve(dir));
+}
+applyUserDataDirFromArgv();
+
 let mainWindow: BrowserWindow | null = null;
 let repository: FileRepository | null = null;
 let agentStatusMonitor: AgentStatusMonitor | null = null;

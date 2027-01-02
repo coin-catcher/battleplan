@@ -84,4 +84,50 @@ describe('local-engine orchestration gap audit (Gap 4)', () => {
     expect(saved.graph_orchestration?.gap_audit?.pending_structural?.status).toBe('pending');
     expect(saved.gap_audit_history_by_graph?.['g1']?.length).toBe(1);
   });
+
+  it('approveOrchestrationStructuralProposal persists new tasks from pending proposal', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, undefined, () => '2026-01-01T00:00:00.000Z', () => 'task-new-1');
+    const project = {
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      graph_orchestration: newGraphOrchestrationRun(undefined, 'run-1', '2026-01-01T00:00:00.000Z'),
+    };
+    project.graph_orchestration!.gap_audit = {
+      ...project.graph_orchestration!.gap_audit!,
+      pending_structural: {
+        proposal_id: 'prop-live',
+        audit_id: 'audit-live',
+        created_at: '2026-01-01T00:00:00.000Z',
+        status: 'pending',
+        proposal: {
+          proposal_id: 'prop-live',
+          source: 'runtime_proposal',
+          created_at: '2026-01-01T00:00:00.000Z',
+          ops: [
+            {
+              op: 'add_node',
+              temp_id: 'temp-new',
+              draft: {
+                title: 'Live orchestration task',
+                prompt: 'Added by gap-audit e2e',
+                output_type: 'research',
+              },
+            },
+            { op: 'add_edge', from: 'code-a', to: 'temp-new', edge_kind: 'tree' },
+          ],
+        },
+      },
+    };
+    await repo.saveProject(project);
+    await repo.saveTask(task({ task_id: 'code-a', title: 'Code A' }));
+    await engine.approveOrchestrationStructuralProposal('p1');
+    const tasks = await repo.listTasks('p1');
+    expect(tasks.some((row) => row.title === 'Live orchestration task')).toBe(true);
+    const saved = (await repo.getProject('p1'))!;
+    expect(saved.graph_orchestration?.gap_audit?.pending_structural).toBeUndefined();
+  });
 });

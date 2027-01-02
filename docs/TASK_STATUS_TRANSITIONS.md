@@ -61,11 +61,11 @@ Cursor run `status` values are normalized to uppercase (`cursor-browser.mapRun`,
 | Cursor run `status` | `getRun` / `listRuns` | Battleplan workflow effect |
 | --- | --- | --- |
 | `RUNNING`, `CREATING`, … (non-terminal) | In progress | Task stays **`DOING`** (or **`TODO` → `DOING`** on reconcile only). Does **not** pull **`REVIEW`** / **`DONE`** backward. |
-| `FINISHED` | Run complete | If `latest_run_id` matches and reply is **substantive** (result or transcript) → **`DOING` → `REVIEW`** via `applyTaskRun`. |
-| `FINISHED` (no substantive text yet) | Stub / placeholder only | Stay **`DOING`** until transcript or `run.result` is substantive. |
-| `ERROR`, `FAILED`, `CANCELLED`, … | Terminal error | Treated as terminal for completion policy; substantive error text can complete the turn (see `agentTurnMayCompleteWorkflow`). |
+| `FINISHED` | Run complete | If `latest_run_id` matches → authoritative completion (`authoritativeWorkflowMayComplete`) after substantive `GET /runs/{id}` and settle window → **`DOING` → `REVIEW`**. |
+| `FINISHED` (no substantive result yet) | Stub / placeholder only | Stay **`DOING`** until `run.result` is substantive (no transcript-only completion). |
+| `ERROR`, `FAILED`, `CANCELLED`, … | Terminal error | Terminal statuses may complete the turn only with substantive error content (see `agentTurnMayCompleteWorkflow`). |
 
-**Completion policy:** `agentTurnMayCompleteWorkflow` in `agent-run-completion.ts` — **run status first**, transcript heuristics only while non-terminal.
+**Completion policy:** `agentTurnMayCompleteWorkflow` / `authoritativeWorkflowMayComplete` in `agent-run-completion.ts` and `agent-authoritative-completion.ts` — **non-terminal runs never complete the workflow**; **`FINISHED`** on `latest_run_id` plus substantive run payload and settle window required for **`DOING` → `REVIEW`**.
 
 **Reconcile policy:** `planTaskWorkflowReconcile` in `agent-workflow-reconcile.ts` — used by `reconcileTaskStatusWithLatestAgentRun` on every `listTaskMessages` sync. It is **monotonic**: sync must not move **`REVIEW` → `DOING`** or **`DONE` → `DOING`**.
 

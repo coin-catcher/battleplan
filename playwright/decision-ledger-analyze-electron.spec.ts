@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
@@ -48,10 +48,7 @@ test.describe('Decision ledger project tab (Electron)', () => {
       ],
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();

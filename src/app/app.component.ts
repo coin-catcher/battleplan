@@ -3274,6 +3274,12 @@ export class AppComponent implements OnInit {
     await this.store.transition(taskId, status, true);
   }
 
+  onStatusModelChange(taskId: string, status: TaskStatus): void {
+    const current = this.store.selectedTask();
+    if (current?.task_id === taskId && current.status === status) return;
+    void this.store.transition(taskId, status, true);
+  }
+
   async createProject(): Promise<void> {
     await this.store.createProject({
       initial_prompt: this.initialPrompt,

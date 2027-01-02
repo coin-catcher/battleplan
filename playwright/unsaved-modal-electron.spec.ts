@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 
@@ -19,13 +19,10 @@ test.describe('Unsaved changes modal (NFR-1 Electron)', () => {
       github_pat: 'test-token',
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: {
-        ...process.env,
-        ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
-        BATTLEPLAN_TEST_RECOMPUTE_PENDING_DELAY_MS: '10000',
-      },
+    const app = await launchBattleplanElectron({
+      mainPath,
+      userDataDir: userData,
+      env: { BATTLEPLAN_TEST_RECOMPUTE_PENDING_DELAY_MS: '10000' },
     });
 
     try {

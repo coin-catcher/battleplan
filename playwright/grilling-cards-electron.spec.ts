@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
@@ -57,10 +57,7 @@ test.describe('Grilling cards (Electron)', () => {
       created_at: '2026-01-03T12:00:00.000Z',
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
-    });
+    const app = await launchBattleplanElectron({ mainPath, userDataDir: userData });
 
     try {
       const window = await app.firstWindow();
@@ -72,7 +69,7 @@ test.describe('Grilling cards (Electron)', () => {
       await expect(window.getByTestId('grilling-description')).toBeVisible();
       await expect(window.getByTestId('grilling-answered-from-ledger')).toBeVisible();
       await expect(window.getByTestId('answered-from-ledger-badge')).toBeVisible();
-      await window.screenshot({ path: '/opt/cursor/artifacts/electron-grilling-cards.png', fullPage: true });
+      await window.screenshot({ path: 'docs/reports/screenshots/electron-grilling-cards.png', fullPage: true });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

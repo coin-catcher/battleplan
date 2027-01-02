@@ -30,7 +30,14 @@ export async function dismissUnsavedModalIfOpen(
 }
 
 async function waitForEditorReady(page: Page): Promise<void> {
-  await expect(page.locator('.editor-loading')).toHaveCount(0, { timeout: 90_000 });
+  const timeout = process.env.CI ? 120_000 : 90_000;
+  await expect(page.locator('.editor-loading')).toHaveCount(0, { timeout });
+}
+
+export async function waitForTaskPanelStatus(page: Page, status: string): Promise<void> {
+  const select = page.locator('.task-page .task-meta-field:has(span:text-is("Status")) select');
+  await expect(select).toBeVisible({ timeout: 30_000 });
+  await expect(select).toHaveValue(status, { timeout: 30_000 });
 }
 
 async function waitForSelectionPanel(page: Page, nodeId: string): Promise<void> {

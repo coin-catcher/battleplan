@@ -2694,8 +2694,11 @@ export class BattleplanStore {
   }
 
   async approveOrchestrationStructuralProposal(selectedOpIndexes?: number[]): Promise<void> {
-    const projectId = this.projectId();
-    if (!projectId) return;
+    const projectId = this.projectId() ?? this.project()?.project_id ?? null;
+    if (!projectId) {
+      this.error.set('No active project for structural approval.');
+      return;
+    }
     await this.run(async () => {
       await this.api.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
       await this.reloadTasks();

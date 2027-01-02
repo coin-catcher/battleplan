@@ -32,4 +32,10 @@ if search_files_line_start "^\s*require\(['\"]" electron/main.ts electron/preloa
   exit 1
 fi
 
-echo "Electron heuristics H1–H5: OK"
+INDEX="$ROOT/dist/frontend/browser/index.html"
+if [[ -f "$INDEX" ]] && ! grep -q '<base href="./">' "$INDEX"; then
+  echo "H6: dist/frontend/browser/index.html must use <base href=\"./\"> (run npm run build:electron; avoid production ng build overwriting it before Electron tests)" >&2
+  exit 1
+fi
+
+echo "Electron heuristics H1–H6: OK"

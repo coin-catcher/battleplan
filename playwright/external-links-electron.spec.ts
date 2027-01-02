@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import { clickMindmapNode } from './helpers/mindmap-click';
 
@@ -28,13 +28,10 @@ test.describe('External links (Electron)', () => {
       created_at: '2026-01-01T18:00:00.000Z',
     });
 
-    const app = await electron.launch({
-      args: [mainPath, `--user-data-dir=${userData}`],
-      env: {
-        ...process.env,
-        ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
-        BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG: logPath,
-      },
+    const app = await launchBattleplanElectron({
+      mainPath,
+      userDataDir: userData,
+      env: { BATTLEPLAN_TEST_OPEN_EXTERNAL_LOG: logPath },
     });
 
     try {
@@ -58,10 +55,9 @@ test.describe('External links (Electron)', () => {
       const log = await fs.readFile(logPath, 'utf8');
       expect(log).toContain(EXTERNAL_URL);
 
-      await window.screenshot({
-        path: '/opt/cursor/artifacts/electron-chat-external-link-tooltip.png',
-        fullPage: true,
-      });
+      await link.hover();
+      await expect(link).toHaveAttribute('title', EXTERNAL_URL);
+      await link.screenshot({ path: 'docs/reports/screenshots/electron-chat-external-link-tooltip.png' });
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });
