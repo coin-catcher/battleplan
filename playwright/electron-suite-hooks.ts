@@ -1,8 +1,8 @@
 import { test } from '@playwright/test';
 
-/** Let Electron main/renderer IPC and xvfb settle between specs (shared ng serve worker). */
+/** Brief settle after Electron specs so the next launch is not blocked on a busy renderer (CI only). */
 test.afterEach(async () => {
   if (process.env.CI) {
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
 });

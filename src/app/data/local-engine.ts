@@ -298,6 +298,10 @@ import {
   type TaskMergeRecoveryIntent,
 } from '../core/task-merge-recovery';
 import { AsyncMutexMap } from './async-mutex';
+import {
+  approveStructuralGapAuditProposalPure,
+  rejectStructuralGapAuditProposalPure,
+} from './structural-gap-audit-persist';
 import type { MergeSourceBranchLockHandle } from './merge-source-branch-lock';
 import { buildAnalyzePhaseOrchestrationGapAuditMarkdown, buildOrchestrationScopedGapAuditMarkdown } from '../core/brainstorm-frontier-probe';
 import {
@@ -6673,68 +6677,34 @@ export class LocalEngine {
     projectId: string,
     selectedOpIndexes?: number[],
   ): Promise<void> {
-    const project = await this.requireProject(projectId);
-    const pending = project.graph_orchestration?.gap_audit?.pending_structural;
-    if (!pending || pending.status !== 'pending') {
-      throw new Error('No pending structural gap-audit proposal.');
-    }
-    const indexes = selectedOpIndexes ?? pending.proposal.ops.map((_, i) => i);
-    const ops = pending.proposal.ops.filter((_, i) => indexes.includes(i));
-    if (!ops.length) {
-      const gap = { ...project.graph_orchestration!.gap_audit! };
-      gap.pending_structural = { ...pending, status: 'rejected' };
-      patchGapAuditHistoryOutcome(project, pending.audit_id, 'rejected');
-      project.graph_orchestration = {
-        ...project.graph_orchestration!,
-        gap_audit: gap,
-        updated_at: this.now(),
-      };
-      project.updated_at = this.now();
-      await this.repo.saveProject(project);
-      this.touchWorkspace(projectId, ['project', 'orchestration', 'needs_attention']);
-      await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
-      if (project.graph_orchestration?.status === 'running') {
-        void this.autoDispatchReadyTasks(projectId);
-      }
+    const result = await approveStructuralGapAuditProposalPure(this.repo, projectId, selectedOpIndexes, {
+      newTaskId: () => this.newId(),
+      now: () => this.now(),
+    });
+    if (result.alreadyApplied) {
+      this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
       return;
     }
-    const filtered: GraphDeltaProposal = { ...pending.proposal, ops };
-    await this.applyGraphDeltaProposal(projectId, filtered);
-    const refreshed = await this.requireProject(projectId);
-    const gap = { ...refreshed.graph_orchestration!.gap_audit! };
-    gap.pending_structural = undefined;
-    refreshed.graph_orchestration = appendOrchestrationTransition(
-      { ...refreshed.graph_orchestration!, gap_audit: gap },
-      'gap_audit_apply_structural',
-      { detail: pending.proposal_id },
-    );
-    patchGapAuditHistoryOutcome(refreshed, pending.audit_id, 'auto_done');
-    refreshed.updated_at = this.now();
-    await this.repo.saveProject(refreshed);
-    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
-    await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
-    await this.flushDeferredTaskAnalyzeGapAudits(projectId);
-    if (refreshed.graph_orchestration?.status === 'running') {
-      void this.autoDispatchReadyTasks(projectId);
-    }
+    await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
   }
 
   async rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
-    const project = await this.requireProject(projectId);
-    const pending = project.graph_orchestration?.gap_audit?.pending_structural;
-    if (!pending) return;
-    const gap = { ...project.graph_orchestration!.gap_audit! };
-    gap.pending_structural = { ...pending, status: 'rejected' };
-    patchGapAuditHistoryOutcome(project, pending.audit_id, 'rejected');
-    project.graph_orchestration = { ...project.graph_orchestration!, gap_audit: gap, updated_at: this.now() };
-    project.updated_at = this.now();
-    await this.repo.saveProject(project);
-    this.touchWorkspace(projectId, ['project', 'orchestration', 'needs_attention']);
-    await this.completeAnalyzeTasksAfterStructuralDecision(projectId, pending.audit_id);
+    const result = await rejectStructuralGapAuditProposalPure(this.repo, projectId, {
+      newTaskId: () => this.newId(),
+      now: () => this.now(),
+    });
+    if (result.alreadyApplied || !result.auditId) return;
+    await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+  }
+
+  async followUpAfterStructuralGapAuditDecision(projectId: string, auditId: string): Promise<void> {
+    await this.completeAnalyzeTasksAfterStructuralDecision(projectId, auditId);
     await this.flushDeferredTaskAnalyzeGapAudits(projectId);
+    const project = await this.requireProject(projectId);
     if (project.graph_orchestration?.status === 'running') {
       void this.autoDispatchReadyTasks(projectId);
     }
+    this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
   }
 
   async runOnDemandGraphAnalysis(projectId: string, graphId: string): Promise<void> {

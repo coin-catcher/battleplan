@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
-import { clickMindmapNode } from './helpers/mindmap-click';
+import { clickMindmapNode, expandCollapsibleSection } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 
 test.describe('Decision ledger project tab (Electron)', () => {
@@ -64,7 +64,9 @@ test.describe('Decision ledger project tab (Electron)', () => {
       await expect(window.getByTestId('ledger-row-P-wide')).toBeVisible();
       await expect(window.getByText('Use Redis for sessions?')).toBeVisible();
       await expect(window.getByText('Mono repo?')).toBeVisible();
-      await window.locator('[data-testid="project-decisions-tab"]').screenshot({
+      await expandCollapsibleSection(window, 'project-decisions:ledger');
+      await expect(window.getByTestId('ledger-row-G-cross-task')).toBeVisible();
+      await window.locator('[data-testid="collapsible-section-project-decisions:ledger"]').screenshot({
         path: 'docs/reports/screenshots/electron-decisions-tab-graph-scope.png',
       });
     } finally {

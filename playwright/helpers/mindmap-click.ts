@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-async function zoomOutMindmapStage(page: Page): Promise<void> {
+export async function zoomOutMindmapStage(page: Page, wheelSteps = 5): Promise<void> {
   const stage = page.locator('.map-stage');
   await stage.waitFor({ state: 'visible', timeout: 90_000 });
   const box = await stage.boundingBox();
@@ -9,7 +9,7 @@ async function zoomOutMindmapStage(page: Page): Promise<void> {
   const cy = box.y + box.height / 2;
   await page.mouse.move(cx, cy);
   await page.keyboard.down('Control');
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < wheelSteps; i++) {
     await page.mouse.wheel(0, 240);
   }
   await page.keyboard.up('Control');
@@ -31,6 +31,75 @@ export async function dismissUnsavedModalIfOpen(
 
 async function waitForEditorReady(page: Page): Promise<void> {
   await expect(page.locator('.editor-loading')).toHaveCount(0, { timeout: 90_000 });
+}
+
+export async function expandCollapsibleSection(page: Page, prefsKey: string): Promise<void> {
+  const header = page.getByTestId(`collapsible-section-${prefsKey}`).locator('.collapsible-section-header');
+  if ((await header.getAttribute('aria-expanded')) !== 'true') {
+    await header.click();
+  }
+  await expect(header).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Re-touch project on disk via IPC so main emits battleplan:workspace-changed (live ingest). */
+export async function notifyWorkspaceChanged(
+  page: Page,
+  projectId: string,
+): Promise<void> {
+  await page.evaluate(async (pid) => {
+    const bridge = (window as unknown as {
+      battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    }).battleplan;
+    if (!bridge) throw new Error('battleplan preload bridge missing');
+    const project = await bridge.invoke('repo:getProject', pid);
+    if (!project) throw new Error(`project missing: ${pid}`);
+    await bridge.invoke('repo:saveProject', project);
+  }, projectId);
+}
+
+export async function mockCursorAgentApi(page: Page): Promise<void> {
+  await page.route('https://api.cursor.com/**', async (route) => {
+    const request = route.request();
+    const url = request.url();
+    if (request.method() === 'POST' && url.endsWith('/v1/agents')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          agent: {
+            id: 'e2e-mock-agent',
+            name: 'E2E mock',
+            status: 'IDLE',
+            url: 'https://cursor.com/agents/e2e-mock-agent',
+          },
+          run: { id: 'e2e-mock-run', agentId: 'e2e-mock-agent', status: 'RUNNING' },
+        }),
+      });
+      return;
+    }
+    if (url.includes('/runs/') && url.endsWith('/stream')) {
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
+      return;
+    }
+    if (url.includes('/runs')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ run: { id: 'e2e-mock-run', agentId: 'e2e-mock-agent', status: 'FINISHED' } }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'e2e-mock-agent',
+        name: 'E2E mock',
+        status: 'IDLE',
+        url: 'https://cursor.com/agents/e2e-mock-agent',
+      }),
+    });
+  });
 }
 
 export async function waitForTaskPanelStatus(page: Page, status: string): Promise<void> {

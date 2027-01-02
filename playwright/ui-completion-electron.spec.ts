@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
-import { clickMindmapNode } from './helpers/mindmap-click';
+import { clickMindmapNode, expandCollapsibleSection } from './helpers/mindmap-click';
 import { emptyDecisionLedgerDocument } from '../src/app/core/decision-ledger-document';
 import type { DecisionLedgerEntry } from '../src/app/core/decision-ledger';
 
@@ -71,7 +71,9 @@ test.describe('UI completion surfaces (Electron xvfb)', () => {
       await window.getByRole('tab', { name: 'Decisions' }).click();
       await expect(window.getByTestId('project-decisions-tab')).toBeVisible({ timeout: 15_000 });
       await expect(window.getByText('Ship?')).toBeVisible({ timeout: 15_000 });
-      await window.locator('[data-testid="project-decisions-tab"]').screenshot({
+      await expandCollapsibleSection(window, 'project-decisions:ledger');
+      await expect(window.getByTestId('ledger-row-G-e2e')).toBeVisible({ timeout: 15_000 });
+      await window.locator('[data-testid="collapsible-section-project-decisions:ledger"]').screenshot({
         path: 'docs/reports/screenshots/electron-decisions-tab.png',
       });
 

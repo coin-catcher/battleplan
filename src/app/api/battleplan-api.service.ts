@@ -543,18 +543,32 @@ export class BattleplanApi {
     return this.engine.recordDecisionEntries(projectId, entries);
   }
 
-  approveOrchestrationStructuralProposal(projectId: string, selectedOpIndexes?: number[]): Promise<void> {
+  async approveOrchestrationStructuralProposal(projectId: string, selectedOpIndexes?: number[]): Promise<void> {
     const bridge = electronBridge();
     if (bridge) {
-      return bridge.invoke('engine:approveOrchestrationStructuralProposal', projectId, selectedOpIndexes);
+      const result = await bridge.invoke<{
+        auditId: string;
+        alreadyApplied: boolean;
+      }>('engine:approveOrchestrationStructuralProposal', projectId, selectedOpIndexes);
+      if (!result.alreadyApplied && result.auditId) {
+        await this.engine.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+      }
+      return;
     }
     return this.engine.approveOrchestrationStructuralProposal(projectId, selectedOpIndexes);
   }
 
-  rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
+  async rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
     const bridge = electronBridge();
     if (bridge) {
-      return bridge.invoke('engine:rejectOrchestrationStructuralProposal', projectId);
+      const result = await bridge.invoke<{
+        auditId: string;
+        alreadyApplied: boolean;
+      }>('engine:rejectOrchestrationStructuralProposal', projectId);
+      if (!result.alreadyApplied && result.auditId) {
+        await this.engine.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+      }
+      return;
     }
     return this.engine.rejectOrchestrationStructuralProposal(projectId);
   }

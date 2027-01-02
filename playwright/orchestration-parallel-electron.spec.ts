@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
-import { clickMindmapNode } from './helpers/mindmap-click';
+import { clickMindmapNode, zoomOutMindmapStage } from './helpers/mindmap-click';
 
 test.describe('Parallel orchestration (Electron)', () => {
   test('mindmap shows multiple DOING nodes at once', async () => {
@@ -39,6 +39,8 @@ test.describe('Parallel orchestration (Electron)', () => {
       await clickMindmapNode(window, 'project');
       const doingNodes = window.locator('.map-node[data-status="DOING"]');
       await expect(doingNodes).toHaveCount(parallelIds.length, { timeout: 30_000 });
+      await zoomOutMindmapStage(window, 8);
+      await window.waitForTimeout(300);
       await window.locator('.map-frame').screenshot({
         path: 'docs/reports/screenshots/electron-orchestration-parallel-doing.png',
       });

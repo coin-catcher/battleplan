@@ -71,7 +71,7 @@ test.describe('ANALYZE task status (Electron)', () => {
       const node = await focusTaskNode(window, 'code-a');
       await expectTaskNodeVisual(node, { status: 'ANALYZE', backgroundColor: ANALYZE_FILL, borderStyle: 'solid' });
       await waitForTaskPanelStatus(window, 'ANALYZE');
-      await window.locator('.task-page').screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-red.png' });
+      await window.locator('.shell').screenshot({ path: 'docs/reports/screenshots/electron-task-analyze-red.png' });
     } finally {
       await app.close();
     }

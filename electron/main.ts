@@ -43,7 +43,7 @@ import { attachExternalLinkHandlers } from './external-links';
 import { openExternalUrlIfAllowed } from './open-external-url';
 import { scheduleDeferredStartupWork } from './startup-schedule';
 import { AgentStatusMonitor } from './agent-status-monitor';
-import { mainLocalEngine } from './main-local-engine';
+import { runStructuralApproveInMain, runStructuralRejectInMain } from './structural-gap-audit-main';
 
 const GITHUB_OWNER = BATTLEPLAN_RELEASE_REPO.owner;
 const GITHUB_REPO = BATTLEPLAN_RELEASE_REPO.repo;
@@ -379,16 +379,16 @@ function registerRepositoryHandlers(): void {
 
   ipcMain.handle('engine:approveOrchestrationStructuralProposal', async (_event, projectId, selectedOpIndexes) => {
     const pid = projectId as string;
-    await mainLocalEngine(repo()).approveOrchestrationStructuralProposal(pid, selectedOpIndexes as number[] | undefined);
+    const result = await runStructuralApproveInMain(repo(), pid, selectedOpIndexes as number[] | undefined);
     notifyStructuralWorkspace(pid);
-    return { ok: true };
+    return result;
   });
 
   ipcMain.handle('engine:rejectOrchestrationStructuralProposal', async (_event, projectId) => {
     const pid = projectId as string;
-    await mainLocalEngine(repo()).rejectOrchestrationStructuralProposal(pid);
+    const result = await runStructuralRejectInMain(repo(), pid);
     notifyStructuralWorkspace(pid);
-    return { ok: true };
+    return result;
   });
 }
 
