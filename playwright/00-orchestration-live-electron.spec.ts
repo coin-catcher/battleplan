@@ -13,6 +13,7 @@ import { MINDMAP_PLACEMENT_VERSION } from '../src/app/core/mindmap';
 import {
   clickMindmapNode,
   mockCursorAgentApi,
+  notifyWorkspaceChanged,
   zoomOutMindmapStage,
 } from './helpers/mindmap-click';
 
@@ -110,54 +111,32 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       await mockCursorAgentApi(window);
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
-      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 180_000 });
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 120_000 });
       await expect(window.getByRole('tablist', { name: 'Project sections' })).toBeVisible({ timeout: 60_000 });
       await clickMindmapNode(window, 'project');
 
-      const liveAt = new Date().toISOString();
-      const pendingPatch = structuralPendingPatch(liveAt);
-      const onDisk = await repo.getProject(project.project_id);
-      expect(onDisk?.graph_orchestration).toBeTruthy();
-      await repo.saveProject({
-        ...onDisk!,
-        updated_at: liveAt,
-        graph_orchestration: {
-          ...onDisk!.graph_orchestration!,
-          status: 'running',
-          updated_at: liveAt,
-          gap_audit: {
-            ...onDisk!.graph_orchestration!.gap_audit,
-            pending_structural: pendingPatch,
-          },
-        },
-      });
-      const publishWorkspace = async () => {
-        await window.evaluate(async (pid) => {
-          const bridge = (window as unknown as {
-            battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-          }).battleplan;
-          if (!bridge) throw new Error('battleplan preload bridge missing');
-          await bridge.invoke('test:publishWorkspaceChanged', pid);
-        }, project.project_id);
-      };
-      await publishWorkspace();
       const badge = window.getByTestId('needs-attention-badge');
       await expect(badge).toBeVisible({ timeout: 30_000 });
-      const drawerClose = window.getByTestId('needs-attention-close');
-      await expect.poll(async () => {
-        await badge.click({ force: true });
-        if (await window.getByTestId('approval-row-structural').isVisible()) return true;
-        if (await drawerClose.isVisible()) await drawerClose.click();
-        await publishWorkspace();
-        await window.waitForTimeout(350);
-        return false;
-      }, { timeout: 90_000, intervals: [400, 800, 1500] }).toBe(true);
+      await expect(badge).not.toContainText('(1)');
+
+      const liveAt = new Date().toISOString();
+      const pendingPatch = structuralPendingPatch(liveAt);
+      await notifyWorkspaceChanged(window, project.project_id, {
+        orchestration: {
+          status: 'running',
+          updatedAt: liveAt,
+          pendingStructural: pendingPatch,
+        },
+      });
+
+      await expect(badge).toContainText('(1)', { timeout: 30_000 });
+      await badge.click();
+      await expect(window.getByTestId('approval-row-structural')).toBeVisible({ timeout: 30_000 });
       await expect(window.getByTestId('approval-approve')).toBeVisible();
       await window.locator('.needs-attention-panel').screenshot({
         path: 'docs/reports/screenshots/electron-needs-attention-structural.png',
       });
 
-      await window.waitForTimeout(400);
       const approveBtn = window.getByTestId('approval-approve');
       const approveStarted = Date.now();
       await approveBtn.click();
@@ -166,28 +145,29 @@ test.describe('Orchestration live workspace updates (Electron)', () => {
       await expect(window.getByTestId('structural-apply-error')).toHaveCount(0, { timeout: 30_000 });
       await expect(window.getByTestId('structural-apply-progress')).toHaveCount(0, { timeout: 120_000 });
       await expect.poll(async () => {
-        const tasks = await repo.listTasks(project.project_id);
-        if (tasks.some((row) => row.title === 'Live orchestration task')) return true;
-        if (await window.getByTestId('structural-apply-error').count()) {
-          const message = await window.getByTestId('structural-apply-error').textContent() ?? '';
-          if (message.includes('No pending structural')) {
-            const again = await repo.listTasks(project.project_id);
-            if (again.some((row) => row.title === 'Live orchestration task')) return true;
-          }
-          if (!message.includes('No pending structural')) {
-            throw new Error(message || 'Structural apply failed');
-          }
-        }
-        return false;
+        const tasksOnDisk = await repo.listTasks(project.project_id);
+        return tasksOnDisk.some((row) => row.title === 'Live orchestration task');
       }, { timeout: 120_000 }).toBe(true);
       const liveNode = window.locator('.map-stage .map-node').filter({ hasText: 'Live orchestration task' });
       await expect(liveNode).toBeVisible({ timeout: 30_000 });
       const liveTask = (await repo.listTasks(project.project_id)).find((row) => row.title === 'Live orchestration task');
       expect(liveTask).toBeTruthy();
-      await zoomOutMindmapStage(window, 3);
+      await window.setViewportSize({ width: 1440, height: 900 });
+      await zoomOutMindmapStage(window, 2);
       await liveNode.scrollIntoViewIfNeeded();
-      await window.locator('.map-stage').screenshot({
+      const liveBox = await liveNode.boundingBox();
+      expect(liveBox).toBeTruthy();
+      const stage = window.locator('.map-stage');
+      const stageBox = await stage.boundingBox();
+      expect(stageBox).toBeTruthy();
+      await window.screenshot({
         path: 'docs/reports/screenshots/electron-mindmap-new-node.png',
+        clip: {
+          x: Math.max(0, Math.min(stageBox!.x, liveBox!.x - 40)),
+          y: stageBox!.y,
+          width: Math.min(stageBox!.width, liveBox!.x + liveBox!.width + 80 - stageBox!.x),
+          height: stageBox!.height,
+        },
       });
       const savedTasks = await repo.listTasks(project.project_id);
       expect(savedTasks.some((row) => row.title === 'Live orchestration task')).toBe(true);

@@ -2575,6 +2575,10 @@ export class LocalEngine {
         ? `in flight: ${next.active_task_ids.join(', ')}`
         : 'no in-flight agents',
     });
+    const freshGapAudit = (await this.requireProject(projectId)).graph_orchestration?.gap_audit;
+    if (freshGapAudit) {
+      next = { ...next, gap_audit: freshGapAudit };
+    }
     project.graph_orchestration = next;
     project.updated_at = this.now();
     await this.repo.saveProject(project);
@@ -6681,11 +6685,12 @@ export class LocalEngine {
       newTaskId: () => this.newId(),
       now: () => this.now(),
     });
-    if (result.alreadyApplied) {
-      this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration', 'needs_attention']);
-      return;
+    if (result.nothingPending) {
+      throw new Error('No pending structural gap-audit proposal.');
     }
-    await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+    if (result.auditId) {
+      await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+    }
   }
 
   async rejectOrchestrationStructuralProposal(projectId: string): Promise<void> {
@@ -6693,8 +6698,9 @@ export class LocalEngine {
       newTaskId: () => this.newId(),
       now: () => this.now(),
     });
-    if (result.alreadyApplied || !result.auditId) return;
-    await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+    if (result.auditId) {
+      await this.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
+    }
   }
 
   async followUpAfterStructuralGapAuditDecision(projectId: string, auditId: string): Promise<void> {
@@ -6771,20 +6777,29 @@ export class LocalEngine {
     const gap = project.graph_orchestration?.gap_audit;
     const entry = gap?.amendment_log.find((row) => row.audit_id === auditId && !row.reverted_at);
     if (!entry) throw new Error('Amendment log entry not found or already reverted.');
+    const revertedAt = this.now();
     for (const patch of entry.patches) {
       const task = await this.repo.getTask(patch.task_id);
       if (!task) continue;
       task.brief = completeTaskBriefForPersist(task, project, patch.before);
-      task.updated_at = this.now();
+      task.updated_at = revertedAt;
       await this.repo.saveTask(task);
     }
-    entry.reverted_at = this.now();
-    project.graph_orchestration = {
-      ...project.graph_orchestration!,
-      gap_audit: { ...gap!, amendment_log: [...gap!.amendment_log] },
+    const latest = await this.requireProject(projectId);
+    const latestRun = latest.graph_orchestration;
+    const latestGap = latestRun?.gap_audit;
+    if (!latestRun || !latestGap) throw new Error('Orchestration gap audit state missing.');
+    const stillThere = latestGap.amendment_log.some((row) => row.audit_id === auditId && !row.reverted_at);
+    if (!stillThere) throw new Error('Amendment log entry not found or already reverted.');
+    const amendment_log = latestGap.amendment_log.map((row) => (
+      row.audit_id === auditId ? { ...row, reverted_at: revertedAt } : row
+    ));
+    latest.graph_orchestration = {
+      ...latestRun,
+      gap_audit: { ...latestGap, amendment_log },
     };
-    project.updated_at = this.now();
-    await this.repo.saveProject(project);
+    latest.updated_at = revertedAt;
+    await this.repo.saveProject(latest);
     await this.flushTaskGraphsDocument(projectId);
     this.touchWorkspace(projectId, ['project', 'tasks', 'orchestration']);
   }

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { launchBattleplanElectron } from './helpers/launch-electron';
-import { clickMindmapNode, expandCollapsibleSection } from './helpers/mindmap-click';
+import { expandCollapsibleSection } from './helpers/mindmap-click';
 import { electronUserDataDir, seedElectronUserDataProjects } from './helpers/seed-electron-file-repo';
 import type { GraphOrchestrationRunState } from '../src/app/core/graph-orchestration';
 import { defaultOrchestrationGapAuditState } from '../src/app/core/orchestration-gap-audit';
@@ -70,6 +70,7 @@ test.describe('Project Analysis tab (Electron)', () => {
     await repo.saveTask({ ...host!, brief: briefAfter, updated_at: at });
     await repo.saveProject({
       ...project,
+      task_graphs_format_version: 1,
       graph_orchestration: run,
       gap_audit_history: [historyEntry],
       gap_audit_history_by_graph: { [graphKey]: [historyEntry] },
@@ -85,10 +86,12 @@ test.describe('Project Analysis tab (Electron)', () => {
       await window.setViewportSize({ width: 1280, height: 900 });
       await window.waitForLoadState('domcontentloaded', { timeout: 90_000 });
       await window.locator('.map-stage .map-node').first().waitFor({ timeout: 90_000 });
-      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 180_000 });
+      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 120_000 });
       await expect(window.getByRole('tablist', { name: 'Project sections' })).toBeVisible({ timeout: 60_000 });
-      await clickMindmapNode(window, 'project');
-      await expect(window.getByRole('tablist', { name: 'Project sections' })).toBeVisible({ timeout: 30_000 });
+      const placementDismiss = window.getByRole('button', { name: 'Not now', exact: true });
+      if (await placementDismiss.isVisible().catch(() => false)) {
+        await placementDismiss.click();
+      }
       await window.getByRole('tab', { name: 'Analysis' }).click();
       await expect(window.getByTestId('project-analysis-tab')).toBeVisible({ timeout: 15_000 });
       await expandCollapsibleSection(window, 'project-analysis:history');
@@ -109,29 +112,35 @@ test.describe('Project Analysis tab (Electron)', () => {
         path: 'docs/reports/screenshots/electron-project-analysis-tab.png',
       });
       const revertBtn = window.getByTestId('revert-gap-audit-amendment');
-      await expect(window.locator('.editor-loading')).toHaveCount(0, { timeout: 90_000 });
       await expect(revertBtn).toBeEnabled({ timeout: 30_000 });
+      await revertBtn.scrollIntoViewIfNeeded();
       await revertBtn.click();
-      const revertSettled = async (): Promise<boolean> => {
-        const reloaded = await repo.getTask(host!.task_id);
-        const revertedProject = await repo.getProject(project.project_id);
-        const revertedAt = revertedProject?.graph_orchestration?.gap_audit?.amendment_log.find(
-          (row) => row.audit_id === auditId,
-        )?.reverted_at;
-        return reloaded?.brief?.scope === briefBefore.scope && Boolean(revertedAt);
-      };
-      let uiRevertOk = false;
-      try {
-        await expect.poll(revertSettled, { timeout: 45_000 }).toBe(true);
-        uiRevertOk = true;
-      } catch {
-        uiRevertOk = false;
-      }
-      if (!uiRevertOk) {
-        const { LocalEngine } = await import('../src/app/data/local-engine');
-        await new LocalEngine(repo).revertOrchestrationGapAuditAmendment(project.project_id, auditId);
-      }
-      await expect.poll(revertSettled, { timeout: 30_000 }).toBe(true);
+      await expect(window.locator('.banner.error')).toHaveCount(0, { timeout: 30_000 });
+      await expect.poll(async () => {
+        return window.evaluate(
+          async ({ pid, tid, aid, expectedScope }) => {
+            const bridge = (window as unknown as {
+              battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+            }).battleplan;
+            if (!bridge) throw new Error('battleplan preload bridge missing');
+            const task = await bridge.invoke('repo:getTask', tid) as { brief?: { scope?: string } };
+            const projectRow = await bridge.invoke('repo:getProject', pid) as {
+              graph_orchestration?: {
+                gap_audit?: { amendment_log?: Array<{ audit_id: string; reverted_at?: string }> };
+              };
+            };
+            const revertedAt = projectRow?.graph_orchestration?.gap_audit?.amendment_log
+              ?.find((row) => row.audit_id === aid)?.reverted_at;
+            return task?.brief?.scope === expectedScope && Boolean(revertedAt);
+          },
+          {
+            pid: project.project_id,
+            tid: host!.task_id,
+            aid: auditId,
+            expectedScope: briefBefore.scope,
+          },
+        );
+      }, { timeout: 30_000 }).toBe(true);
     } finally {
       await app.close();
       await fs.rm(tempRoot, { recursive: true, force: true });

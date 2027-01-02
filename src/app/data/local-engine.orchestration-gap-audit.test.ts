@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newGraphOrchestrationRun } from '../core/graph-orchestration';
 import { emptyTaskBrief } from '../core/task-brief';
 import type { ProjectTask } from '../core/models';
@@ -129,5 +129,59 @@ describe('local-engine orchestration gap audit (Gap 4)', () => {
     expect(tasks.some((row) => row.title === 'Live orchestration task')).toBe(true);
     const saved = (await repo.getProject('p1'))!;
     expect(saved.graph_orchestration?.gap_audit?.pending_structural).toBeUndefined();
+  });
+
+  it('approveOrchestrationStructuralProposal still runs follow-up for stale already-applied pending', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo, undefined, () => '2026-01-01T00:00:02.000Z', () => 'id');
+    const project = {
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      graph_orchestration: newGraphOrchestrationRun(undefined, 'run-1', '2026-01-01T00:00:00.000Z'),
+    };
+    project.graph_orchestration!.transitions.push({
+      kind: 'gap_audit_apply_structural',
+      at: '2026-01-01T00:00:01.000Z',
+      detail: 'prop-live',
+    });
+    project.graph_orchestration!.gap_audit = {
+      ...project.graph_orchestration!.gap_audit!,
+      pending_structural: {
+        proposal_id: 'prop-live',
+        audit_id: 'audit-live',
+        created_at: '2026-01-01T00:00:00.000Z',
+        status: 'pending',
+        proposal: {
+          proposal_id: 'prop-live',
+          source: 'runtime_proposal',
+          created_at: '2026-01-01T00:00:00.000Z',
+          ops: [],
+        },
+      },
+    };
+    await repo.saveProject(project);
+    const followUp = vi.spyOn(engine, 'followUpAfterStructuralGapAuditDecision').mockResolvedValue();
+    await engine.approveOrchestrationStructuralProposal('p1');
+    expect(followUp).toHaveBeenCalledWith('p1', 'audit-live');
+    followUp.mockRestore();
+  });
+
+  it('approveOrchestrationStructuralProposal throws when nothing is pending', async () => {
+    const repo = new MemoryRepository();
+    const engine = new LocalEngine(repo);
+    await repo.saveProject({
+      project_id: 'p1',
+      title: 'Plan',
+      initial_prompt: 'Plan',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      graph_orchestration: newGraphOrchestrationRun(undefined, 'run-1', '2026-01-01T00:00:00.000Z'),
+    });
+    await expect(engine.approveOrchestrationStructuralProposal('p1')).rejects.toThrow(
+      /No pending structural gap-audit proposal/,
+    );
   });
 });

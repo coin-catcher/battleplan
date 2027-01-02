@@ -30,6 +30,9 @@
   background: var(--accent-soft, rgba(120, 160, 255, 0.15));
 }
 .ledger-row {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
   padding: 8px 4px;
   border-bottom: 1px solid var(--border);
 }

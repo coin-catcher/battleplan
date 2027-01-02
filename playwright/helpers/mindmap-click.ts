@@ -41,20 +41,44 @@ export async function expandCollapsibleSection(page: Page, prefsKey: string): Pr
   await expect(header).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** Re-touch project on disk via IPC so main emits battleplan:workspace-changed (live ingest). */
+type LiveOrchestrationWorkspacePatch = {
+  status?: string;
+  updatedAt?: string;
+  pendingStructural?: unknown;
+};
+
+/** Persist project via production `repo:saveProject` IPC (main emits battleplan:workspace-changed). */
 export async function notifyWorkspaceChanged(
   page: Page,
   projectId: string,
+  patch?: { orchestration?: LiveOrchestrationWorkspacePatch },
 ): Promise<void> {
-  await page.evaluate(async (pid) => {
+  await page.evaluate(async ({ pid, patch: livePatch }) => {
     const bridge = (window as unknown as {
       battleplan?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
     }).battleplan;
     if (!bridge) throw new Error('battleplan preload bridge missing');
-    const project = await bridge.invoke('repo:getProject', pid);
+    const project = await bridge.invoke('repo:getProject', pid) as {
+      updated_at?: string;
+      graph_orchestration?: Record<string, unknown> & { gap_audit?: Record<string, unknown> };
+    };
     if (!project) throw new Error(`project missing: ${pid}`);
+    const orchPatch = livePatch?.orchestration;
+    if (orchPatch?.pendingStructural && project.graph_orchestration) {
+      const at = orchPatch.updatedAt ?? new Date().toISOString();
+      project.updated_at = at;
+      project.graph_orchestration = {
+        ...project.graph_orchestration,
+        ...(orchPatch.status ? { status: orchPatch.status } : {}),
+        updated_at: at,
+        gap_audit: {
+          ...(project.graph_orchestration.gap_audit ?? {}),
+          pending_structural: orchPatch.pendingStructural,
+        },
+      };
+    }
     await bridge.invoke('repo:saveProject', project);
-  }, projectId);
+  }, { pid: projectId, patch });
 }
 
 export async function mockCursorAgentApi(page: Page): Promise<void> {

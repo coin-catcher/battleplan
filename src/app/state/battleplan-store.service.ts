@@ -890,12 +890,10 @@ export class BattleplanStore {
       await this.projectService.setActive(projectId);
       this.selection.set({ kind: 'project' });
       await this.run(async () => {
-        await this.recoverGraphOrchestrationForProject(projectId);
-        await this.reloadTasks();
+        await this.reloadTasks({ skipPendingRefresh: true });
         await this.reloadAgents(projectId);
         await this.loadDecisionLedger();
-        this.applyConversation(await this.api.listProjectMessages(projectId));
-        await this.refreshPendingChanges();
+        this.applyConversation(await this.api.listProjectMessages(projectId, { syncAgent: false }));
         this.syncDoingBackgroundWatches();
         await this.checkTaskGraphsFormatUpgrade(projectId);
       });
@@ -903,6 +901,10 @@ export class BattleplanStore {
       this.continueProjectWatch(projectId);
       await this.persistOpenSession();
     });
+    void this.run(async () => {
+      await this.recoverGraphOrchestrationForProject(projectId);
+    });
+    void this.refreshPendingChanges();
     if (options?.mindmapView !== undefined) {
       return options.mindmapView;
     }
@@ -939,7 +941,7 @@ export class BattleplanStore {
       this.replaceTask(updated);
     }
     await this.reloadProjects();
-    await this.reloadTasks();
+    await this.reloadTasks({ skipPendingRefresh: true });
   }
 
   /** Offer interactive legacy conversion or silently bump placement version when pins are already framed. */
@@ -2797,8 +2799,13 @@ export class BattleplanStore {
   }
 
   async revertGapAuditAmendment(auditId: string): Promise<void> {
-    const projectId = this.projectId();
-    if (!projectId) return;
+    const projectId = this.projectId() ?? this.project()?.project_id ?? null;
+    if (!projectId) {
+      await this.run(async () => {
+        throw new Error('Open a project before reverting gap audit amendments.');
+      });
+      return;
+    }
     await this.run(async () => {
       await this.api.revertOrchestrationGapAuditAmendment(projectId, auditId);
       await this.reloadTasks();

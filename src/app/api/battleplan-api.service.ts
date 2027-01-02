@@ -549,8 +549,12 @@ export class BattleplanApi {
       const result = await bridge.invoke<{
         auditId: string;
         alreadyApplied: boolean;
+        nothingPending?: boolean;
       }>('engine:approveOrchestrationStructuralProposal', projectId, selectedOpIndexes);
-      if (!result.alreadyApplied && result.auditId) {
+      if (result.nothingPending) {
+        throw new Error('No pending structural gap-audit proposal.');
+      }
+      if (result.auditId) {
         await this.engine.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
       }
       return;
@@ -565,7 +569,7 @@ export class BattleplanApi {
         auditId: string;
         alreadyApplied: boolean;
       }>('engine:rejectOrchestrationStructuralProposal', projectId);
-      if (!result.alreadyApplied && result.auditId) {
+      if (result.auditId) {
         await this.engine.followUpAfterStructuralGapAuditDecision(projectId, result.auditId);
       }
       return;

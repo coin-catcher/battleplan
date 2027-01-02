@@ -18,24 +18,14 @@ export type StructuralGapAuditPersistResult = {
   auditId: string;
   proposalId: string;
   alreadyApplied: boolean;
+  /** True when approve was called but no structural proposal is waiting for decision. */
+  nothingPending?: boolean;
 };
 
 function structuralProposalApplied(run: GraphOrchestrationRunState, proposalId: string): boolean {
   return run.transitions.some(
     (transition) => transition.kind === 'gap_audit_apply_structural' && transition.detail === proposalId,
   );
-}
-
-function resolveAuditIdForAppliedProposal(
-  project: Awaited<ReturnType<BattleplanRepository['getProject']>>,
-  proposalId: string,
-): string {
-  const pending = project?.graph_orchestration?.gap_audit?.pending_structural;
-  if (pending?.proposal_id === proposalId && pending.audit_id) return pending.audit_id;
-  const fromLog = project?.graph_orchestration?.gap_audit?.amendment_log.find(
-    (row) => row.proposal_id === proposalId,
-  );
-  return fromLog?.audit_id ?? '';
 }
 
 export async function persistGraphDeltaProposalToRepository(
@@ -77,22 +67,22 @@ export async function approveStructuralGapAuditProposalPure(
 
   const pending = run.gap_audit?.pending_structural;
   if (!pending || pending.status !== 'pending') {
-    const lastStructural = [...run.transitions]
-      .reverse()
-      .find((transition) => transition.kind === 'gap_audit_apply_structural' && transition.detail);
-    if (lastStructural?.detail) {
-      return {
-        projectId,
-        auditId: resolveAuditIdForAppliedProposal(project, lastStructural.detail),
-        proposalId: lastStructural.detail,
-        alreadyApplied: true,
-      };
-    }
-    throw new Error('No pending structural gap-audit proposal.');
+    return {
+      projectId,
+      auditId: '',
+      proposalId: '',
+      alreadyApplied: false,
+      nothingPending: true,
+    };
   }
 
   const proposalId = pending.proposal_id;
   if (structuralProposalApplied(run, proposalId)) {
+    const gap = { ...run.gap_audit! };
+    gap.pending_structural = undefined;
+    project.graph_orchestration = { ...run, gap_audit: gap, updated_at: deps.now() };
+    project.updated_at = deps.now();
+    await repo.saveProject(project);
     return {
       projectId,
       auditId: pending.audit_id,

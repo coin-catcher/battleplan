@@ -93,7 +93,7 @@
     @if (filteredEntries().length === 0) {
       <p class="empty">No ledger entries match these filters.</p>
     } @else {
-      <app-virtual-list [items]="filteredEntries()" [rowHeight]="88" [trackKey]="trackEntry.bind(this)">
+      <app-virtual-list [items]="filteredEntries()" [rowHeight]="132" [trackKey]="trackEntry.bind(this)">
         <ng-template #row let-entry>
           <article class="ledger-row" [attr.data-testid]="'ledger-row-' + entry.decision_id">
             <div class="ledger-row-head">
